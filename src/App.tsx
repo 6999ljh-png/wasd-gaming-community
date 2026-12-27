@@ -1,0 +1,98 @@
+import { useEffect } from 'react';
+import { RefreshCw } from 'lucide-react';
+import { ThemeProvider } from './contexts/ThemeContext';
+import { LanguageProvider } from './contexts/LanguageContext';
+import { UserProvider } from './contexts/UserContext';
+import { CommunityProvider } from './contexts/CommunityContext';
+import { HubProvider, useHub } from './contexts/HubContext';
+import { registerServiceWorker } from './utils/registerServiceWorker';
+import { gameFor, gameTitle } from './utils/games';
+import { Navigation } from './components/Navigation';
+import { HomePage } from './components/HomePage';
+import { PersonalPage } from './components/PersonalPage';
+import { LeaderboardPage } from './components/LeaderboardPage';
+import { ForumPage } from './components/ForumPage';
+import { FriendsPage } from './components/FriendsPage';
+import { PostDetail } from './components/PostDetail';
+import { GamePage, GamesPage, LibraryPage } from './components/GamePages';
+import { EventsPage, EventDialog } from './components/EventsPage';
+import { SearchDialog, NotificationsDialog } from './components/Discover';
+import { CreatePostDialog } from './components/CreatePostDialog';
+import { ShareProfileDialog } from './components/ShareProfileDialog';
+import { EditProfileDialog } from './components/EditProfileDialog';
+import { FriendChatDialog } from './components/FriendChatDialog';
+import { AddFriendDialog } from './components/AddFriendDialog';
+import { RandomMatchDialog } from './components/RandomMatchDialog';
+import { AuthDialog } from './components/AuthDialog';
+import { Blank } from './components/Surface';
+import './styles/community.css';
+import './styles/hub.css';
+import './styles/sections.css';
+import './styles/sheets.css';
+
+function Content() {
+  const { page, id, user, open, l } = useHub();
+  if (['personal','friends','library','bookmarks'].includes(page) && !user) {
+    return <Blank action={<button className="btn solid" onClick={() => open('auth')}>{l('登录 / 注册','Sign in / join','登入 / 註冊')}</button>}>
+      {l('登录后查看此页面。','Sign in to see this page.','登入後檢視此頁。')}</Blank>;
+  }
+  switch (page) {
+    case 'player': case 'personal': return <PersonalPage key={id}/>;
+    case 'friends': return <FriendsPage/>;
+    case 'leaderboard': return <LeaderboardPage/>;
+    case 'games': return <GamesPage/>;
+    case 'game': return <GamePage key={id}/>;
+    case 'events': return <EventsPage key={id}/>;
+    case 'library': return <LibraryPage/>;
+    case 'tag': case 'bookmarks': case 'forum': return <ForumPage/>;
+    case 'post': return <PostDetail key={id}/>;
+    default: return <HomePage/>;
+  }
+}
+
+function Dialogs() {
+  const { modal, close, user } = useHub();
+  switch (modal) {
+    case 'auth': case 'signup': return <AuthDialog key={modal}/>;
+    case 'search': return <SearchDialog/>;
+    case 'submit': return <CreatePostDialog/>;
+    case 'edit': return <EditProfileDialog/>;
+    case 'share': return <ShareProfileDialog/>;
+    case 'notifications': return <NotificationsDialog/>;
+    case 'event': return <EventDialog/>;
+    case 'add': return <AddFriendDialog open onOpenChange={next => { if (!next) close(); }}/>;
+    case 'match': return user?.accessToken ? <RandomMatchDialog token={user.accessToken} userId={user.id} onClose={close}/> : null;
+    default: return null;
+  }
+}
+
+function Shell() {
+  const { page, id, posts, byId, failed, refresh, l, language, toast } = useHub();
+  useEffect(() => {
+    const game = gameFor(id);
+    const name = page === 'post' ? posts.find(p => p.id === id)?.title : page === 'player' ? byId.get(id)?.name
+      : page === 'game' && game ? gameTitle(game,language) : document.querySelector('main h1')?.textContent;
+    document.title = page === 'home' || !name ? 'WASD · ' + l('游戏社区','Gaming community','遊戲社群') : name + ' · WASD';
+    document.documentElement.lang = language;
+  },[page,id,language,posts,byId,l]);
+  return <>
+    <Navigation/>
+    <main className="wrap site-main">
+      {failed && <div className="load-error" role="alert">
+        {l('部分内容加载失败，请检查连接。','Some data could not be loaded. Check your connection.','部分內容載入失敗，請檢查連線。')}
+        <button className="text-link" onClick={refresh}><RefreshCw size={15}/>{l('重试','Retry','重試')}</button>
+      </div>}
+      <Content/>
+    </main>
+    <Dialogs/>
+    <FriendChatDialog/>
+    {toast && <div className="toast" role="status">{toast}</div>}
+  </>;
+}
+
+export default function App() {
+  useEffect(() => { registerServiceWorker(); },[]);
+  return <ThemeProvider><LanguageProvider><UserProvider>
+    <HubProvider><CommunityProvider><Shell/></CommunityProvider></HubProvider>
+  </UserProvider></LanguageProvider></ThemeProvider>;
+}

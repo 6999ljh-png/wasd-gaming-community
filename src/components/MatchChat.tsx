@@ -1,0 +1,95 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Loader2, MessagesSquare, Send } from 'lucide-react';
+import { useUser } from '../contexts/UserContext';
+import { useLanguage } from '../contexts/LanguageContext';
+
+export interface ChatMessage {
+  id: string;
+  senderId: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface OutgoingMessage {
+  id: string;
+  text: string;
+}
+
+interface ChatProps {
+  messages: ChatMessage[];
+  send: (message: OutgoingMessage) => Promise<void>;
+  direct?: boolean;
+  disabled?: boolean;
+  loading?: boolean;
+}
+
+export function MatchChat({ messages, send, direct, disabled, loading }: ChatProps) {
+  const { currentUser } = useUser();
+  const { t, language } = useLanguage();
+  const [draft, setDraft] = useState('');
+  const [sending, setSending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const retry = useRef<OutgoingMessage>();
+  const log = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const last = messages.at(-1);
+
+  useEffect(() => {
+    const el = log.current;
+    if (el && follow.current) el.scrollTop = el.scrollHeight;
+  }, [last?.id, last?.senderId]);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const text = draft.trim();
+    if (!text || sending || disabled) return;
+    // Retain the client ID on retry, including a lost ACK after a successful write.
+    const message = retry.current?.text === text ? retry.current : { id: crypto.randomUUID(), text };
+    retry.current = message;
+    setSending(true);
+    setFailed(false);
+    follow.current = true;
+    try {
+      await send(message);
+      retry.current = undefined;
+      setDraft('');
+    } catch {
+      setFailed(true);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <section className="community-chat">
+      {!direct && <h3><MessagesSquare size={17} />{t('chat.title')}</h3>}
+      <div ref={log} role="log" aria-label={t(direct ? 'friends.chat' : 'chat.title')}
+        onScroll={e => {
+          const el = e.currentTarget;
+          follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 45;
+        }}>
+        {!messages.length && <p className="chat-empty">
+          {t(loading ? 'common.loading' : direct ? 'friends.sayHi' : 'chat.startMessage')}
+        </p>}
+        {messages.map(m => (
+          <div key={m.senderId + ':' + m.id} className={m.senderId === currentUser?.id ? 'chat-line self' : 'chat-line'}>
+            <p>{m.text}</p>
+            <time dateTime={m.createdAt}>
+              {new Date(m.createdAt).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })}
+            </time>
+          </div>
+        ))}
+      </div>
+      {failed && <p role="alert" className="community-error">{t('chat.failed')}</p>}
+      <form onSubmit={submit}>
+        <input value={draft} onChange={e => { setDraft(e.target.value); setFailed(false); }}
+          onKeyDown={e => { if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault(); }}
+          maxLength={500} autoComplete="off" aria-label={t('chat.placeholder')} placeholder={t('chat.placeholder')}
+          readOnly={sending} disabled={disabled} />
+        <button type="submit" aria-label={t('chat.send')} disabled={sending || disabled || !draft.trim()}>
+          {sending ? <Loader2 size={17} className="animate-spin" /> : <Send size={17} />}
+        </button>
+      </form>
+    </section>
+  );
+}

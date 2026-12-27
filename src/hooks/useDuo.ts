@@ -1,0 +1,197 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCommunity } from '../contexts/CommunityContext';
+import { useUser } from '../contexts/UserContext';
+import { communityApi, CommunityError } from '../utils/communityApi';
+import { GAME_ID_MAPPING, updateGamePreferences } from '../utils/updateGamePreferences';
+import type { ChatMessage, OutgoingMessage } from '../components/MatchChat';
+
+export const sessionKey = (userId: string) => 'wasd-duo:' + userId;
+export interface Options {
+  game: string;
+  mode: 'casual' | 'competitive';
+  mic: boolean;
+}
+
+interface Waiting extends Options {
+  status: 'searching';
+  ticketId: string;
+  startedAt: string;
+}
+
+export interface Room extends Options {
+  status: 'found';
+  ticketId: string;
+  matchId: string;
+  ready: boolean;
+  readyUntil: string | null;
+  opponent: {
+    id: string;
+    name: string;
+    avatar: string;
+    mic: boolean;
+    ready: boolean;
+    gameTag?: string;
+  };
+  messages: ChatMessage[];
+}
+
+type Match = { status: 'idle' } | Waiting | Room;
+type Pending = 'resume' | 'join' | 'ready' | 'leave' | null;
+
+export function useDuo(userId: string, token: string, onClose: () => void) {
+  const { matchVersion, connected } = useCommunity();
+  const { setCurrentUser } = useUser();
+  const storageKey = sessionKey(userId);
+  const ticket = useRef(sessionStorage.getItem(storageKey));
+  const [match, setMatch] = useState<Match>({ status: 'idle' });
+  const [pending, setPending] = useState<Pending>(ticket.current ? 'resume' : null);
+  const [notice, setNotice] = useState('');
+  const [disconnected, setDisconnected] = useState(false);
+  const closing = useRef(false);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const syncQueued = useRef(false);
+
+  // Serialize writes and refreshes. In particular, leaving while join is in flight
+  // waits for its response so an older response cannot reopen a closed dialog.
+  const enqueue = useCallback((operation: () => Promise<void>) => {
+    const next = queue.current.then(operation);
+    queue.current = next.catch(() => {});
+    return next;
+  }, []);
+
+  const reset = useCallback((message = '') => {
+    sessionStorage.removeItem(storageKey);
+    ticket.current = null;
+    setMatch({ status: 'idle' });
+    setPending(null);
+    setDisconnected(false);
+    setNotice(message);
+  }, [storageKey]);
+
+  const receive = useCallback((state: Match) => {
+    if (closing.current) return;
+    if (state.status === 'idle') return reset('duo.ended');
+    if (!state.ticketId || state.ticketId !== ticket.current) throw new Error('Unexpected match ticket');
+    setMatch(state);
+    setDisconnected(false);
+    setPending(null);
+    setNotice('');
+  }, [reset]);
+
+  const sync = useCallback(() => {
+    const ticketId = ticket.current;
+    // During a slow request, keep one follow-up refresh. A burst of notifications
+    // must not leave a wall of GETs in front of a ready, message or leave action.
+    if (!ticketId || closing.current || syncQueued.current) return;
+    syncQueued.current = true;
+    void enqueue(async () => {
+      syncQueued.current = false;
+      if (ticket.current !== ticketId || closing.current) return;
+      try {
+        receive(await communityApi<Match>(token, '/match/status?ticketId=' + encodeURIComponent(ticketId)));
+      } catch {
+        setDisconnected(true);
+      }
+    });
+  }, [enqueue, receive, token]);
+
+  // Subscribe to invalidations via CommunityProvider. A timed refresh also renews
+  // membership and recovers from a missed notification or unavailable socket.
+  useEffect(() => { sync(); }, [sync, matchVersion]);
+  useEffect(() => {
+    if (match.status === 'idle' && pending !== 'resume') return;
+    const timer = setInterval(sync, connected && !disconnected ? 10_000 : 2200);
+    window.addEventListener('online', sync);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('online', sync);
+      document.removeEventListener('visibilitychange', sync);
+    };
+  }, [sync, match.status, connected, disconnected, pending]);
+  const deadline = match.status === 'found' ? match.readyUntil : null;
+  useEffect(() => {
+    if (!deadline) return;
+    const timer = setTimeout(sync, Math.max(0, Date.parse(deadline) - Date.now() + 100));
+    return () => clearTimeout(timer);
+  }, [deadline, sync]);
+
+  function join(options: Options) {
+    if (ticket.current || closing.current) return;
+    const ticketId = crypto.randomUUID();
+    ticket.current = ticketId;
+    sessionStorage.setItem(storageKey, ticketId);
+    setPending('join');
+    setNotice('');
+    void enqueue(async () => {
+      try {
+        receive(await communityApi<Match>(token, '/match/join', { ...options, ticketId }));
+      } catch (err) {
+        if (closing.current) return;
+        if (err instanceof CommunityError) {
+          reset(err.status === 409 ? 'duo.busy' : 'match.joinQueueError');
+        } else {
+          // The response may have been lost after the server accepted the seat.
+          setPending('resume');
+          setDisconnected(true);
+          sync();
+        }
+        return;
+      }
+      if (closing.current) return;
+      void updateGamePreferences(GAME_ID_MAPPING[options.game], token, userId).then(gamePreferences => {
+        if (gamePreferences) setCurrentUser(prev =>
+          prev?.id === userId ? { ...prev, gamePreferences } : prev);
+      });
+    });
+  }
+
+  function leave(close: boolean) {
+    if (closing.current) return;
+    const ticketId = ticket.current;
+    if (!ticketId) return onClose();
+    closing.current = true;
+    setPending('leave');
+    void enqueue(async () => {
+      try {
+        await communityApi(token, '/match/leave', { ticketId });
+        reset();
+        if (close) onClose();
+      } catch {
+        setPending(null);
+        setNotice('duo.leaveFailed');
+      } finally {
+        closing.current = false;
+      }
+    });
+  }
+
+  function update(action: 'ready' | 'message', fields: object) {
+    if (match.status !== 'found' || closing.current) return Promise.reject(new Error('Room closed'));
+    const { ticketId, matchId } = match;
+    return enqueue(async () => {
+      if (ticketId !== ticket.current) throw new Error('Room changed');
+      try {
+        receive(await communityApi<Match>(token, '/match/' + action, { ...fields, ticketId, matchId }));
+      } catch (err) {
+        if (err instanceof CommunityError && err.status === 409) reset('duo.ended');
+        throw err;
+      }
+    });
+  }
+
+  async function ready(gameTag: string) {
+    setPending('ready');
+    try {
+      await update('ready', { gameTag });
+    } catch {
+      if (ticket.current) setNotice('duo.readyFailed');
+      setPending(null);
+    }
+  }
+
+  return {
+    match, pending, notice, disconnected, join, leave, ready,
+    send: (message: OutgoingMessage) => update('message', message),
+  };
+}

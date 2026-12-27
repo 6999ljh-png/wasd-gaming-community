@@ -1,0 +1,15 @@
+{
+  "name": "WASD 游戏社区",
+  "short_name": "WASD",
+  "description": "寻找双排队友，和好友聊天，分享游戏体验。",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#101118",
+  "theme_color": "#101118",
+  "icons": [
+    { "src": "/wasd-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/wasd-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/wasd.svg", "sizes": "any", "type": "image/svg+xml" }
+  ],
+  "categories": ["games", "social", "entertainment"]
+}

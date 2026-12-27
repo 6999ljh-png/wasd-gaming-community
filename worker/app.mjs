@@ -1,0 +1,57 @@
+import { mountUploads } from './uploads.mjs';
+import { mountEvents } from './events.mjs';
+import { mountForum } from './forum.mjs';
+import { mountPlayers } from './players.mjs';
+import { mountMatch } from './match.mjs';
+import { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import { bodyLimit } from 'hono/body-limit';
+import { mountAccounts } from './accounts.mjs';
+import { first, profile, profileQuery, rate, requireThat, rows } from './db.mjs';
+
+const root=new Hono();
+const app=root.basePath('/api/1');
+root.onError((error,c)=>{
+  if(error instanceof HTTPException) return c.json({error:error.status},error.status);
+  // Do not log URLs, messages, request bodies, SQL bindings or account details.
+  console.error('WASD service failed',error.name);
+  return c.json({error:503},503);
+});
+root.notFound(c=>c.json({error:404},404));
+app.use('*',async(c,next)=>{
+  const origin=c.req.header('origin');
+  requireThat(!origin || origin===new URL(c.req.url).origin,403);
+  requireThat(c.req.header('sec-fetch-site')!=='cross-site',403);
+  if(!['HEAD','GET'].includes(c.req.method)) {
+    requireThat(!!origin || c.req.header('sec-fetch-site')==='same-origin',403);
+    if(c.req.method!=='DELETE') requireThat(/^application\/json\b/i.test(c.req.header('content-type')||''),415);
+  }
+  c.header('Cache-Control','private, no-store');
+  c.header('X-Content-Type-Options','nosniff');
+  await next();
+});
+app.use('*',async(c,next)=>{
+  const maxSize=c.req.path.startsWith('/api/1/upload/') ? 7*1024*1024 : 48*1024;
+  return bodyLimit({maxSize,onError:ctx=>ctx.json({error:413},413)})(c,next);
+});
+app.get('/health',async c=>{
+  const ok=await first(c.env.DB,'SELECT 1 AS healthy FROM players LIMIT 1');
+  return c.json({status:'ok',database:!!c.env.DB,images:!!c.env.BUCKET});
+});
+mountAccounts(app);
+app.use('*',async(c,next)=>{
+  if(c.get('user') && !['GET','HEAD'].includes(c.req.method)){
+    await rate(c.env.DB,'write/'+c.get('user'),100);
+  }
+  await next();
+});
+app.get('/leaderboard',async c=>{
+  const leaderboard=(await rows(c.env.DB,profileQuery+' ORDER BY p.created DESC LIMIT 2000')).map(profile);
+  return c.json({leaderboard:leaderboard.sort((a,b)=>b.score-a.score)});
+});
+mountMatch(app);
+mountPlayers(app);
+mountForum(app);
+mountEvents(app);
+mountUploads(app,root);
+export default root;

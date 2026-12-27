@@ -1,0 +1,230 @@
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { communityApi } from '../utils/communityApi';
+import { useUser, type UserData } from './UserContext';
+import { useLanguage } from './LanguageContext';
+import { sessionKey } from '../hooks/useDuo';
+import { games } from '../utils/games';
+
+export type Page = 'home'|'forum'|'post'|'game'|'games'|'player'|'personal'|'friends'|'leaderboard'|'events'|'bookmarks'|'tag'|'library';
+export type Modal = 'auth'|'signup'|'search'|'submit'|'edit'|'event'|'share'|'notifications'|'match'|'add'|null;
+export type Player = Omit<UserData,'email'|'accessToken'> & { score: number };
+export type Author = Pick<Player,'id'|'name'|'avatar'|'level'>;
+export type Post = {
+  id: string; title: string; content: string; userId: string; author: Author | null; type: string;
+  gameName: string; likes: number; dislikes: number; likedBy: string[]; dislikedBy: string[]; views: number;
+  images: string[]; videoUrl?: string; tags: string[]; createdAt: string; comments: number; art?: number;
+};
+export type Activity = {
+  id: string; title: string; description: string; game: string; creatorId: string; creator?: Author;
+  type: string; startDate: string; endDate?: string; participants: string[]; status: string; maxParticipants: number;
+};
+export type LibraryItem = { gameId: string; gameName: string; status: string; playTime: number };
+export type Notice = {
+  id: string; actorId: string; actorName: string; actorAvatar: string; targetId: string;
+  type: string; content?: string; timestamp: string; read: boolean;
+};
+
+function route() {
+  const [,section,key] = window.location.hash.split('/');
+  let id = '';
+  try { id = decodeURIComponent(key || ''); } catch { /* Bad incoming link. */ }
+  return { page:(section || 'home') as Page, id };
+}
+const Context = createContext<ReturnType<typeof useHubState> | null>(null);
+
+function useHubState() {
+  const { currentUser, setCurrentUser, siteAvailable } = useUser();
+  const { l, language } = useLanguage();
+  const [path, setPath] = useState(route);
+  const [modal,setModal] = useState<Modal>(null);
+  const [posts,setPosts] = useState<Post[]>([]);
+  const [players,setPlayers] = useState<Player[]>([]);
+  const [events,setEvents] = useState<Activity[]>([]);
+  const [bookmarks,setBookmarks] = useState<string[]>([]);
+  const [library,setLibrary] = useState<LibraryItem[]>([]);
+  const [notes,setNotes] = useState<Notice[]>([]);
+  const [loading,setLoading] = useState(true);
+  const [failed,setFailed] = useState(false);
+  const [toast, notify] = useState('');
+  const [preferred,setPreferred] = useState('');
+  const [busy,setBusy] = useState<string[]>([]);
+  const busyRef = useRef(new Set<string>());
+  const afterLogin = useRef<(() => void) | null>(null);
+  const generation = useRef(0);
+  const token = currentUser?.accessToken || '';
+  const userId = currentUser?.id;
+
+  const api = useCallback(<T,>(path: string, body?: object, method?: string) =>
+    communityApi<T>(token, path, body, method), [token]);
+
+  const refresh = useCallback(async () => {
+    const ticket = ++generation.current;
+    const current = () => ticket === generation.current;
+    const fetchPublic = [
+      api<{posts:Post[]}>('/posts').then(data => { if (current()) setPosts(data.posts); }),
+      api<{leaderboard:Player[]}>('/leaderboard').then(data => { if (current()) setPlayers(data.leaderboard); }),
+      api<{events:Activity[]}>('/events').then(data => { if (current()) setEvents(data.events); }),
+    ];
+    if (userId) {
+      fetchPublic.push(
+        api<{bookmarks:Post[]}>('/bookmarks').then(data => { if (current()) setBookmarks(data.bookmarks.map(p => p.id)); }),
+        api<{games:LibraryItem[]}>('/users/' + userId + '/games').then(data => { if (current()) setLibrary(data.games); }),
+        api<{notifications:Notice[]}>('/notifications').then(data => { if (current()) setNotes(data.notifications); }),
+      );
+    }
+    const results = await Promise.allSettled(fetchPublic);
+    if (current()) {
+      setFailed(results.some(item => item.status === 'rejected'));
+      setLoading(false);
+    }
+  }, [api,userId]);
+
+  useEffect(() => {
+    setBookmarks([]); setLibrary([]); setNotes([]);
+    void refresh();
+    const reload = () => { if (!document.hidden) void refresh(); };
+    const timer = setInterval(reload, 60_000);
+    window.addEventListener('online', reload);
+    document.addEventListener('visibilitychange', reload);
+    return () => {
+      generation.current++;
+      clearInterval(timer);
+      window.removeEventListener('online', reload);
+      document.removeEventListener('visibilitychange', reload);
+    };
+  }, [refresh]);
+
+  useLayoutEffect(() => {
+    if (!loading) window.scrollTo({top:history.state?.scroll || 0,behavior:'instant'});
+  },[path,loading]);
+
+  useEffect(() => {
+    const prior = history.scrollRestoration;
+    history.scrollRestoration = 'manual';
+    const hash = () => {
+      setPath(route());
+      setModal(null);
+    };
+    window.addEventListener('hashchange', hash);
+    window.addEventListener('popstate', hash);
+    return () => {
+      history.scrollRestoration = prior;
+      window.removeEventListener('hashchange',hash);
+      window.removeEventListener('popstate',hash);
+    };
+  }, []);
+
+  useEffect(() => {
+    const query = new URLSearchParams(location.search);
+    const game = games.find(g => g.id === query.get('game'));
+    const via = query.get('via') === 'chatgpt';
+    setModal(null);
+    if (!userId) {
+      if (via && siteAvailable) setModal('signup');
+      else if (game || via) setModal('auth');
+      return;
+    }
+    if (via || game) history.replaceState(history.state, '', location.pathname + location.hash);
+    if (afterLogin.current) {
+      const next = afterLogin.current;
+      afterLogin.current = null;
+      next();
+    } else if (sessionStorage.getItem(sessionKey(userId))) setModal('match');
+    else if (game) {
+      setPreferred(game.id);
+      localStorage.setItem('randomMatch_lastMode', query.get('mode') === 'competitive' ? 'competitive' : 'casual');
+      setModal('match');
+    }
+  }, [userId,siteAvailable]);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => notify(''), 2800);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  function go(page: Page, id = '') {
+    setModal(null);
+    const next = '#/' + page + (id ? '/' + encodeURIComponent(id) : '');
+    if (window.location.hash !== next) {
+      history.replaceState({...history.state,scroll:window.scrollY},'');
+      history.pushState({wasd:true},'',next);
+    } else {
+      history.replaceState({...history.state,scroll:0},'');
+    }
+    setPath(route());
+  }
+  function close() {
+    afterLogin.current = null;
+    if (location.search) history.replaceState(history.state, '', location.pathname + location.hash);
+    setModal(null);
+  }
+  function member(action: () => void) {
+    if (userId) { action(); return; }
+    afterLogin.current = action;
+    setModal('auth');
+  }
+  function open(which: Modal, game = '') {
+    if (!which) return close();
+    const show = () => { setPreferred(game); setModal(which); };
+    if (['search','auth','signup'].includes(which)) show();
+    else member(show);
+  }
+  const errorText = l('暂时无法完成操作，请重试。','Something went wrong. Please try again.','暫時無法完成操作，請重試。');
+  async function run(key: string, action: () => Promise<void>) {
+    if (busyRef.current.has(key)) return;
+    busyRef.current.add(key);
+    setBusy([...busyRef.current]);
+    try { await action(); }
+    catch { notify(errorText); }
+    finally {
+      busyRef.current.delete(key);
+      setBusy([...busyRef.current]);
+    }
+  }
+
+  function vote(post: Post, kind: 'like'|'dislike' = 'like') {
+    if (!userId) return open('auth');
+    void run(post.id, async () => {
+      const result = await api<{likes:number;dislikes:number;isLiked:boolean;isDisliked:boolean}>(
+        '/posts/' + encodeURIComponent(post.id) + '/' + kind, {});
+      const update = (ids: string[], add: boolean) => [...(ids || []).filter(id => id !== userId), ...(add && userId ? [userId] : [])];
+      setPosts(all => all.map(p => p.id !== post.id ? p : {
+        ...p, likes:result.likes, dislikes:result.dislikes,
+        likedBy:update(p.likedBy, result.isLiked), dislikedBy:update(p.dislikedBy, result.isDisliked),
+      }));
+    });
+  }
+  function bookmark(post: Post) {
+    if (!userId) return open('auth');
+    void run('save-' + post.id, async () => {
+      const {isBookmarked} = await api<{isBookmarked:boolean}>('/bookmarks/' + encodeURIComponent(post.id), {});
+      setBookmarks(old => [ ...(isBookmarked ? [post.id] : []), ...old.filter(id => id !== post.id) ]);
+      notify(isBookmarked ? l('已加入收藏','Saved','已加入收藏') : l('已取消收藏','Removed from saved','已取消收藏'));
+    });
+  }
+  function setGame(gameId:string, gameName:string, status?:string, playTime?:number) {
+    if (!userId) return open('auth');
+    void run('game-' + gameId, async () => {
+      const saved = library.some(item => item.gameId === gameId);
+      const url = '/users/' + userId + '/games' + (saved ? '/' + encodeURIComponent(gameId) : '');
+      if (saved && !status) await api(url, undefined, 'DELETE');
+      else await api(url,{gameId,gameName,status:status || 'playing',playTime}, saved ? 'PUT' : 'POST');
+      await refresh();
+      notify(saved && !status ? l('已移出游戏库','Removed from library','已移出遊戲庫') : l('游戏库已更新','Library updated','遊戲庫已更新'));
+    });
+  }
+  const byId = useMemo(() => new Map(players.map(p => [p.id,p])),[players]);
+  return { ...path, modal, open, close, go, notify, toast, api, member, busy, run, errorText, preferred,
+    loading, failed, refresh, posts, setPosts, players, byId, events, bookmarks, bookmark, vote, setGame,
+    library, notes, setNotes, user:currentUser, setCurrentUser, language, l };
+}
+
+export function HubProvider({ children }: { children: ReactNode }) {
+  const value = useHubState();
+  return <Context.Provider value={value}>{children}</Context.Provider>;
+}
+export function useHub() {
+  const value = useContext(Context);
+  if (!value) throw new Error('HubProvider missing');
+  return value;
+}

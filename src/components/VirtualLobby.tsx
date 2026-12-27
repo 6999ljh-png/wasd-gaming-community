@@ -1,0 +1,121 @@
+import { useEffect, useState } from 'react';
+import { Check, CheckCircle2, Clock3, Copy, LogOut, Mic, MicOff } from 'lucide-react';
+import { useLanguage } from '../contexts/LanguageContext';
+import { useUser } from '../contexts/UserContext';
+import { Portrait } from './ui/portrait';
+import type { Room } from '../hooks/useDuo';
+import { MatchChat, type OutgoingMessage } from './MatchChat';
+import { AddFriendButton } from './AddFriendDialog';
+
+interface VirtualLobbyProps {
+  room: Room;
+  onReady: (gameTag: string) => void;
+  onLeave: () => void;
+  onSend: (message: OutgoingMessage) => Promise<void>;
+  confirming: boolean;
+  leaving: boolean;
+}
+
+function Player({ player, ready, mic, self = false }: {
+  player: { name: string; avatar: string };
+  ready: boolean;
+  mic: boolean;
+  self?: boolean;
+}) {
+  const { t } = useLanguage();
+  return (
+    <div className="duo-player">
+      <Portrait avatar={player.avatar} name={player.name} size={44}/>
+      <div>
+        <strong>{player.name} {self && <small>{t('duo.you')}</small>}</strong>
+        <p className={ready ? 'is-ready' : ''}>
+          {ready ? <CheckCircle2 size={14} /> : <Clock3 size={14} />}
+          {t(ready ? self ? 'duo.selfReady' : 'duo.peerReady' : 'duo.waiting')}
+        </p>
+      </div>
+      <span title={t(mic ? 'match.micOn' : 'match.noMic')} aria-label={t(mic ? 'match.micOn' : 'match.noMic')}>
+        {mic ? <Mic size={16} /> : <MicOff size={16} />}
+      </span>
+    </div>
+  );
+}
+
+function Countdown({ deadline }: { deadline: string }) {
+  const { t } = useLanguage();
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const left = Math.max(0, Math.ceil((Date.parse(deadline) - now) / 1000));
+  return <span className="duo-clock"><Clock3 size={14} />{left ? left + 's' : t('duo.sync')}</span>;
+}
+
+function SharedTag({ tag }: { tag?: string }) {
+  const { t } = useLanguage();
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState(false);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(tag!);
+      setCopied(true);
+      setError(false);
+    } catch {
+      setError(true);
+    }
+  }
+  return (
+    <div className="duo-shared">
+      <p><CheckCircle2 size={16} />{t('duo.bothReady')}</p>
+      {tag ? <>
+        <span>{t('duo.sharedId')}</span>
+        <button onClick={copy} title={t('duo.copy')}>
+          <code>{tag}</code>{copied ? <Check size={16} /> : <Copy size={16} />}
+        </button>
+        {error && <small>{t('duo.copyManually')}</small>}
+      </> : <span>{t('duo.noTag')}</span>}
+    </div>
+  );
+}
+
+export function VirtualLobby({ room, onReady, onSend, onLeave, confirming, leaving }: VirtualLobbyProps) {
+  const { t } = useLanguage();
+  const { currentUser } = useUser();
+  const [tag, setTag] = useState('');
+  if (!currentUser) return null;
+  const bothReady = room.ready && room.opponent.ready;
+
+  return (
+    <div className="duo-lobby">
+      <section className="duo-team">
+        <div className="duo-section-label">
+          <h3>{t('duo.team')}</h3>
+          {room.readyUntil && <Countdown deadline={room.readyUntil} />}
+        </div>
+        <div className="duo-players">
+          <Player player={currentUser} ready={room.ready} mic={room.mic} self />
+          <Player player={room.opponent} ready={room.opponent.ready} mic={room.opponent.mic} />
+        </div>
+        <div className="duo-confirm" aria-live="polite">
+          {bothReady ? <SharedTag tag={room.opponent.gameTag} />
+            : room.ready ? <p className="duo-hint">{t('duo.waitPeer')}</p>
+            : <form onSubmit={e => { e.preventDefault(); onReady(tag.trim()); }}>
+              <input aria-label={t('duo.tag')} placeholder={t('duo.tag')} value={tag}
+                autoComplete="off" onChange={e => setTag(e.target.value)} maxLength={64} disabled={confirming || leaving} />
+              <p className="duo-hint">{t('duo.privacy')}</p>
+              <button type="submit" className="duo-primary" disabled={confirming || leaving}>
+                <Check size={17} />{t('duo.ready')}
+              </button>
+            </form>}
+        </div>
+        <div className="duo-actions">
+          <AddFriendButton userId={room.opponent.id} />
+          <button className="duo-secondary" onClick={onLeave} disabled={leaving}>
+            <LogOut size={16} />{t('duo.exit')}
+          </button>
+        </div>
+      </section>
+      <MatchChat messages={room.messages} send={onSend} disabled={leaving} />
+    </div>
+  );
+}

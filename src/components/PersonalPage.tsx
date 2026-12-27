@@ -1,0 +1,76 @@
+import { BookOpen, Bookmark, Gamepad2, Library, MessageCircle, Share2, SquarePen, ThumbsUp, Users } from 'lucide-react';
+import { useHub } from '../contexts/HubContext';
+import { useCommunity } from '../contexts/CommunityContext';
+import { useLanguage } from '../contexts/LanguageContext';
+import { gameFor, gameTitle } from '../utils/games';
+import { Portrait, Sprite } from './ui/portrait';
+import { Blank, Back, Copy, Panel, Spinner } from './Surface';
+import { PostFeed } from './PostFeed';
+import { AddFriendButton } from './AddFriendDialog';
+
+export function PersonalPage() {
+  const { user, page, id, byId, posts, go, open, loading, l, language, bookmarks, library } = useHub();
+  const { t } = useLanguage();
+  const { friends, openChat } = useCommunity();
+  const own = page === 'personal' || (!!user && user.id === id);
+  const player = own && user ? byId.get(user.id) ?? user : byId.get(id);
+  if (!player) return loading ? <Spinner/> :
+    <Blank action={<Back fallback={() => go('home')}/>}>{l('找不到该玩家。','Player not found.','找不到這位玩家。')}</Blank>;
+  const friend = friends.find(f => f.id === player.id);
+  const rows = posts.filter(p => p.userId === player.id);
+  const level = Math.max(player.level || 1,1);
+  const levelStart = level === 1 ? 0 : 100 * level ** 2;
+  const next = (level+1) ** 2 * 100;
+  const exp = player.experience || 0;
+  return <div className="main-column profile-page">
+    {!own && <Back fallback={() => history.state?.wasd ? history.back() : go('home')}/>}
+    <Panel className="identity">
+      <div className="profile-cover"/>
+      <div className="identity-body">
+        <div className="identity-line">
+          <Portrait size={102} name={player.name} avatar={player.avatar}/>
+          <div className="identity-actions">
+            {own ? <>
+              <button className="btn soft" onClick={() => open('share')}><Share2 size={16}/>{l('分享名片','Share card','分享名片')}</button>
+              <button className="btn solid" onClick={() => open('edit')}><SquarePen size={16}/>{t('personal.editProfile')}</button>
+            </> : !user ? <button className="btn solid" onClick={() => open('auth')}>{t('match.addFriend')}</button>
+              : friend ? <button className="btn solid" onClick={() => openChat(friend.id)}><MessageCircle size={16}/>{t('friends.chat')}</button>
+              : <AddFriendButton userId={player.id}/>}
+          </div>
+        </div>
+        <h1>{player.name}<span>LV. {level}</span></h1>
+        <p>{player.bio || l('这位玩家还没写简介。','No bio yet.','這位玩家還沒寫簡介。')}</p>
+        <div className="id-line"><code>ID · {player.id}</code><Copy label={l('复制玩家 ID','Copy player ID','複製玩家 ID')} text={player.id} compact/></div>
+        <div className="preferences">{player.gamePreferences?.map(key => {
+          const game = gameFor(key);
+          return game ? <button key={key} className="mini-game" onClick={() => go('game',game.id)}>
+            <Sprite sheet="games" index={game.art}/>{gameTitle(game,language)}</button>
+            : <span className="mini-game" key={key}>{key.toUpperCase()}</span>;
+        })}</div>
+      </div>
+    </Panel>
+    <div className="with-rail profile-columns">
+      <div className="main-column">
+        <h2><BookOpen/>{own ? l('我的帖子','My posts','我的貼文') : l('最近发帖','Recent posts','近期發文')}</h2>
+        {rows.length ? <PostFeed filters={false} items={rows}/> :
+          <Blank action={own && <button className="btn soft" onClick={() => open('submit')}>{l('发布新帖','Write a post','發表新貼文')}</button>}>
+            {l('还没有发布过帖子。','No posts yet.','還沒有發表過貼文。')}</Blank>}
+      </div>
+      <aside className="profile-rail">
+        <Panel className="profile-stats">
+          <div className="between"><strong>LV. {level}</strong><small>{exp.toLocaleString()} / {next.toLocaleString()} XP</small></div>
+          <progress value={Math.max(0,exp-levelStart)} max={next-levelStart}/>
+          <div><span><SquarePen/>{l('发帖量','Posts','發文量')}</span><b>{player.stats.postsCount}</b></div>
+          <div><span><ThumbsUp/>{l('收到的赞','Likes received','獲讚')}</span><b>{player.stats.likesReceived}</b></div>
+          <div><span><MessageCircle/>{l('评论数','Comments','留言數')}</span><b>{player.stats.commentsCount}</b></div>
+          <div><span><Gamepad2/>{l('游戏数','Games','遊戲數')}</span><b>{player.stats.gamesCount}</b></div>
+        </Panel>
+        {own && <Panel className="profile-stats shortcuts">
+          <button onClick={() => go('bookmarks')}><span><Bookmark/>{l('我的收藏','Saved','我的收藏')}</span>{bookmarks.length}</button>
+          <button onClick={() => go('library')}><span><Library/>{l('我的游戏库','My games','我的遊戲庫')}</span>{library.length}</button>
+          <button onClick={() => go('friends')}><span><Users/>{l('我的好友','Friends','我的好友')}</span>{friends.length}</button>
+        </Panel>}
+      </aside>
+    </div>
+  </div>;
+}
