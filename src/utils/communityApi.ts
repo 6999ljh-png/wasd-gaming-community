@@ -1,4 +1,4 @@
-import { projectId } from './supabase/info';
+import { apiBase, standalone } from './runtime';
 
 export class CommunityError extends Error {
   constructor(readonly status: number) {
@@ -15,17 +15,22 @@ export async function communityApi<T>(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12_000);
   try {
-    const response = await fetch(`https://${projectId}.supabase.co/functions/v1/make-server-b33c7dce${path}`, {
+    const response = await fetch(apiBase + path, {
       method,
       headers: {
-        Authorization: `Bearer ${token}`,
+        ...(!standalone && { Authorization: `Bearer ${token}` }),
         ...(body && { 'Content-Type': 'application/json' }),
       },
       body: body && JSON.stringify(body),
       signal: controller.signal,
       cache: 'no-store',
     });
-    if (!response.ok) throw new CommunityError(response.status);
+    if (!response.ok) {
+      if (standalone && response.status === 401 && !path.startsWith('/session') && path !== '/auth/user') {
+        window.dispatchEvent(new Event('wasd-expired'));
+      }
+      throw new CommunityError(response.status);
+    }
     return await response.json();
   } finally {
     clearTimeout(timeout);

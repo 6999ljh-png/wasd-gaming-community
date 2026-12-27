@@ -1,229 +1,97 @@
-import { Search, Gamepad2, Flame, ChevronDown, ChevronUp, Eye, Heart, TrendingUp } from 'lucide-react';
-import { Button } from './ui/button';
-import { Input } from './ui/input';
-import { Card } from './ui/card';
-import { Avatar, AvatarImage, AvatarFallback } from './ui/avatar';
-import { useState, useEffect } from 'react';
-import { projectId, publicAnonKey } from '../utils/supabase/info';
+import { ArrowRight, CalendarDays, ChevronRight, Flame, Gamepad2, Trophy, UsersRound, Zap } from 'lucide-react';
+import { useHub } from '../contexts/HubContext';
 import { useLanguage } from '../contexts/LanguageContext';
-import { MatchingForumFeed } from './MatchingForumFeed';
-import { GameSearchDialog } from './GameSearchDialog';
-import { ExternalLink, MessageSquare } from 'lucide-react';
+import { games, gameTitle } from '../utils/games';
+import { Portrait, Sprite } from './ui/portrait';
+import { FriendsSidebar } from './FriendsSidebar';
+import { Panel } from './Surface';
+import { PostFeed } from './PostFeed';
 
-interface HomePageProps {
-  onViewProfile: (userId: string) => void;
-  onViewPost?: (postId: string) => void;
+export function GameStrip() {
+  const { go,language,l } = useHub();
+  return <section className="game-section">
+    <div className="section-line">
+      <h2><Gamepad2/>{l('游戏分区','Game hubs','遊戲分區')}</h2>
+      <button className="more" onClick={() => go('games')}>{l('全部游戏','All games','所有遊戲')}<ChevronRight/></button>
+    </div>
+    <div className="game-strip">{games.map(game =>
+      <button className="hub-tile" key={game.id} onClick={() => go('game',game.id)}>
+        <span><Sprite sheet="games" index={game.art}/></span>
+        <strong>{gameTitle(game,language)}</strong>
+      </button>)}
+    </div>
+  </section>;
 }
 
-export function HomePage({ onViewProfile, onViewPost }: HomePageProps) {
-  const [topPlayers, setTopPlayers] = useState<any[]>([]);
-  const [trendingGames, setTrendingGames] = useState<any[]>([]);
-  const [trendingPosts, setTrendingPosts] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [isSearchDialogOpen, setIsSearchDialogOpen] = useState(false);
-  const { t } = useLanguage();
-
-  useEffect(() => {
-    fetchTopPlayers();
-    fetchTrendingGames();
-    fetchTrendingPosts();
-  }, []);
-
-  const fetchTopPlayers = async () => {
-    try {
-      const response = await fetch(
-        `https://${projectId}.supabase.co/functions/v1/make-server-b33c7dce/leaderboard`,
-        {
-          headers: {
-            'Authorization': `Bearer ${publicAnonKey}`,
-          },
-        }
-      );
-
-      if (response.ok) {
-        const data = await response.json();
-        const top3 = data.leaderboard.slice(0, 3).map((player: any, index: number) => ({
-          id: player.id,
-          name: player.name,
-          avatar: player.avatar,
-          rank: index + 1,
-          score: player.score,
-          badge: index === 0 ? '🥇' : index === 1 ? '🥈' : '🥉'
-        }));
-        setTopPlayers(top3);
-      }
-    } catch (error) {
-      console.error('Error fetching top players:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const fetchTrendingGames = async () => {
-    try {
-      const response = await fetch(
-        `https://${projectId}.supabase.co/functions/v1/make-server-b33c7dce/games/trending?limit=10`,
-        {
-          headers: {
-            'Authorization': `Bearer ${publicAnonKey}`,
-          },
-        }
-      );
-
-      if (response.ok) {
-        const data = await response.json();
-        setTrendingGames(data.games);
-      }
-    } catch (error) {
-      console.error('Error fetching trending games:', error);
-    }
-  };
-
-  const fetchTrendingPosts = async () => {
-    try {
-      const response = await fetch(
-        `https://${projectId}.supabase.co/functions/v1/make-server-b33c7dce/posts/trending?limit=10`,
-        {
-          headers: {
-            'Authorization': `Bearer ${publicAnonKey}`,
-          },
-        }
-      );
-
-      if (response.ok) {
-        const data = await response.json();
-        setTrendingPosts(data.posts);
-      }
-    } catch (error) {
-      console.error('Error fetching trending posts:', error);
-    }
-  };
-
-  return (
-    <div className="space-y-12">
-      {/* Hero Section */}
-      <div className="relative rounded-3xl bg-gradient-to-br from-purple-600 via-pink-500 to-red-500 animate-gradient p-12 md:p-20 overflow-hidden shadow-2xl">
-        <div className="relative z-10 text-center space-y-6 animate-scale-in">
-          <h1 className="text-white text-4xl md:text-6xl font-extrabold drop-shadow-lg">
-            {t('home.title')}
-          </h1>
-          <p className="text-white/90 text-lg md:text-xl">
-            {t('home.subtitle')}
-          </p>
-          
-          <div className="flex justify-center pt-4">
-            <div className="relative max-w-md w-full group cursor-pointer" onClick={() => setIsSearchDialogOpen(true)}>
-              <Input
-                placeholder={t('home.searchPlaceholder')}
-                className="pl-12 pr-4 py-6 rounded-full bg-white/95 backdrop-blur-sm text-slate-900 border-0 text-center shadow-xl focus:shadow-2xl focus:scale-105 transition-all duration-300 cursor-pointer"
-                readOnly
-              />
-              <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-purple-500 group-hover:scale-110 transition-transform" />
-            </div>
-          </div>
-        </div>
-        
-        {/* Animated decorative elements */}
-        <div className="absolute top-0 right-0 w-64 h-64 bg-white/10 rounded-full blur-3xl animate-float" />
-        <div className="absolute bottom-0 left-0 w-48 h-48 bg-yellow-300/20 rounded-full blur-3xl animate-float" style={{ animationDelay: '1s' }} />
-        <div className="absolute top-1/2 left-1/2 w-32 h-32 bg-blue-300/10 rounded-full blur-2xl animate-float" style={{ animationDelay: '2s' }} />
-      </div>
-
-      {/* Top Players Section */}
-      <div className="space-y-6 animate-slide-up">
-        <div className="text-center space-y-2">
-          <div className="flex items-center justify-center gap-2">
-            <div className="w-3 h-3 rounded-full bg-gradient-to-r from-cyan-400 to-blue-500 animate-glow" />
-            <h2 className="text-white text-2xl md:text-3xl font-bold">{t('home.topPlayersTitle')}</h2>
-          </div>
-          <p className="text-slate-400">{t('home.topPlayersSubtitle')}</p>
-        </div>
-
-        {loading ? (
-          <div className="text-center text-slate-400 py-8">
-            <div className="inline-block animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-purple-500"></div>
-          </div>
-        ) : topPlayers.length > 0 ? (
-          <div className="grid md:grid-cols-3 gap-6">
-            {topPlayers.map((player, index) => (
-              <Card 
-                key={player.id}
-                className={`glass-dark border-purple-500/30 p-6 relative overflow-hidden hover:scale-105 hover:shadow-2xl hover:shadow-purple-500/20 transition-all duration-300 cursor-pointer group ${
-                  index === 0 ? 'md:scale-105 ring-2 ring-purple-500/50 animate-glow' : ''
-                }`}
-                style={{ animationDelay: `${index * 0.1}s` }}
-              >
-                <div className="absolute inset-0 bg-gradient-to-br from-purple-600/10 via-pink-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-                <div className="absolute top-4 right-4 text-3xl animate-float" style={{ animationDelay: `${index * 0.5}s` }}>
-                  {player.badge}
-                </div>
-                
-                <div className="space-y-4 relative z-10">
-                  <div className="flex flex-col items-center gap-3">
-                    <div className="relative group-hover:scale-110 transition-transform duration-300">
-                      <Avatar className="w-20 h-20 ring-4 ring-purple-500/50 group-hover:ring-purple-400 transition-all">
-                        <AvatarImage src={player.avatar} />
-                        <AvatarFallback>{player.name[0]}</AvatarFallback>
-                      </Avatar>
-                      <div className="absolute bottom-0 right-0 w-5 h-5 bg-green-500 rounded-full border-4 border-slate-900">
-                        <div className="absolute inset-0 bg-green-500 rounded-full animate-ping opacity-75" />
-                      </div>
-                    </div>
-                    
-                    <div className="text-center">
-                      <h3 className="text-white text-xl font-bold">{player.name}</h3>
-                      <p className="text-slate-400 text-sm">{t('common.rank')} #{player.rank}</p>
-                    </div>
-                  </div>
-
-                  <div className="bg-gradient-to-br from-purple-900/50 to-pink-900/50 backdrop-blur-sm rounded-lg p-3 text-center border border-purple-500/20">
-                    <p className="text-slate-400 text-sm">{t('common.totalScore')}</p>
-                    <p className="text-transparent bg-clip-text bg-gradient-to-r from-purple-400 to-pink-400 text-2xl font-bold">
-                      {player.score.toLocaleString()}
-                    </p>
-                  </div>
-
-                  <Button 
-                    className="w-full bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 shadow-lg hover:shadow-purple-500/50 transition-all duration-300 transform hover:-translate-y-0.5"
-                    size="sm"
-                    onClick={() => onViewProfile(player.id)}
-                  >
-                    {t('common.viewProfile')}
-                  </Button>
-                </div>
-              </Card>
-            ))}
-          </div>
-        ) : (
-          <div className="text-center text-slate-400 py-8 glass-dark rounded-xl p-8">
-            {t('home.noPlayers')}
-          </div>
-        )}
-      </div>
-
-      {/* Forum Feed Section */}
-      <div className="space-y-6 animate-slide-up" style={{ animationDelay: '0.2s' }}>
-        <div className="flex items-center justify-between">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <MessageSquare className="w-5 h-5 md:w-6 md:h-6 text-blue-400" />
-              <h2 className="text-white text-xl md:text-2xl font-bold">{t('nav.forum')}</h2>
-            </div>
-            <p className="text-slate-400 text-sm md:text-base">{t('forum.subtitle')}</p>
-          </div>
-        </div>
-        
-        <MatchingForumFeed onPostClick={onViewPost} />
-      </div>
-
-      {/* Game Search Dialog */}
-      <GameSearchDialog 
-        open={isSearchDialogOpen}
-        onOpenChange={setIsSearchDialogOpen}
-        onGameSelect={(game) => console.log('Selected game:', game)}
-        trendingGames={trendingGames}
-        trendingPosts={trendingPosts}
-      />
+export function RankingCard() {
+  const { players, go,l } = useHub();
+  if (!players.length) return null;
+  return <Panel className="ranking-widget">
+    <div className="section-line">
+      <h2><Trophy className="gold"/>{l('玩家排行','Top players','玩家排行')}</h2>
+      <button className="more" onClick={() => go('leaderboard')}>{l('完整榜单','All ranks','完整榜單')}<ChevronRight/></button>
     </div>
-  );
+    {players.slice(0,5).map((player,i) =>
+      <button className="rank-line" key={player.id} onClick={() => go('player',player.id)}>
+        <span className={'place place-' + (i+1)}>{i+1}</span>
+        <Portrait name={player.name} avatar={player.avatar} size={33}/>
+        <strong>{player.name}</strong><small>{player.score.toLocaleString()}</small>
+      </button>)}
+  </Panel>;
+}
+
+export function FeaturedEvent() {
+  const { go, events,l, language } = useHub();
+  const event = events.find(e => e.status === 'upcoming' && Date.parse(e.startDate) > Date.now());
+  if (!event) return <Panel className="new-activity">
+    <h2><CalendarDays/>{l('社区活动','Community events','社群活動')}</h2>
+    <button className="btn soft" onClick={() => go('events')}>{l('发起一场活动','Host a game night','發起活動')}<ArrowRight size={16}/></button>
+  </Panel>;
+  const date = new Intl.DateTimeFormat(language,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(event.startDate));
+  return <button className="event-highlight" onClick={() => go('events', event.id)}>
+    <Sprite sheet="stories" index={3}/>
+    <span className="tourney-tag"><CalendarDays size={15}/>{l('近期活动','Upcoming','近期活動')}</span>
+    <strong>{event.title}</strong><small>{date}</small>
+    <span className="tourney-action">{l('查看详情','Details','查看詳情')}<ArrowRight size={14}/></span>
+  </button>;
+}
+
+export function Rail() {
+  return <aside className="rail">
+    <FriendsSidebar />
+    <FeaturedEvent />
+    <RankingCard />
+  </aside>;
+}
+
+export function HomePage() {
+  const { open,go,language,l } = useHub();
+  const { t } = useLanguage();
+  return <div className="with-rail">
+    <div className="main-column">
+      <section className="lobby-art">
+        <div className="hero-copy">
+          <div className="eyebrow"><i/>WASD DUO</div>
+          <h1>{language === 'en' ? <>Find your <em>duo.</em></> : <>{l('今晚，','','今晚，')}<em>{l('一起开黑','', '一起組隊')}</em>？</>}</h1>
+          <p>{l('选好游戏，找个合拍的队友。','Pick your game and mode to meet a teammate.','選好遊戲，找個合拍的隊友。')}</p>
+          <div className="hero-actions">
+            <button className="btn solid" onClick={() => open('match')}><Zap size={18} fill="currentColor"/>{t('match.start')}</button>
+            <button className="btn glass" onClick={() => go('forum','team')}><UsersRound size={18}/>{l('组队大厅','Find a group','組隊大廳')}</button>
+          </div>
+        </div>
+      </section>
+      <GameStrip />
+      <section className="mobile-shortcuts">
+        <button onClick={() => go('events')}><CalendarDays/>{l('社区活动','Events','社群活動')}<ChevronRight/></button>
+        <button onClick={() => go('leaderboard')}><Trophy/>{t('nav.leaderboard')}<ChevronRight/></button>
+      </section>
+      <section>
+        <div className="section-line feed-heading"><h2><Flame className="coral"/>{l('社区动态','Community feed','社群動態')}</h2>
+          <button className="more" onClick={() => go('forum')}>{l('进入社区','All posts','進入社群')}<ChevronRight/></button>
+        </div>
+        <PostFeed />
+      </section>
+    </div>
+    <Rail />
+  </div>;
 }

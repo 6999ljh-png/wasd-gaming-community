@@ -1,5 +1,5 @@
 // Never cache a signed-in page, an API response or a chat history.
-const CACHE = 'wasd-offline-v1';
+const CACHE = 'wasd-offline-v2';
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.add('/offline.html')));
@@ -22,7 +22,7 @@ self.addEventListener('fetch', event => {
 self.addEventListener('push', event => {
   event.waitUntil(self.registration.showNotification('WASD', {
     body: event.data?.text() || '新通知',
-    icon: '/wasd.svg',
+    icon: '/wasd-192.png',
   }));
 });
 

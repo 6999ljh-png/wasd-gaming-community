@@ -1,9 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Check, UserPlus } from 'lucide-react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from './ui/dialog';
-import { Button } from './ui/button';
-import { Input } from './ui/input';
-import { Label } from './ui/label';
+import { Copy, Sheet } from './Surface';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useCommunity } from '../contexts/CommunityContext';
 import { useUser } from '../contexts/UserContext';
@@ -70,29 +67,16 @@ export function AddFriendDialog({ open, onOpenChange }: {
     if (friendId.trim() && await submit(friendId)) change(false);
   }
 
-  return (
-    <Dialog open={open} onOpenChange={change}>
-      <DialogContent className="bg-slate-800 border-purple-500/20 text-white">
-        <DialogHeader>
-          <DialogTitle>{t('friends.addFriendTitle')}</DialogTitle>
-          <DialogDescription className="text-slate-400">{t('friends.addFriendDescription')}</DialogDescription>
-        </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-6">
-          <div className="space-y-2">
-            <Label htmlFor="friendId">{t('friends.friendIdLabel')}</Label>
-            <Input id="friendId" value={friendId} onChange={e => { setFriendId(e.target.value); clear(); }}
-              placeholder={t('friends.friendIdPlaceholder')} required disabled={pending} autoComplete="off"
-              className="bg-slate-700/50 border-purple-500/20 text-white" />
-            {error && <p className="community-error" role="alert">{error}</p>}
-            <p className="friend-own-id">{t('friends.myId')} <code>{currentUser?.id}</code></p>
-          </div>
-          <div className="flex justify-end gap-3">
-            <Button type="button" variant="ghost" onClick={() => change(false)}>{t('common.cancel')}</Button>
-            <Button type="submit" className="bg-purple-600 hover:bg-purple-700 text-white"
-              disabled={pending || !friendId.trim()}>{t('friends.addFriend')}</Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
+  return open ? <Sheet title={t('friends.addFriendTitle')} subtitle={t('friends.addFriendDescription')} onClose={() => change(false)}>
+    <form onSubmit={handleSubmit} className="stack">
+      <label>{t('friends.friendIdLabel')}
+        <input className="field" value={friendId} onChange={e => { setFriendId(e.target.value); clear(); }}
+          placeholder={t('friends.friendIdPlaceholder')} required disabled={pending} autoComplete="off" />
+      </label>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="id-line"><code>{t('friends.myId')} {currentUser?.id}</code>
+        <Copy label={t('duo.copy')} text={currentUser?.id || ''} compact/></div>
+      <button type="submit" className="btn solid" disabled={pending || !friendId.trim()}>{t('friends.addFriend')}</button>
+    </form>
+  </Sheet> : null;
 }

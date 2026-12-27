@@ -1,498 +1,166 @@
-import { useState, useEffect } from 'react';
-import { Card } from './ui/card';
-import { Button } from './ui/button';
-import { Badge } from './ui/badge';
-import { Avatar, AvatarImage, AvatarFallback } from './ui/avatar';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from './ui/dialog';
-import { Input } from './ui/input';
-import { Textarea } from './ui/textarea';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
-import { Calendar, Trophy, Users, Clock, Plus, MapPin, Filter } from 'lucide-react';
-import { useLanguage } from '../contexts/LanguageContext';
-import { projectId } from '../utils/supabase/info';
-import { toast } from 'sonner@2.0.3';
+import { useState, type FormEvent } from 'react';
+import { CalendarDays, Check, ChevronDown, Clock, Plus, Users } from 'lucide-react';
+import { useHub, type Activity } from '../contexts/HubContext';
+import { gameFor, games, gameTitle } from '../utils/games';
+import { CommunityError } from '../utils/communityApi';
+import { GamePicker } from './GamePages';
+import { Blank, Sheet, Spinner } from './Surface';
+import { Portrait, Sprite } from './ui/portrait';
 
-interface Event {
-  id: string;
-  creatorId: string;
-  title: string;
-  description: string;
-  game: string;
-  type: 'tournament' | 'casual' | 'practice';
-  startDate: string;
-  endDate: string | null;
-  maxParticipants: number | null;
-  prize: string;
-  participants: string[];
-  status: 'upcoming' | 'ongoing' | 'completed' | 'cancelled';
-  createdAt: string;
-  creator?: {
-    name: string;
-    avatar: string;
+function useEventLabels() {
+  const { l } = useHub();
+  const types: Record<string,string> = {
+    casual:l('休闲开黑','Game night','休閒組隊'), practice:l('组队训练','Practice','組隊訓練'),
+    tournament:l('锦标赛','Tournament','錦標賽'),
   };
+  const tabs: Record<string,string> = {
+    upcoming:l('即将开始','Upcoming','即將開始'), ongoing:l('进行中','Live','進行中'),
+    mine:l('我参加的','Joined','我參加的'), history:l('往期活动','History','過去活動'),
+  };
+  return { types,tabs };
 }
 
-interface EventsPageProps {
-  user: any;
-  accessToken: string;
+function localDate(value: Date) {
+  return new Date(value.getTime()-value.getTimezoneOffset()*60000).toISOString().slice(0,16);
 }
 
-export function EventsPage({ user, accessToken }: EventsPageProps) {
-  const { t } = useLanguage();
-  const [events, setEvents] = useState<Event[]>([]);
-  const [filteredEvents, setFilteredEvents] = useState<Event[]>([]);
-  const [filterStatus, setFilterStatus] = useState<string>('upcoming');
-  const [createDialogOpen, setCreateDialogOpen] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
-
-  // Create event form
-  const [newEvent, setNewEvent] = useState({
-    title: '',
-    description: '',
-    game: '',
-    type: 'casual',
-    startDate: '',
-    endDate: '',
-    maxParticipants: '',
-    prize: '',
-  });
-
-  useEffect(() => {
-    loadEvents();
-  }, []);
-
-  useEffect(() => {
-    filterEvents();
-  }, [events, filterStatus]);
-
-  const loadEvents = async () => {
+export function EventDialog() {
+  const { l, api, close, go, refresh, errorText, preferred } = useHub();
+  const { types } = useEventLabels();
+  const [game, setGame] = useState(gameFor(preferred)?.id || games[0].id);
+  const [pending, setPending] = useState(false);
+  const [error,setError] = useState('');
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate()+1);
+  tomorrow.setHours(20,0,0,0);
+  async function submit(e:FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (pending) return;
+    const data = new FormData(e.currentTarget);
+    const title = String(data.get('title')).trim();
+    const date = new Date(String(data.get('start')));
+    if (!title || !(date.getTime() > Date.now())) return setError(l('请填写活动名并选择未来时间。','Enter a title and a future date.','請填寫活動名並選擇未來時間。'));
+    setPending(true); setError('');
     try {
-      setIsLoading(true);
-      const response = await fetch(
-        `https://${projectId}.supabase.co/functions/v1/make-server-b33c7dce/events`,
-        {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
-        }
-      );
+      const { event } = await api<{event:Activity}>('/events',{
+        title, type:data.get('type'), description:String(data.get('description')).trim(), game:gameFor(game)?.title,
+        maxParticipants:Number(data.get('size')), startDate:date.toISOString(),
+        endDate:new Date(date.getTime()+Number(data.get('hours'))*3600000).toISOString(),
+      });
+      await refresh();
+      go('events',event.id);
+    } catch { setError(errorText); }
+    finally { setPending(false); }
+  }
+  return <Sheet title={l('发起活动','Host an event','發起活動')} onClose={close}>
+    <form className="stack" onSubmit={submit}>
+      <label>{l('活动名称','Event name','活動名稱')}<input className="field" required name="title" maxLength={100}
+        placeholder={l('例如，周五自定义内战','Friday custom games','例如，週五自訂內戰')}/></label>
+      <div className="form-cols">
+        <GamePicker game={game} onChange={setGame}/>
+        <label>{l('活动类型','Type','活動類型')}<select className="field" name="type">
+          {Object.entries(types).map(([id,title]) => <option key={id} value={id}>{title}</option>)}</select>
+        </label>
+      </div>
+      <label>{l('开始时间','Start time','開始時間')}<input className="field" type="datetime-local" name="start" required min={localDate(new Date())} defaultValue={localDate(tomorrow)}/></label>
+      <div className="form-cols">
+        <label>{l('时长（小时）','Duration (h)','時數（小時）')}<input className="field" type="number" min="0.5" step="0.5" max="24" name="hours" required defaultValue="2"/></label>
+        <label>{l('人数上限','Capacity','人數上限')}<input className="field" type="number" min="2" max="128" name="size" required defaultValue="10"/></label>
+      </div>
+      <label>{l('活动说明','Details','活動說明')}<textarea className="field" name="description" rows={3} maxLength={1000}
+        placeholder={l('玩法、集合方式和报名要求','Rules, meeting point and requirements','玩法、集合方式和報名要求')}/></label>
+      {error && <p role="alert" className="form-error">{error}</p>}
+      <button className="btn solid" disabled={pending}>{pending && <Spinner/>}{l('发布活动','Publish event','發佈活動')}</button>
+    </form>
+  </Sheet>;
+}
 
-      if (response.ok) {
-        const data = await response.json();
-        setEvents(data.events || []);
-      }
-    } catch (error) {
-      console.error('Error loading events:', error);
+function EventCard({ event }: {event:Activity}) {
+  const { id, go, l, user, open, api, byId, language, refresh, notify, errorText } = useHub();
+  const { types, tabs } = useEventLabels();
+  const [details,show] = useState(id === event.id);
+  const [confirm,setConfirm] = useState(false);
+  const [pending,setPending] = useState(false);
+  const game = gameFor(event.game);
+  const host = user?.id === event.creatorId;
+  const joined = !!user && event.participants.includes(user.id);
+  const full = !!event.maxParticipants && event.participants.length >= event.maxParticipants;
+  const active = event.status === 'upcoming';
+  const date = new Intl.DateTimeFormat(language,{month:'short',day:'numeric',weekday:'short'}).format(new Date(event.startDate));
+  const clock = (value:string) => new Intl.DateTimeFormat(language,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(value));
+  async function change(action:'join'|'leave'|'cancel') {
+    if (!user) return open('auth');
+    if (pending) return;
+    setPending(true);
+    try {
+      await api('/events/' + encodeURIComponent(event.id) + '/' + action,{});
+      notify(action === 'join' ? l('报名成功','You’re in','報名成功') : action === 'leave' ? l('已取消报名','You left the event','已取消報名') : l('活动已取消','Event cancelled','活動已取消'));
+    } catch (e) {
+      notify(e instanceof CommunityError && e.status === 409 ? l('名额或活动状态已变动，列表已刷新。','The event changed. List refreshed.','名額或活動狀態已變動，列表已更新。') : errorText);
     } finally {
-      setIsLoading(false);
+      await refresh();
+      setPending(false); setConfirm(false);
     }
-  };
-
-  const filterEvents = () => {
-    if (filterStatus === 'all') {
-      setFilteredEvents(events);
-    } else {
-      setFilteredEvents(events.filter((event) => event.status === filterStatus));
-    }
-  };
-
-  const createEvent = async () => {
-    if (!newEvent.title || !newEvent.game || !newEvent.startDate) {
-      toast.error('Please fill in all required fields');
-      return;
-    }
-
-    try {
-      const response = await fetch(
-        `https://${projectId}.supabase.co/functions/v1/make-server-b33c7dce/events`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${accessToken}`,
-          },
-          body: JSON.stringify({
-            ...newEvent,
-            maxParticipants: newEvent.maxParticipants ? parseInt(newEvent.maxParticipants) : null,
-          }),
-        }
-      );
-
-      if (response.ok) {
-        toast.success('Event created successfully!');
-        setCreateDialogOpen(false);
-        setNewEvent({
-          title: '',
-          description: '',
-          game: '',
-          type: 'casual',
-          startDate: '',
-          endDate: '',
-          maxParticipants: '',
-          prize: '',
-        });
-        loadEvents();
-      } else {
-        toast.error('Failed to create event');
-      }
-    } catch (error) {
-      console.error('Error creating event:', error);
-      toast.error('Failed to create event');
-    }
-  };
-
-  const joinEvent = async (eventId: string) => {
-    try {
-      const response = await fetch(
-        `https://${projectId}.supabase.co/functions/v1/make-server-b33c7dce/events/${eventId}/join`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
-        }
-      );
-
-      if (response.ok) {
-        toast.success('Successfully joined the event!');
-        loadEvents();
-      } else {
-        const data = await response.json();
-        toast.error(data.error || 'Failed to join event');
-      }
-    } catch (error) {
-      console.error('Error joining event:', error);
-      toast.error('Failed to join event');
-    }
-  };
-
-  const leaveEvent = async (eventId: string) => {
-    try {
-      const response = await fetch(
-        `https://${projectId}.supabase.co/functions/v1/make-server-b33c7dce/events/${eventId}/leave`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
-        }
-      );
-
-      if (response.ok) {
-        toast.success('You have left the event');
-        loadEvents();
-      } else {
-        const data = await response.json();
-        toast.error(data.error || 'Failed to leave event');
-      }
-    } catch (error) {
-      console.error('Error leaving event:', error);
-      toast.error('Failed to leave event');
-    }
-  };
-
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    return date.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-  };
-
-  const getEventTypeColor = (type: string) => {
-    switch (type) {
-      case 'tournament':
-        return 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400';
-      case 'casual':
-        return 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400';
-      case 'practice':
-        return 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400';
-      default:
-        return 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-400';
-    }
-  };
-
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'upcoming':
-        return 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-400';
-      case 'ongoing':
-        return 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400';
-      case 'completed':
-        return 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-400';
-      case 'cancelled':
-        return 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400';
-      default:
-        return 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-400';
-    }
-  };
-
-  return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-900 p-6">
-      <div className="max-w-7xl mx-auto">
-        {/* Header */}
-        <div className="mb-8 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-          <div>
-            <h1 className="text-2xl text-slate-900 dark:text-white mb-2">
-              {t('events.title') || 'Events & Tournaments'}
-            </h1>
-            <p className="text-slate-600 dark:text-slate-400">
-              {t('events.description') || 'Join or create gaming events and tournaments'}
-            </p>
-          </div>
-
-          <Button onClick={() => setCreateDialogOpen(true)} className="bg-purple-600 hover:bg-purple-700">
-            <Plus className="w-4 h-4 mr-2" />
-            {t('events.create') || 'Create Event'}
-          </Button>
-        </div>
-
-        {/* Filters */}
-        <div className="mb-6 flex items-center gap-2">
-          <Filter className="w-4 h-4 text-slate-500 dark:text-slate-400" />
-          <div className="flex gap-2">
-            {['upcoming', 'ongoing', 'completed', 'all'].map((status) => (
-              <Button
-                key={status}
-                variant={filterStatus === status ? 'default' : 'outline'}
-                size="sm"
-                onClick={() => setFilterStatus(status)}
-                className={filterStatus === status ? 'bg-purple-600 hover:bg-purple-700' : ''}
-              >
-                {t(`events.status.${status}`) || status.charAt(0).toUpperCase() + status.slice(1)}
-              </Button>
-            ))}
-          </div>
-        </div>
-
-        {/* Events Grid */}
-        {isLoading ? (
-          <div className="flex items-center justify-center py-12">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-purple-600"></div>
-          </div>
-        ) : filteredEvents.length === 0 ? (
-          <Card className="p-12 text-center">
-            <Trophy className="w-12 h-12 mx-auto mb-4 text-slate-400" />
-            <h3 className="mb-2 text-slate-900 dark:text-white">
-              {t('events.noEvents') || 'No events found'}
-            </h3>
-            <p className="text-slate-600 dark:text-slate-400 mb-4">
-              {t('events.noEventsDescription') || 'Be the first to create an event!'}
-            </p>
-            <Button onClick={() => setCreateDialogOpen(true)} className="bg-purple-600 hover:bg-purple-700">
-              <Plus className="w-4 h-4 mr-2" />
-              {t('events.create') || 'Create Event'}
-            </Button>
-          </Card>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {filteredEvents.map((event) => {
-              const isParticipant = event.participants.includes(user.id);
-              const isCreator = event.creatorId === user.id;
-              const isFull = Boolean(event.maxParticipants && event.participants.length >= event.maxParticipants);
-
-              return (
-                <Card key={event.id} className="p-6 hover:shadow-lg transition-shadow">
-                  <div className="flex items-start justify-between mb-4">
-                    <div className="flex items-center gap-2">
-                      <Badge className={getEventTypeColor(event.type)}>
-                        {event.type.toUpperCase()}
-                      </Badge>
-                      <Badge className={getStatusColor(event.status)}>
-                        {event.status.toUpperCase()}
-                      </Badge>
-                    </div>
-                  </div>
-
-                  <h3 className="mb-2 text-slate-900 dark:text-white">{event.title}</h3>
-                  <p className="text-sm text-slate-600 dark:text-slate-400 mb-4 line-clamp-2">
-                    {event.description}
-                  </p>
-
-                  <div className="space-y-2 mb-4 text-sm">
-                    <div className="flex items-center gap-2 text-slate-600 dark:text-slate-400">
-                      <MapPin className="w-4 h-4" />
-                      <span>{event.game}</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-slate-600 dark:text-slate-400">
-                      <Calendar className="w-4 h-4" />
-                      <span>{formatDate(event.startDate)}</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-slate-600 dark:text-slate-400">
-                      <Users className="w-4 h-4" />
-                      <span>
-                        {event.participants.length}
-                        {event.maxParticipants && ` / ${event.maxParticipants}`} participants
-                      </span>
-                    </div>
-                    {event.prize && (
-                      <div className="flex items-center gap-2 text-slate-600 dark:text-slate-400">
-                        <Trophy className="w-4 h-4" />
-                        <span>{event.prize}</span>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex items-center justify-between pt-4 border-t border-slate-200 dark:border-slate-800">
-                    {event.creator && (
-                      <div className="flex items-center gap-2">
-                        <Avatar className="w-6 h-6">
-                          <AvatarImage src={event.creator.avatar} />
-                          <AvatarFallback>{event.creator.name[0]}</AvatarFallback>
-                        </Avatar>
-                        <span className="text-sm text-slate-600 dark:text-slate-400">
-                          {event.creator.name}
-                        </span>
-                      </div>
-                    )}
-
-                    {event.status === 'upcoming' && !isCreator && (
-                      <Button
-                        size="sm"
-                        variant={isParticipant ? 'outline' : 'default'}
-                        onClick={() => isParticipant ? leaveEvent(event.id) : joinEvent(event.id)}
-                        disabled={!isParticipant && isFull}
-                        className={!isParticipant && !isFull ? 'bg-purple-600 hover:bg-purple-700' : ''}
-                      >
-                        {isParticipant 
-                          ? (t('events.leave') || 'Leave') 
-                          : isFull 
-                            ? (t('events.full') || 'Full') 
-                            : (t('events.join') || 'Join')}
-                      </Button>
-                    )}
-                  </div>
-                </Card>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Create Event Dialog */}
-        <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
-          <DialogContent className="sm:max-w-[500px]">
-            <DialogHeader>
-              <DialogTitle>{t('events.createNew') || 'Create New Event'}</DialogTitle>
-              <DialogDescription>
-                {t('events.createDescription') || 'Fill in the details to create a new event'}
-              </DialogDescription>
-            </DialogHeader>
-
-            <div className="space-y-4 mt-4">
-              <div>
-                <label className="block text-sm mb-1.5 text-slate-700 dark:text-slate-300">
-                  {t('events.form.title') || 'Event Title'} *
-                </label>
-                <Input
-                  value={newEvent.title}
-                  onChange={(e) => setNewEvent({ ...newEvent, title: e.target.value })}
-                  placeholder="Enter event title"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm mb-1.5 text-slate-700 dark:text-slate-300">
-                  {t('events.form.description') || 'Description'}
-                </label>
-                <Textarea
-                  value={newEvent.description}
-                  onChange={(e) => setNewEvent({ ...newEvent, description: e.target.value })}
-                  placeholder="Enter event description"
-                  rows={3}
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm mb-1.5 text-slate-700 dark:text-slate-300">
-                    {t('events.form.game') || 'Game'} *
-                  </label>
-                  <Input
-                    value={newEvent.game}
-                    onChange={(e) => setNewEvent({ ...newEvent, game: e.target.value })}
-                    placeholder="Game name"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm mb-1.5 text-slate-700 dark:text-slate-300">
-                    {t('events.form.type') || 'Type'} *
-                  </label>
-                  <Select
-                    value={newEvent.type}
-                    onValueChange={(value) => setNewEvent({ ...newEvent, type: value })}
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="tournament">Tournament</SelectItem>
-                      <SelectItem value="casual">Casual</SelectItem>
-                      <SelectItem value="practice">Practice</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm mb-1.5 text-slate-700 dark:text-slate-300">
-                    {t('events.form.startDate') || 'Start Date'} *
-                  </label>
-                  <Input
-                    type="datetime-local"
-                    value={newEvent.startDate}
-                    onChange={(e) => setNewEvent({ ...newEvent, startDate: e.target.value })}
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm mb-1.5 text-slate-700 dark:text-slate-300">
-                    {t('events.form.endDate') || 'End Date'}
-                  </label>
-                  <Input
-                    type="datetime-local"
-                    value={newEvent.endDate}
-                    onChange={(e) => setNewEvent({ ...newEvent, endDate: e.target.value })}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm mb-1.5 text-slate-700 dark:text-slate-300">
-                    {t('events.form.maxParticipants') || 'Max Participants'}
-                  </label>
-                  <Input
-                    type="number"
-                    min="2"
-                    value={newEvent.maxParticipants}
-                    onChange={(e) => setNewEvent({ ...newEvent, maxParticipants: e.target.value })}
-                    placeholder="Unlimited"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm mb-1.5 text-slate-700 dark:text-slate-300">
-                    {t('events.form.prize') || 'Prize'}
-                  </label>
-                  <Input
-                    value={newEvent.prize}
-                    onChange={(e) => setNewEvent({ ...newEvent, prize: e.target.value })}
-                    placeholder="e.g., $100, Trophy"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-4">
-                <Button variant="outline" onClick={() => setCreateDialogOpen(false)}>
-                  {t('common.cancel') || 'Cancel'}
-                </Button>
-                <Button onClick={createEvent} className="bg-purple-600 hover:bg-purple-700">
-                  {t('events.createButton') || 'Create Event'}
-                </Button>
-              </div>
-            </div>
-          </DialogContent>
-        </Dialog>
+  }
+  return <article className={'pane event-card' + (id === event.id ? ' selected-event' : '')}>
+    <div className="event-top">
+      <div className="event-poster"><Sprite sheet="stories" index={event.type === 'tournament' ? 3 :
+          game?.genre === 'FPS' ? 0 : game?.genre === 'MOBA' ? 2 : 1}/>
+        <span>{types[event.type] || event.type}</span>
+      </div>
+      <div className="event-info">
+        <small>{game ? gameTitle(game,language) : event.game} · {tabs[event.status] || (event.status === 'cancelled' ? l('已取消','Cancelled') : l('已结束','Finished','已結束'))}</small>
+        <h2><button onClick={() => show(!details)}>{event.title}</button></h2>
+        <p><CalendarDays/>{date}<Clock/>{clock(event.startDate)}{event.endDate && ' – ' + clock(event.endDate)}</p>
+        <p><Users/>{event.participants.length}{event.maxParticipants ? ' / ' + event.maxParticipants : ''} {l('人参加','joined','人參加')}
+          {joined && <Check className="joined"/>}</p>
       </div>
     </div>
-  );
+    {details && <div className="event-description">
+      <p>{event.description}</p>
+      {event.creator && <button className="author-link" onClick={() => go('player',event.creatorId)}>
+        <Portrait name={event.creator.name} avatar={event.creator.avatar} size={28}/>
+        {l('发起人','Host','發起人')} · {event.creator.name}</button>}
+      <div className="participants">{event.participants.map(key => {
+        const player = byId.get(key);
+        return player ? <button key={key} onClick={() => go('player',key)}>
+          <Portrait name={player.name} avatar={player.avatar} size={26}/>{player.name}</button> : null;
+      })}</div>
+    </div>}
+    <div className="between event-bottom">
+      <button className="more" onClick={() => show(!details)} aria-expanded={details}>
+        {details ? l('收起详情','Hide details','收起詳情') : l('查看详情','View details','查看詳情')}<ChevronDown/></button>
+      {active && <button className={'btn ' + (joined || full ? 'soft' : 'solid')} disabled={pending || (full && !joined)}
+        onClick={() => host ? setConfirm(true) : change(joined ? 'leave' : 'join')}>
+        {pending && <Spinner/>}{host ? l('取消活动','Cancel event','取消活動') : joined ? l('取消报名','Leave event','取消報名')
+          : full ? l('名额已满','Full','名額已滿') : l('报名参加','Join event','報名參加')}</button>}
+    </div>
+    {confirm && <Sheet onClose={() => setConfirm(false)} title={l('取消这场活动？','Cancel this event?','取消這場活動？')}>
+      <p>{event.title}</p>
+      <div className="form-actions"><button className="btn soft" onClick={() => setConfirm(false)}>{l('保留活动','Keep event','保留活動')}</button>
+        <button className="btn danger" disabled={pending} onClick={() => change('cancel')}>{l('确认取消','Confirm','確認取消')}</button></div>
+    </Sheet>}
+  </article>;
+}
+
+export function EventsPage() {
+  const { id, l, user, open, events, loading } = useHub();
+  const { tabs } = useEventLabels();
+  const current = events.find(event => event.id === id);
+  const [selected,setSelected] = useState('');
+  const tab = selected || (!current ? 'upcoming' : tabs[current.status] ? current.status : 'history');
+  const rows = events.filter(e => tab === 'mine' ? !!user && e.participants.includes(user.id) :
+    tab === 'history' ? ['completed','cancelled'].includes(e.status) : e.status === tab);
+  if (tab === 'history') rows.reverse();
+  if (current) rows.sort((a,b) => Number(b.id === id)-Number(a.id === id));
+  return <div className="main-column narrow-page">
+    <div className="page-title">
+      <h1>{l('社区活动','Events','社群活動')}</h1>
+      <button className="btn solid" onClick={() => open('event')}><Plus size={17}/>{l('发起活动','Host event','發起活動')}</button>
+    </div>
+    <div className="chips">{Object.entries(tabs).map(([key,title]) =>
+      <button key={key} aria-pressed={tab === key} onClick={() => key === 'mine' && !user ? open('auth') : setSelected(key)}>{title}</button>)}</div>
+    {loading ? <Spinner/> : !rows.length ? <Blank>{l('这里暂时没有活动。','No events here yet.','這裡暫時沒有活動。')}</Blank>
+      : <div className="feed">{rows.map(event => <EventCard event={event} key={event.id}/>)}</div>}
+  </div>;
 }

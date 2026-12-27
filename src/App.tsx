@@ -1,112 +1,105 @@
-import { useState, useEffect } from 'react';
+import { useEffect } from 'react';
+import { RefreshCw } from 'lucide-react';
+import { ThemeProvider } from './contexts/ThemeContext';
+import { LanguageProvider } from './contexts/LanguageContext';
+import { UserProvider } from './contexts/UserContext';
+import { CommunityProvider } from './contexts/CommunityContext';
+import { HubProvider, useHub } from './contexts/HubContext';
+import { standalone } from './utils/runtime';
+import { missingHostedConfig, hostedUrl } from './utils/supabase/connection';
+import { registerServiceWorker } from './utils/registerServiceWorker';
+import { gameFor, gameTitle } from './utils/games';
 import { Navigation } from './components/Navigation';
 import { HomePage } from './components/HomePage';
 import { PersonalPage } from './components/PersonalPage';
 import { LeaderboardPage } from './components/LeaderboardPage';
 import { ForumPage } from './components/ForumPage';
 import { FriendsPage } from './components/FriendsPage';
-import { UserProfilePage } from './components/UserProfilePage';
-import { FriendsSidebar } from './components/FriendsSidebar';
-import { InstallPWA } from './components/InstallPWA';
-import { ThemeProvider } from './contexts/ThemeContext';
-import { LanguageProvider } from './contexts/LanguageContext';
-import { UserProvider } from './contexts/UserContext';
-import { CommunityProvider } from './contexts/CommunityContext';
+import { PostDetail } from './components/PostDetail';
+import { GamePage, GamesPage, LibraryPage } from './components/GamePages';
+import { EventsPage, EventDialog } from './components/EventsPage';
+import { SearchDialog, NotificationsDialog } from './components/Discover';
+import { CreatePostDialog } from './components/CreatePostDialog';
+import { ShareProfileDialog } from './components/ShareProfileDialog';
+import { EditProfileDialog } from './components/EditProfileDialog';
 import { FriendChatDialog } from './components/FriendChatDialog';
+import { AddFriendDialog } from './components/AddFriendDialog';
+import { RandomMatchDialog } from './components/RandomMatchDialog';
+import { AuthDialog } from './components/AuthDialog';
+import { Blank } from './components/Surface';
 import './styles/community.css';
-import { registerServiceWorker, trackAppInstall } from './utils/registerServiceWorker';
+import './styles/hub.css';
+import './styles/sections.css';
+import './styles/sheets.css';
 
-export type TabType = 'home' | 'personal' | 'leaderboard' | 'forum' | 'friends' | 'bookmarks' | 'userProfile';
+function Content() {
+  const { page, id, user, open, l } = useHub();
+  if (['personal','friends','library','bookmarks'].includes(page) && !user) {
+    return <Blank action={<button className="btn solid" onClick={() => open('auth')}>{l('登录 / 注册','Sign in / join','登入 / 註冊')}</button>}>
+      {l('登录后查看此页面。','Sign in to see this page.','登入後檢視此頁。')}</Blank>;
+  }
+  switch (page) {
+    case 'player': case 'personal': return <PersonalPage key={id}/>;
+    case 'friends': return <FriendsPage/>;
+    case 'leaderboard': return <LeaderboardPage/>;
+    case 'games': return <GamesPage/>;
+    case 'game': return <GamePage key={id}/>;
+    case 'events': return <EventsPage key={id}/>;
+    case 'library': return <LibraryPage/>;
+    case 'tag': case 'bookmarks': case 'forum': return <ForumPage/>;
+    case 'post': return <PostDetail key={id}/>;
+    default: return <HomePage/>;
+  }
+}
+
+function Dialogs() {
+  const { modal, close, user } = useHub();
+  switch (modal) {
+    case 'auth': case 'signup': case 'password': return <AuthDialog key={modal}/>;
+    case 'search': return <SearchDialog/>;
+    case 'submit': return <CreatePostDialog/>;
+    case 'edit': return <EditProfileDialog/>;
+    case 'share': return <ShareProfileDialog/>;
+    case 'notifications': return <NotificationsDialog/>;
+    case 'event': return <EventDialog/>;
+    case 'add': return <AddFriendDialog open onOpenChange={next => { if (!next) close(); }}/>;
+    case 'match': return user?.accessToken ? <RandomMatchDialog token={user.accessToken} userId={user.id} onClose={close}/> : null;
+    default: return null;
+  }
+}
+
+function Shell() {
+  const { page, id, posts, byId, failed, refresh, l, language, toast } = useHub();
+  useEffect(() => {
+    const game = gameFor(id);
+    const name = page === 'post' ? posts.find(p => p.id === id)?.title : page === 'player' ? byId.get(id)?.name
+      : page === 'game' && game ? gameTitle(game,language) : document.querySelector('main h1')?.textContent;
+    document.title = page === 'home' || !name ? 'WASD · ' + l('游戏社区','Gaming community','遊戲社群') : name + ' · WASD';
+    document.documentElement.lang = language;
+  },[page,id,language,posts,byId,l]);
+  return <>
+    <Navigation/>
+    <main className="wrap site-main">
+      {failed && <div className="load-error" role="alert">
+        {l('部分内容加载失败，请检查连接。','Some data could not be loaded. Check your connection.','部分內容載入失敗，請檢查連線。')}
+        <button className="text-link" onClick={refresh}><RefreshCw size={15}/>{l('重试','Retry','重試')}</button>
+      </div>}
+      <Content/>
+    </main>
+    <Dialogs/>
+    <FriendChatDialog/>
+    {toast && <div className="toast" role="status">{toast}</div>}
+  </>;
+}
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<TabType>('home');
-  const [matchRequested, setMatchRequested] = useState(false);
-  const [viewingUserId, setViewingUserId] = useState<string | null>(null);
-  const [forumPostId, setForumPostId] = useState<string>();
-  const [forumRefreshTrigger, setForumRefreshTrigger] = useState(0);
-
-  const handleViewUserProfile = (userId: string) => {
-    setViewingUserId(userId);
-    setActiveTab('userProfile');
-  };
-
-  const handleBackFromProfile = () => {
-    setViewingUserId(null);
-    setActiveTab('home');
-  };
-
-  const handlePostCreated = () => {
-    setForumPostId(undefined);
-    setActiveTab('forum');
-    setForumRefreshTrigger(prev => prev + 1);
-  };
-
-  const handleViewPost = (postId: string) => {
-    setForumPostId(postId);
-    setActiveTab('forum');
-    setForumRefreshTrigger(prev => prev + 1);
-  };
-
-  useEffect(() => {
-    registerServiceWorker();
-    trackAppInstall();
-  }, []);
-
-  return (
-    <ThemeProvider>
-      <LanguageProvider>
-        <UserProvider>
-          <CommunityProvider>
-            <div className="min-h-screen bg-slate-950 dark:bg-slate-950 light:bg-slate-50 transition-colors relative overflow-hidden">
-              {/* Animated background gradients */}
-              <div className="fixed inset-0 overflow-hidden pointer-events-none">
-                <div className="absolute top-0 left-1/4 w-96 h-96 bg-purple-500/10 rounded-full blur-3xl animate-float" />
-                <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-pink-500/10 rounded-full blur-3xl animate-float" style={{ animationDelay: '2s' }} />
-                <div className="absolute top-1/2 left-1/2 w-96 h-96 bg-blue-500/10 rounded-full blur-3xl animate-float" style={{ animationDelay: '4s' }} />
-              </div>
-
-              <Navigation
-                matchRequested={matchRequested}
-                onMatchChange={setMatchRequested}
-                activeTab={activeTab}
-                onTabChange={tab => { setForumPostId(undefined); setActiveTab(tab); }}
-                onPostCreated={handlePostCreated}
-              />
-
-              <main className="relative z-10">
-                {/* Two column layout for home page */}
-                {activeTab === 'home' && (
-                  <div className="community-home">
-                    <div className="community-main">
-                      <HomePage onViewProfile={handleViewUserProfile} onViewPost={handleViewPost} />
-                    </div>
-                    <aside>
-                      <FriendsSidebar onViewProfile={handleViewUserProfile} />
-                    </aside>
-                  </div>
-                )}
-
-                {activeTab !== 'home' && (
-                  <div className="container mx-auto px-4 py-8 max-w-7xl">
-                    {activeTab === 'personal' && <PersonalPage />}
-                    {activeTab === 'leaderboard' && <LeaderboardPage onViewProfile={handleViewUserProfile} />}
-                    {activeTab === 'forum' && <ForumPage postId={forumPostId} onViewProfile={handleViewUserProfile} key={forumRefreshTrigger} />}
-                    {activeTab === 'friends' && <FriendsPage />}
-                    {activeTab === 'userProfile' && viewingUserId && (
-                      <UserProfilePage userId={viewingUserId} onBack={handleBackFromProfile} />
-                    )}
-                  </div>
-                )}
-              </main>
-
-              <FriendChatDialog />
-
-              {/* Install PWA */}
-              <InstallPWA />
-            </div>
-          </CommunityProvider>
-        </UserProvider>
-      </LanguageProvider>
-    </ThemeProvider>
-  );
+  useEffect(() => { registerServiceWorker(); },[]);
+  if (!standalone && (missingHostedConfig || !URL.canParse(hostedUrl))) {
+    return <main className="wrap site-main" role="alert">
+      <h1>WASD</h1><p>请核对部署环境中的 VITE_SUPABASE_URL 和 VITE_SUPABASE_ANON_KEY，然后重新构建。</p>
+    </main>;
+  }
+  return <ThemeProvider><LanguageProvider><UserProvider>
+    <HubProvider><CommunityProvider><Shell/></CommunityProvider></HubProvider>
+  </UserProvider></LanguageProvider></ThemeProvider>;
 }

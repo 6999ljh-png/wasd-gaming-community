@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react-swc';
 import path from 'node:path';
+import { notices } from './runtime/licenses';
 import { compilerOptions } from './tsconfig.json';
 
 // The original design export includes imports like "sonner@2.0.3".
@@ -12,7 +13,7 @@ const aliases = Object.fromEntries(
 );
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), notices()],
   publicDir: 'src/public',
   resolve: { alias: { ...aliases, '@': path.resolve(__dirname, './src') } },
   build: {
@@ -22,8 +23,6 @@ export default defineConfig({
       output: {
         manualChunks: {
           react: ['react', 'react-dom'],
-          supabase: ['@supabase/supabase-js'],
-          motion: ['motion/react'],
         },
       },
     },

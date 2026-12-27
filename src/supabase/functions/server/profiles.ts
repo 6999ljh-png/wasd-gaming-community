@@ -44,7 +44,7 @@ export async function ensureProfile(user: User) {
   const name = user.user_metadata?.name || user.user_metadata?.full_name || 'Player';
   const profile = normalizeProfile(existing || {
     id: user.id, email: user.email, name,
-    avatar: user.user_metadata?.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}`,
+    avatar: user.user_metadata?.avatar_url || ('wasd:' + (parseInt(user.id[0],16) % 9)),
     bio: '', level: 1, score: 0, posts: 0, createdAt: new Date().toISOString(),
   });
   await kv.set(key, profile);

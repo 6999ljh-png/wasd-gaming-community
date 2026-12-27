@@ -3,13 +3,14 @@ import { cors } from 'npm:hono@4.13.28/cors';
 import { logger } from 'npm:hono@4.13.28/logger';
 import { createClient } from 'jsr:@supabase/supabase-js@2.49.8';
 import * as kv from './kv_store.tsx';
+import { mountCommunity, withAuthors } from './community.ts';
 import { mountMatch, isId } from './match.ts';
 import { ensureProfile, normalizeProfile, publicProfile, preferences } from './profiles.ts';
 
 const app = new Hono();
 
 // Middleware
-app.use('*', logger(console.log));
+if (Deno.env.get('SUPABASE_URL')) app.use('*', logger(console.log));
 app.use('*', cors({
   origin: '*',
   allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
@@ -22,46 +23,40 @@ const supabase = createClient(
   Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 );
 
-// Helper function to calculate user level
-function calculateLevel(experience: number): number {
-  return Math.floor(Math.sqrt(experience / 100));
-}
+// A browser session cannot set its own app_metadata. Moderation is opt-in.
+app.use('/make-server-b33c7dce/*', async (c,next) => {
+  const path = c.req.path.slice('/make-server-b33c7dce'.length);
+  if (path.startsWith('/admin/') || (path.startsWith('/reports') && c.req.method !== 'POST')) {
+    const token = c.req.header('Authorization')?.match(/^Bearer (.+)$/i)?.[1];
+    if (!token) return c.json({ error: 'Unauthorized' }, 401);
+    const { data:{user}, error } = await supabase.auth.getUser(token);
+    if (error || !user) return c.json({ error: 'Unauthorized' },401);
+    if (user.app_metadata?.role !== 'admin') return c.json({ error: 'Forbidden' },403);
+  }
+  await next();
+});
 
 // Helper function to calculate leaderboard score
 function calculateScore(posts: number, likes: number, comments: number, hotness: number = 0): number {
   return (posts * 10) + (likes * 5) + (comments * 3) + hotness;
 }
 
-// User signup
-app.post('/make-server-b33c7dce/auth/signup', async (c) => {
-  try {
-    const { email, password, name } = await c.req.json();
-    
-    const supabase = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
-    );
-    
-    // Create user with admin API
-    const { data, error } = await supabase.auth.admin.createUser({
-      email,
-      password,
-      user_metadata: { name },
-      email_confirm: true, // Auto-confirm since we don't have email server configured
-    });
-    
-    if (error) {
-      console.log('Signup error:', error);
-      return c.json({ error: error.message }, 400);
-    }
-    
-    await ensureProfile(data.user);
-
-    return c.json({ success: true, user: data.user });
-  } catch (error) {
-    console.log('Signup error:', error);
-    return c.json({ error: 'Internal server error during signup' }, 500);
+// Use the project's public signup flow so it controls email verification.
+app.post('/make-server-b33c7dce/auth/signup', async c => {
+  const body = await c.req.json().catch(() => null);
+  const email = typeof body?.email === 'string' ? body.email.trim() : '';
+  const name = typeof body?.name === 'string' ? body.name.trim() : '';
+  const password = body?.password;
+  if (!name || name.length > 24 || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+      typeof password !== 'string' || password.length < 8 || password.length > 128) {
+    return c.json({ error:'Invalid signup details' },400);
   }
+  const client = createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_ANON_KEY')!,{
+    auth:{ persistSession:false,autoRefreshToken:false },
+  });
+  const { data, error } = await client.auth.signUp({ email,password,options:{ data:{name} } });
+  if (error) return c.json({ error:'Signup failed' },error.status === 429 ? 429 : 400);
+  return c.json({ success:true,verificationRequired:!data.session });
 });
 
 // Password reset request
@@ -180,415 +175,9 @@ app.post('/make-server-b33c7dce/users/:userId/game-preferences', async (c) => {
   return c.json({ gamePreferences: games });
 });
 
-// Update user experience and level
-app.post('/make-server-b33c7dce/user/experience', async (c) => {
-  try {
-    const accessToken = c.req.header('Authorization')?.split(' ')[1];
-    
-    if (!accessToken) {
-      return c.json({ error: 'No authorization token' }, 401);
-    }
-
-    const { data: { user }, error } = await supabase.auth.getUser(accessToken);
-    
-    if (error || !user) {
-      return c.json({ error: 'Unauthorized' }, 401);
-    }
-
-    const { experienceGain } = await c.req.json();
-    
-    const userData = await kv.get(`user:${user.id}`);
-    if (!userData) {
-      return c.json({ error: 'User not found' }, 404);
-    }
-
-    const newExperience = userData.experience + experienceGain;
-    const newLevel = calculateLevel(newExperience);
-
-    userData.experience = newExperience;
-    userData.level = newLevel;
-
-    await kv.set(`user:${user.id}`, userData);
-
-    return c.json({ 
-      experience: newExperience,
-      level: newLevel 
-    });
-  } catch (error) {
-    console.log('Update experience error:', error);
-    return c.json({ error: 'Internal server error while updating experience' }, 500);
-  }
-});
-
-// Create a post
-app.post('/make-server-b33c7dce/posts', async (c) => {
-  try {
-    const accessToken = c.req.header('Authorization')?.split(' ')[1];
-    
-    if (!accessToken) {
-      return c.json({ error: 'No authorization token' }, 401);
-    }
-
-    const { data: { user }, error } = await supabase.auth.getUser(accessToken);
-    
-    if (error || !user) {
-      return c.json({ error: 'Unauthorized' }, 401);
-    }
-
-    const { type, gameName, title, content, tags, images } = await c.req.json();
-
-    const postId = `post:${Date.now()}:${user.id}`;
-    const post = {
-      id: postId,
-      userId: user.id,
-      type,
-      gameName,
-      title,
-      content,
-      tags: tags || [],
-      images: images || [],
-      likes: 0,
-      dislikes: 0,
-      likedBy: [],
-      dislikedBy: [],
-      comments: 0,
-      views: 0,
-      createdAt: new Date().toISOString(),
-    };
-
-    await kv.set(postId, post);
-
-    // Update tags if provided
-    if (tags && tags.length > 0) {
-      await updatePostTags(postId, tags);
-    }
-
-    // Update user stats
-    const userData = await kv.get(`user:${user.id}`);
-    if (userData) {
-      userData.stats.postsCount += 1;
-      // Award experience for posting (50 XP)
-      userData.experience += 50;
-      userData.level = calculateLevel(userData.experience);
-      await kv.set(`user:${user.id}`, userData);
-    }
-
-    return c.json({ success: true, post });
-  } catch (error) {
-    console.log('Create post error:', error);
-    return c.json({ error: 'Internal server error while creating post' }, 500);
-  }
-});
-
-// Get posts (with pagination)
-app.get('/make-server-b33c7dce/posts', async (c) => {
-  try {
-    const posts = await kv.getByPrefix('post:');
-    
-    // Sort by createdAt descending
-    posts.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-
-    // Attach user data to each post
-    const postsWithUsers = await Promise.all(
-      posts.map(async (post) => {
-        const userData = await kv.get(`user:${post.userId}`);
-        return {
-          ...post,
-          author: userData ? {
-            name: userData.name,
-            avatar: userData.avatar,
-            level: userData.level,
-          } : null,
-        };
-      })
-    );
-
-    return c.json({ posts: postsWithUsers });
-  } catch (error) {
-    console.log('Get posts error:', error);
-    return c.json({ error: 'Internal server error while fetching posts' }, 500);
-  }
-});
-
-// Like a post
-app.post('/make-server-b33c7dce/posts/:postId/like', async (c) => {
-  try {
-    const accessToken = c.req.header('Authorization')?.split(' ')[1];
-    
-    if (!accessToken) {
-      return c.json({ error: 'No authorization token' }, 401);
-    }
-
-    const { data: { user }, error } = await supabase.auth.getUser(accessToken);
-    
-    if (error || !user) {
-      return c.json({ error: 'Unauthorized' }, 401);
-    }
-
-    const postId = c.req.param('postId');
-    const post = await kv.get(postId);
-
-    if (!post) {
-      return c.json({ error: 'Post not found' }, 404);
-    }
-
-    // Initialize arrays if they don't exist
-    if (!post.likedBy) post.likedBy = [];
-    if (!post.dislikedBy) post.dislikedBy = [];
-
-    // Check if user already liked
-    const alreadyLiked = post.likedBy.includes(user.id);
-    const alreadyDisliked = post.dislikedBy.includes(user.id);
-
-    if (alreadyLiked) {
-      // Unlike
-      post.likes -= 1;
-      post.likedBy = post.likedBy.filter((id: string) => id !== user.id);
-
-      // Update author stats
-      const authorData = await kv.get(`user:${post.userId}`);
-      if (authorData) {
-        authorData.stats ??= normalizeProfile(authorData).stats;
-        authorData.stats.likesReceived -= 1;
-        authorData.experience -= 10;
-        authorData.level = calculateLevel(authorData.experience);
-        await kv.set(`user:${post.userId}`, authorData);
-      }
-    } else {
-      // Like
-      post.likes += 1;
-      post.likedBy.push(user.id);
-
-      // Remove dislike if exists
-      if (alreadyDisliked) {
-        post.dislikes -= 1;
-        post.dislikedBy = post.dislikedBy.filter((id: string) => id !== user.id);
-      }
-
-      // Update author stats
-      const authorData = await kv.get(`user:${post.userId}`);
-      if (authorData) {
-        authorData.stats ??= normalizeProfile(authorData).stats;
-        authorData.stats.likesReceived += 1;
-        authorData.experience += 10;
-        authorData.level = calculateLevel(authorData.experience);
-        await kv.set(`user:${post.userId}`, authorData);
-      }
-    }
-
-    await kv.set(postId, post);
-
-    return c.json({ 
-      success: true, 
-      likes: post.likes,
-      dislikes: post.dislikes,
-      isLiked: !alreadyLiked,
-      isDisliked: false
-    });
-  } catch (error) {
-    console.log('Like post error:', error);
-    return c.json({ error: 'Internal server error while liking post' }, 500);
-  }
-});
-
-// Dislike a post
-app.post('/make-server-b33c7dce/posts/:postId/dislike', async (c) => {
-  try {
-    const accessToken = c.req.header('Authorization')?.split(' ')[1];
-    
-    if (!accessToken) {
-      return c.json({ error: 'No authorization token' }, 401);
-    }
-
-    const { data: { user }, error } = await supabase.auth.getUser(accessToken);
-    
-    if (error || !user) {
-      return c.json({ error: 'Unauthorized' }, 401);
-    }
-
-    const postId = c.req.param('postId');
-    const post = await kv.get(postId);
-
-    if (!post) {
-      return c.json({ error: 'Post not found' }, 404);
-    }
-
-    // Initialize arrays if they don't exist
-    if (!post.likedBy) post.likedBy = [];
-    if (!post.dislikedBy) post.dislikedBy = [];
-
-    // Check if user already disliked
-    const alreadyLiked = post.likedBy.includes(user.id);
-    const alreadyDisliked = post.dislikedBy.includes(user.id);
-
-    if (alreadyDisliked) {
-      // Un-dislike
-      post.dislikes -= 1;
-      post.dislikedBy = post.dislikedBy.filter((id: string) => id !== user.id);
-    } else {
-      // Dislike
-      post.dislikes += 1;
-      post.dislikedBy.push(user.id);
-
-      // Remove like if exists
-      if (alreadyLiked) {
-        post.likes -= 1;
-        post.likedBy = post.likedBy.filter((id: string) => id !== user.id);
-
-        // Update author stats
-        const authorData = await kv.get(`user:${post.userId}`);
-        if (authorData) {
-          authorData.stats ??= normalizeProfile(authorData).stats;
-          authorData.stats.likesReceived -= 1;
-          authorData.experience -= 10;
-          authorData.level = calculateLevel(authorData.experience);
-          await kv.set(`user:${post.userId}`, authorData);
-        }
-      }
-    }
-
-    await kv.set(postId, post);
-
-    return c.json({ 
-      success: true, 
-      likes: post.likes,
-      dislikes: post.dislikes,
-      isLiked: false,
-      isDisliked: !alreadyDisliked
-    });
-  } catch (error) {
-    console.log('Dislike post error:', error);
-    return c.json({ error: 'Internal server error while disliking post' }, 500);
-  }
-});
-
-// Delete a post
-app.delete('/make-server-b33c7dce/posts/:postId', async (c) => {
-  try {
-    const accessToken = c.req.header('Authorization')?.split(' ')[1];
-    
-    if (!accessToken) {
-      return c.json({ error: 'No authorization token' }, 401);
-    }
-
-    const { data: { user }, error } = await supabase.auth.getUser(accessToken);
-    
-    if (error || !user) {
-      return c.json({ error: 'Unauthorized' }, 401);
-    }
-
-    const postId = c.req.param('postId');
-    const post = await kv.get(postId);
-
-    if (!post) {
-      return c.json({ error: 'Post not found' }, 404);
-    }
-
-    // Check if user is the author
-    if (post.userId !== user.id) {
-      return c.json({ error: 'You can only delete your own posts' }, 403);
-    }
-
-    // Delete all comments for this post
-    const comments = await kv.getByPrefix(`comment:${postId}:`);
-    for (const comment of comments) {
-      await kv.del(comment.id);
-    }
-
-    // Delete the post and its reactions together.
-    await kv.mdel([postId, `reactions:${postId}`]);
-
-    // Update user stats
-    const userData = await kv.get(`user:${user.id}`);
-    if (userData) {
-      userData.stats.postsCount -= 1;
-      userData.stats.likesReceived -= (post.likes || 0);
-      userData.experience -= 50; // Remove post creation XP
-      userData.experience -= (post.likes || 0) * 10; // Remove likes XP
-      userData.level = calculateLevel(Math.max(0, userData.experience));
-      await kv.set(`user:${user.id}`, userData);
-    }
-
-    return c.json({ success: true });
-  } catch (error) {
-    console.log('Delete post error:', error);
-    return c.json({ error: 'Internal server error while deleting post' }, 500);
-  }
-});
-
-// Add a comment to a post
-app.post('/make-server-b33c7dce/posts/:postId/comments', async (c) => {
-  try {
-    const accessToken = c.req.header('Authorization')?.split(' ')[1];
-    
-    if (!accessToken) {
-      return c.json({ error: 'No authorization token' }, 401);
-    }
-
-    const { data: { user }, error } = await supabase.auth.getUser(accessToken);
-    
-    if (error || !user) {
-      return c.json({ error: 'Unauthorized' }, 401);
-    }
-
-    const postId = c.req.param('postId');
-    const post = await kv.get(postId);
-
-    if (!post) {
-      return c.json({ error: 'Post not found' }, 404);
-    }
-
-    const { content } = await c.req.json();
-
-    if (!content || content.trim() === '') {
-      return c.json({ error: 'Comment content is required' }, 400);
-    }
-
-    const commentId = `comment:${postId}:${Date.now()}:${user.id}`;
-    const comment = {
-      id: commentId,
-      postId,
-      userId: user.id,
-      content,
-      likes: 0,
-      createdAt: new Date().toISOString(),
-    };
-
-    await kv.set(commentId, comment);
-
-    // Update post comment count
-    post.comments = (post.comments || 0) + 1;
-    await kv.set(postId, post);
-
-    // Update user stats
-    const userData = await kv.get(`user:${user.id}`);
-    if (userData) {
-      userData.stats.commentsCount += 1;
-      // Award experience for commenting (5 XP)
-      userData.experience += 5;
-      userData.level = calculateLevel(userData.experience);
-      await kv.set(`user:${user.id}`, userData);
-    }
-
-    // Get user data for response
-    const commentUserData = await kv.get(`user:${user.id}`);
-    
-    return c.json({ 
-      success: true, 
-      comment: {
-        ...comment,
-        author: commentUserData ? {
-          name: commentUserData.name,
-          avatar: commentUserData.avatar,
-          level: commentUserData.level,
-        } : null
-      }
-    });
-  } catch (error) {
-    console.log('Add comment error:', error);
-    return c.json({ error: 'Internal server error while adding comment' }, 500);
-  }
-});
+// Experience is awarded only by a successful community transaction.
+app.post('/make-server-b33c7dce/user/experience', c =>
+  c.json({ error: 'Experience is server-managed' },405));
 
 // Get comments for a post
 app.get('/make-server-b33c7dce/posts/:postId/comments', async (c) => {
@@ -599,78 +188,10 @@ app.get('/make-server-b33c7dce/posts/:postId/comments', async (c) => {
     // Sort by createdAt ascending (oldest first)
     comments.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
 
-    // Attach user data to each comment
-    const commentsWithUsers = await Promise.all(
-      comments.map(async (comment) => {
-        const userData = await kv.get(`user:${comment.userId}`);
-        return {
-          ...comment,
-          author: userData ? {
-            name: userData.name,
-            avatar: userData.avatar,
-            level: userData.level,
-          } : null,
-        };
-      })
-    );
-
-    return c.json({ comments: commentsWithUsers });
+    return c.json({ comments: await withAuthors(comments) });
   } catch (error) {
     console.log('Get comments error:', error);
     return c.json({ error: 'Internal server error while fetching comments' }, 500);
-  }
-});
-
-// Delete a comment
-app.delete('/make-server-b33c7dce/comments/:commentId', async (c) => {
-  try {
-    const accessToken = c.req.header('Authorization')?.split(' ')[1];
-    
-    if (!accessToken) {
-      return c.json({ error: 'No authorization token' }, 401);
-    }
-
-    const { data: { user }, error } = await supabase.auth.getUser(accessToken);
-    
-    if (error || !user) {
-      return c.json({ error: 'Unauthorized' }, 401);
-    }
-
-    const commentId = c.req.param('commentId');
-    const comment = await kv.get(commentId);
-
-    if (!comment) {
-      return c.json({ error: 'Comment not found' }, 404);
-    }
-
-    // Check if user is the author
-    if (comment.userId !== user.id) {
-      return c.json({ error: 'You can only delete your own comments' }, 403);
-    }
-
-    // Get post to update comment count
-    const post = await kv.get(comment.postId);
-    if (post) {
-      post.comments = Math.max(0, (post.comments || 1) - 1);
-      await kv.set(comment.postId, post);
-    }
-
-    // Delete the comment
-    await kv.del(commentId);
-
-    // Update user stats
-    const userData = await kv.get(`user:${user.id}`);
-    if (userData) {
-      userData.stats.commentsCount -= 1;
-      userData.experience -= 5;
-      userData.level = calculateLevel(Math.max(0, userData.experience));
-      await kv.set(`user:${user.id}`, userData);
-    }
-
-    return c.json({ success: true });
-  } catch (error) {
-    console.log('Delete comment error:', error);
-    return c.json({ error: 'Internal server error while deleting comment' }, 500);
   }
 });
 
@@ -849,6 +370,7 @@ app.delete('/make-server-b33c7dce/friends/:friendId', async (c) => {
   }
 });
 
+mountCommunity(app, supabase);
 mountMatch(app, supabase);
 
 app.get('/make-server-b33c7dce/health', (c) => {
@@ -1015,6 +537,12 @@ app.put('/make-server-b33c7dce/users/:userId/profile', async (c) => {
     }
 
     const { name, avatar, bio, gamePreferences } = await c.req.json();
+    if ((name !== undefined && (typeof name !== 'string' || !name.trim() || name.length > 24)) ||
+        (bio !== undefined && (typeof bio !== 'string' || bio.length > 240)) ||
+        (avatar && (typeof avatar !== 'string' || avatar.length > 2048 ||
+          !/^(wasd:[0-8]$|https:\/\/[^/]|\/media\/[\da-f-]+\.(png|webp|gif|jpg)$)/i.test(avatar)))) {
+      return c.json({ error: 'Invalid profile' }, 400);
+    }
     if (gamePreferences !== undefined && (!Array.isArray(gamePreferences) || gamePreferences.length > 5 ||
       !gamePreferences.every((game: string) => preferences.has(game)))) {
       return c.json({ error: 'Invalid game preferences' }, 400);
@@ -1029,7 +557,7 @@ app.put('/make-server-b33c7dce/users/:userId/profile', async (c) => {
     // Update user data
     const updatedUser = {
       ...existingUser,
-      name: name || existingUser.name,
+      name: name?.trim() || existingUser.name,
       avatar: avatar || existingUser.avatar,
       bio: bio !== undefined ? bio : existingUser.bio,
       gamePreferences: gamePreferences ? [...new Set(gamePreferences)] : existingUser.gamePreferences || [],
@@ -1076,6 +604,12 @@ app.get('/make-server-b33c7dce/games/search', async (c) => {
 });
 
 // Add game to user library
+function validGameState(status: unknown, playTime: unknown, achievement: unknown) {
+  return (status === undefined || (typeof status === 'string' && ['playing', 'completed', 'wishlist', 'dropped'].includes(status)))
+    && (playTime === undefined || (typeof playTime === 'number' && playTime >= 0 && playTime <= 999999))
+    && (achievement === undefined || (typeof achievement === 'number' && achievement >= 0 && achievement <= 100));
+}
+
 app.post('/make-server-b33c7dce/users/:userId/games', async (c) => {
   try {
     const accessToken = c.req.header('Authorization')?.split(' ')[1];
@@ -1092,6 +626,9 @@ app.post('/make-server-b33c7dce/users/:userId/games', async (c) => {
     }
 
     const { gameId, gameName, cover, status, playTime, achievement } = await c.req.json();
+    if (typeof gameId !== 'string' || !/^[\w.-]{1,80}$/.test(gameId) ||
+      typeof gameName !== 'string' || !gameName.trim() || gameName.length > 80 ||
+      !validGameState(status, playTime, achievement)) return c.json({ error: 'Invalid game' }, 400);
     
     const userGame = {
       id: `${userId}:${gameId}`,
@@ -1153,6 +690,7 @@ app.put('/make-server-b33c7dce/users/:userId/games/:gameId', async (c) => {
     }
 
     const { status, playTime, achievement } = await c.req.json();
+    if (!validGameState(status, playTime, achievement)) return c.json({ error: 'Invalid game' }, 400);
     
     const existingGame = await kv.get(`usergame:${userId}:${gameId}`);
     if (!existingGame) {
@@ -1207,26 +745,6 @@ app.delete('/make-server-b33c7dce/users/:userId/games/:gameId', async (c) => {
   } catch (error) {
     console.log('Delete game error:', error);
     return c.json({ error: 'Internal server error while deleting game' }, 500);
-  }
-});
-
-// Increment post view count
-app.post('/make-server-b33c7dce/posts/:postId/view', async (c) => {
-  try {
-    const postId = c.req.param('postId');
-    
-    const post = await kv.get(`post:${postId}`);
-    if (!post) {
-      return c.json({ error: 'Post not found' }, 404);
-    }
-
-    post.views = (post.views || 0) + 1;
-    await kv.set(`post:${postId}`, post);
-
-    return c.json({ success: true, views: post.views });
-  } catch (error) {
-    console.log('Increment view error:', error);
-    return c.json({ error: 'Internal server error while incrementing views' }, 500);
   }
 });
 
@@ -1621,7 +1139,7 @@ app.post('/make-server-b33c7dce/notifications/:notificationId/read', async (c) =
       return c.json({ error: 'Notification not found' }, 404);
     }
 
-    if (!notificationId.includes(user.id)) {
+    if (!notificationId.startsWith(`notification:${user.id}:`)) {
       return c.json({ error: 'Unauthorized' }, 403);
     }
 
@@ -1870,9 +1388,6 @@ app.post('/make-server-b33c7dce/users/status', async (c) => {
   }
 });
 
-// Update like handler to create notification
-// (We need to modify the existing like endpoint to add notifications)
-
 // ==================== REACTIONS API ====================
 
 // Add reaction to a post
@@ -1923,50 +1438,6 @@ app.get('/make-server-b33c7dce/posts/:postId/reactions', async (c) => {
 
 // ==================== BOOKMARKS API ====================
 
-// Bookmark/unbookmark a post
-app.post('/make-server-b33c7dce/bookmarks/:postId', async (c) => {
-  try {
-    const accessToken = c.req.header('Authorization')?.split(' ')[1];
-    
-    if (!accessToken) {
-      return c.json({ error: 'No authorization token' }, 401);
-    }
-
-    const { data: { user }, error } = await supabase.auth.getUser(accessToken);
-    
-    if (error || !user) {
-      return c.json({ error: 'Unauthorized' }, 401);
-    }
-
-    const postId = c.req.param('postId');
-    const bookmarksKey = `bookmarks:${user.id}`;
-    
-    let bookmarks = await kv.get(bookmarksKey) || [];
-
-    const index = bookmarks.indexOf(postId);
-    let isBookmarked = false;
-
-    if (index > -1) {
-      // Remove bookmark
-      bookmarks.splice(index, 1);
-    } else {
-      // Add bookmark
-      bookmarks.unshift(postId); // Add to beginning
-      isBookmarked = true;
-    }
-
-    await kv.set(bookmarksKey, bookmarks);
-
-    return c.json({ 
-      success: true, 
-      isBookmarked
-    });
-  } catch (error) {
-    console.log('Bookmark error:', error);
-    return c.json({ error: 'Internal server error while bookmarking' }, 500);
-  }
-});
-
 // Get user's bookmarks
 app.get('/make-server-b33c7dce/bookmarks', async (c) => {
   try {
@@ -1986,29 +1457,12 @@ app.get('/make-server-b33c7dce/bookmarks', async (c) => {
     const bookmarkIds = await kv.get(bookmarksKey) || [];
 
     // Fetch post details for each bookmark
-    const posts = await Promise.all(
-      bookmarkIds.map(async (postId: string) => {
-        const post = await kv.get(`post:${postId}`);
-        if (!post) return null;
-
-        // Get author info
-        const author = await kv.get(`user:${post.userId}`);
-        
-        return {
-          ...post,
-          author: author ? {
-            id: author.id,
-            name: author.name,
-            avatar: author.avatar
-          } : null
-        };
-      })
-    );
-
-    // Filter out null posts (deleted posts)
-    const validPosts = posts.filter(post => post !== null);
-
-    return c.json({ bookmarks: validPosts });
+    const ids = bookmarkIds.map((id: string) => id.startsWith('post:') ? id : 'post:' + id);
+    const found = new Map();
+    for (let i = 0; i < ids.length; i += 50) {
+      for (const post of await kv.mget(ids.slice(i, i + 50))) found.set(post.id, post);
+    }
+    return c.json({ bookmarks: await withAuthors(ids.map((id: string) => found.get(id)).filter(Boolean)) });
   } catch (error) {
     console.log('Get bookmarks error:', error);
     return c.json({ error: 'Internal server error while fetching bookmarks' }, 500);
@@ -2034,101 +1488,13 @@ app.get('/make-server-b33c7dce/bookmarks/:postId/status', async (c) => {
     const bookmarksKey = `bookmarks:${user.id}`;
     const bookmarks = await kv.get(bookmarksKey) || [];
 
-    return c.json({ isBookmarked: bookmarks.includes(postId) });
+    const id = postId.replace(/^post:/,'');
+    return c.json({ isBookmarked: bookmarks.includes(id) || bookmarks.includes('post:' + id) });
   } catch (error) {
     console.log('Check bookmark status error:', error);
     return c.json({ isBookmarked: false });
   }
 });
-
-// ==================== TAGS/TOPICS API ====================
-
-// Get all popular tags
-app.get('/make-server-b33c7dce/tags', async (c) => {
-  try {
-    const tagsData = await kv.get('tags:stats') || {};
-    
-    // Convert to array and sort by count
-    const tags = Object.entries(tagsData)
-      .map(([tag, count]) => ({ tag, count }))
-      .sort((a: any, b: any) => b.count - a.count)
-      .slice(0, 50); // Top 50 tags
-
-    return c.json({ tags });
-  } catch (error) {
-    console.log('Get tags error:', error);
-    return c.json({ error: 'Internal server error while fetching tags' }, 500);
-  }
-});
-
-// Get posts by tag
-app.get('/make-server-b33c7dce/tags/:tag/posts', async (c) => {
-  try {
-    const tag = c.req.param('tag');
-    const tagPostsKey = `tag:${tag.toLowerCase()}:posts`;
-    
-    const postIds = await kv.get(tagPostsKey) || [];
-    
-    // Fetch post details
-    const posts = await Promise.all(
-      postIds.map(async (postId: string) => {
-        const post = await kv.get(`post:${postId}`);
-        if (!post) return null;
-
-        // Get author info
-        const author = await kv.get(`user:${post.userId}`);
-        
-        return {
-          ...post,
-          author: author ? {
-            id: author.id,
-            name: author.name,
-            avatar: author.avatar
-          } : null
-        };
-      })
-    );
-
-    const validPosts = posts
-      .filter(post => post !== null)
-      .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-
-    return c.json({ posts: validPosts, tag });
-  } catch (error) {
-    console.log('Get posts by tag error:', error);
-    return c.json({ error: 'Internal server error while fetching posts by tag' }, 500);
-  }
-});
-
-// Add tags to a post (called when creating/updating post)
-async function updatePostTags(postId: string, tags: string[]) {
-  try {
-    // Get current tags stats
-    const tagsData = await kv.get('tags:stats') || {};
-    
-    // Update tag counts and post associations
-    for (const tag of tags) {
-      const normalizedTag = tag.toLowerCase().trim();
-      
-      // Update tag count
-      tagsData[normalizedTag] = (tagsData[normalizedTag] || 0) + 1;
-      
-      // Add post to tag's post list
-      const tagPostsKey = `tag:${normalizedTag}:posts`;
-      const tagPosts = await kv.get(tagPostsKey) || [];
-      
-      if (!tagPosts.includes(postId)) {
-        tagPosts.unshift(postId);
-        await kv.set(tagPostsKey, tagPosts);
-      }
-    }
-    
-    // Save updated tags stats
-    await kv.set('tags:stats', tagsData);
-  } catch (error) {
-    console.log('Update post tags error:', error);
-  }
-}
 
 // ==================== DIRECT MESSAGES ====================
 
@@ -2467,6 +1833,7 @@ app.put('/make-server-b33c7dce/reports/:reportId', async (c) => {
     }
 
     const reportId = c.req.param('reportId');
+    if (!reportId.startsWith('report:')) return c.json({error:'Invalid report ID'},400);
     const { status, action } = await c.req.json();
 
     const report = await kv.get(reportId);
@@ -2615,11 +1982,17 @@ app.post('/make-server-b33c7dce/events', async (c) => {
 
     const { title, description, game, type, startDate, endDate, maxParticipants, prize } = await c.req.json();
 
-    if (!title || !game || !type || !startDate) {
+    if (typeof title !== 'string' || !title.trim() || title.length > 100 ||
+        typeof game !== 'string' || !game.trim() || game.length > 80 ||
+        (description !== undefined && (typeof description !== 'string' || description.length > 1000)) ||
+        (prize !== undefined && (typeof prize !== 'string' || prize.length > 200)) ||
+        !['casual','practice','tournament'].includes(type) || typeof startDate !== 'string' || !(Date.parse(startDate) > Date.now()) ||
+        (endDate && !(Date.parse(endDate) > Date.parse(startDate))) ||
+        (maxParticipants != null && (!Number.isInteger(maxParticipants) || maxParticipants < 2 || maxParticipants > 128))) {
       return c.json({ error: 'Title, game, type, and start date are required' }, 400);
     }
 
-    const eventId = `event:${Date.now()}:${user.id}`;
+    const eventId = 'event:' + crypto.randomUUID();
     const event = {
       id: eventId,
       creatorId: user.id,
@@ -2627,11 +2000,11 @@ app.post('/make-server-b33c7dce/events', async (c) => {
       description: description || '',
       game,
       type, // 'tournament', 'casual', 'practice'
-      startDate,
-      endDate: endDate || null,
+      startDate: new Date(startDate).toISOString(),
+      endDate: endDate ? new Date(endDate).toISOString() : null,
       maxParticipants: maxParticipants || null,
       prize: prize || '',
-      participants: [],
+      participants: [user.id],
       status: 'upcoming', // upcoming, ongoing, completed, cancelled
       createdAt: new Date().toISOString(),
     };
@@ -2651,7 +2024,13 @@ app.get('/make-server-b33c7dce/events', async (c) => {
     const status = c.req.query('status') || 'all';
     const allEvents = await kv.getByPrefix('event:');
     
-    let events = allEvents;
+    const now = Date.now();
+    let events = allEvents.map(event => {
+      if (event.status === 'cancelled') return event;
+      const start = Date.parse(event.startDate);
+      const end = event.endDate ? Date.parse(event.endDate) : start + 2 * 3600000;
+      return { ...event, status: end <= now ? 'completed' : start <= now ? 'ongoing' : 'upcoming' };
+    });
     if (status !== 'all') {
       events = events.filter((event: any) => event.status === status);
     }
@@ -2677,87 +2056,6 @@ app.get('/make-server-b33c7dce/events', async (c) => {
   } catch (error) {
     console.log('Get events error:', error);
     return c.json({ error: 'Internal server error while fetching events' }, 500);
-  }
-});
-
-// Join an event
-app.post('/make-server-b33c7dce/events/:eventId/join', async (c) => {
-  try {
-    const accessToken = c.req.header('Authorization')?.split(' ')[1];
-    
-    if (!accessToken) {
-      return c.json({ error: 'No authorization token' }, 401);
-    }
-
-    const { data: { user }, error } = await supabase.auth.getUser(accessToken);
-    
-    if (error || !user) {
-      return c.json({ error: 'Unauthorized' }, 401);
-    }
-
-    const eventId = c.req.param('eventId');
-    const event = await kv.get(eventId);
-
-    if (!event) {
-      return c.json({ error: 'Event not found' }, 404);
-    }
-
-    if (event.status !== 'upcoming') {
-      return c.json({ error: 'Cannot join this event' }, 400);
-    }
-
-    if (event.participants.includes(user.id)) {
-      return c.json({ error: 'Already joined this event' }, 400);
-    }
-
-    if (event.maxParticipants && event.participants.length >= event.maxParticipants) {
-      return c.json({ error: 'Event is full' }, 400);
-    }
-
-    event.participants.push(user.id);
-    await kv.set(eventId, event);
-
-    return c.json({ success: true, event });
-  } catch (error) {
-    console.log('Join event error:', error);
-    return c.json({ error: 'Internal server error while joining event' }, 500);
-  }
-});
-
-// Leave an event
-app.post('/make-server-b33c7dce/events/:eventId/leave', async (c) => {
-  try {
-    const accessToken = c.req.header('Authorization')?.split(' ')[1];
-    
-    if (!accessToken) {
-      return c.json({ error: 'No authorization token' }, 401);
-    }
-
-    const { data: { user }, error } = await supabase.auth.getUser(accessToken);
-    
-    if (error || !user) {
-      return c.json({ error: 'Unauthorized' }, 401);
-    }
-
-    const eventId = c.req.param('eventId');
-    const event = await kv.get(eventId);
-
-    if (!event) {
-      return c.json({ error: 'Event not found' }, 404);
-    }
-
-    const index = event.participants.indexOf(user.id);
-    if (index === -1) {
-      return c.json({ error: 'Not a participant in this event' }, 400);
-    }
-
-    event.participants.splice(index, 1);
-    await kv.set(eventId, event);
-
-    return c.json({ success: true, event });
-  } catch (error) {
-    console.log('Leave event error:', error);
-    return c.json({ error: 'Internal server error while leaving event' }, 500);
   }
 });
 
@@ -2788,7 +2086,7 @@ app.get('/make-server-b33c7dce/search', async (c) => {
       const allUsers = await kv.getByPrefix('user:');
       results.users = allUsers.filter((user: any) => 
         user.name?.toLowerCase().includes(query) ||
-        user.email?.toLowerCase().includes(query)
+        user.id?.toLowerCase().includes(query)
       ).slice(0, 10).map((user: any) => ({
         id: user.id,
         name: user.name,
@@ -2841,4 +2139,4 @@ app.get('/make-server-b33c7dce/search', async (c) => {
   }
 });
 
-Deno.serve(app.fetch);
+export default app;

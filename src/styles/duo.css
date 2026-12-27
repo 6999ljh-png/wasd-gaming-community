@@ -62,7 +62,7 @@
 }
 .duo-games button:hover, .duo-modes button:hover { border-color: #7e719e; }
 .duo-setup button[aria-pressed=true] { border-color: #a87dfb; color: white; background: #8454e933; }
-.duo-games button span { display: grid; place-items: center; width: 27px; height: 27px; flex-shrink: 0; font-size: 12px; font-weight: 850; color: var(--game-color); background: color-mix(in srgb, var(--game-color) 14%, transparent); border-radius: 7px; }
+.duo-games button .art { width: 32px; height: 32px; flex-shrink: 0; border-radius: 8px; }
 .duo-games button svg { margin-left: auto; color: #ceaeff; }
 .duo-games p { grid-column: 1 / -1; padding: 10px 0; color: var(--duo-mute); }
 .duo-modes button { justify-content: center; }
@@ -137,7 +137,7 @@
   .duo-setup { gap: 16px; }
   .duo-games, .duo-modes { gap: 8px; }
   .duo-games button, .duo-modes button { font-size: 13px; padding: 6px 8px; gap: 7px; min-height: 44px; }
-  .duo-games button span { width: 22px; height: 22px; font-size: 10px; }
+  .duo-games button .art { width: 26px; height: 26px; }
   .duo-games button svg { display: none; }
   .duo-filter input { font-size: 16px; }
   .duo-wait, .duo-lobby { grid-template-columns: minmax(0, 1fr); gap: 16px; }

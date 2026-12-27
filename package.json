@@ -1,7 +1,7 @@
 
   {
       "name": "wasd",
-      "version": "0.1.0",
+      "version": "1.0.0",
       "private": true,
       "dependencies": {
           "@radix-ui/react-accordion": "^1.2.3",
@@ -70,6 +70,11 @@
           "test": "node --test --test-isolation=none tests/*.test.mjs",
           "pretest:e2e": "npm run build",
           "test:e2e": "playwright test",
+          "pack:app": "npm run build && node runtime/package.mjs",
+          "start": "node standalone/wasd.mjs",
+          "demo": "npm run pack:app && npm start -- --sample",
+          "test:portable": "npm run pack:app && playwright test --config playwright.standalone.config.mjs",
+          "test:app": "node --test tests/standalone.smoke.mjs",
           "check:edge": "deno check --no-config --node-modules-dir=none --no-lock src/supabase/functions/make-server-b33c7dce/index.ts"
       }
   }

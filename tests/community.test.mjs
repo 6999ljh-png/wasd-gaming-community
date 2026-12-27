@@ -241,3 +241,124 @@ test('only existing posts accept reactions, simultaneous votes are retained and 
   assert.deepEqual((await request(null, path)).body.reactions, {});
   assert.equal((await fire(alice)).status, 404);
 });
+
+test('bookmarks, views and tag links reuse the post ID returned by publishing', async () => {
+  const { body: { post } } = await request(alice, '/posts',
+    { gameName: 'CS2', title: '道具教学', content: '给新手的笔记', type: 'guide', tags: ['训练'] });
+  assert.equal((await request(bob, '/bookmarks/' + post.id, {})).body.isBookmarked, true);
+  assert.equal((await request(bob, '/bookmarks')).body.bookmarks[0]?.id, post.id);
+  assert.equal((await request(null, '/tags/' + encodeURIComponent('训练') + '/posts')).body.posts[0]?.id, post.id);
+  assert.equal((await request(null, '/posts/' + post.id + '/view', {})).status, 200);
+  assert.equal((await request(null, '/posts')).body.posts[0].views, 1);
+  assert.equal((await request(bob, '/bookmarks/' + post.id, {})).body.isBookmarked, false);
+  assert.deepEqual((await request(bob, '/bookmarks')).body.bookmarks, []);
+});
+
+test('posting requires content and engagement creates private, navigable notifications', async () => {
+  assert.equal((await request(alice, '/posts', { title: '空', content: '  ' })).status, 400);
+  const { body: { post } } = await request(alice, '/posts', { title: '今天双排', content: '有人一起吗', type: 'team' });
+  await request(bob, '/posts/' + post.id + '/like', {});
+  await request(bob, '/posts/' + post.id + '/comments', { content: '我来' });
+  const notes = (await request(alice, '/notifications')).body.notifications;
+  assert.deepEqual(notes.map(n => n.type).sort(), ['comment', 'like']);
+  assert.ok(notes.every(n => n.targetId === post.id && n.actorId === bob));
+  assert.deepEqual((await request(chris, '/notifications')).body.notifications, []);
+  await request(alice, '/notifications/read-all', {});
+  assert.ok((await request(alice, '/notifications')).body.notifications.every(n => n.read));
+});
+
+test('events respect capacity under simultaneous joins and the host can cancel', async () => {
+  const create = await request(alice, '/events', {
+    title: '周末练习', description: '一起来', game: 'CS2', type: 'practice',
+    startDate: new Date(Date.now() + 3600000).toISOString(), maxParticipants: 2,
+  });
+  const path = '/events/' + create.body.event.id;
+  const joins = await Promise.all([request(bob, path + '/join', {}), request(chris, path + '/join', {})]);
+  assert.equal(joins.filter(x => x.status === 200).length, 1);
+  const event = (await request(null, '/events')).body.events[0];
+  assert.ok(event.participants.includes(alice));
+  assert.equal(event.participants.length, 2);
+  assert.equal((await request(bob, path + '/cancel', {})).status, 403);
+  assert.equal((await request(alice, path + '/cancel', {})).status, 200);
+  assert.equal((await request(bob, path + '/join', {})).status, 409);
+});
+test('removing an entire discussion also removes saved IDs and rolls back its comment totals', async () => {
+  const before = (await request(chris, '/auth/user')).body.user;
+  const { body: { post } } = await request(bob, '/posts', { title:'战术讨论', content:'打龙时机' });
+  await request(alice,'/bookmarks/' + post.id, {});
+  await request(chris,'/posts/' + post.id + '/comments', {content:'第一条'});
+  await request(chris,'/posts/' + post.id + '/comments', {content:'第二条'});
+  const path = '/posts/' + encodeURIComponent(post.id);
+  assert.equal((await request(chris,path,undefined,'DELETE')).status,403);
+  assert.equal((await request(bob,path,undefined,'DELETE')).status,200);
+  const after = (await request(chris, '/auth/user')).body.user;
+  assert.equal(after.stats.commentsCount,before.stats.commentsCount);
+  assert.equal(after.experience,before.experience);
+  assert.deepEqual(await kv.get('bookmarks:' + alice),[]);
+  assert.deepEqual((await request(bob,'/notifications')).body.notifications,[]);
+});
+
+test('a comment updates only its author’s notification channel, and existing saved IDs can be removed', async () => {
+  const { body: { post } } = await request(alice,'/posts',{ title:'找辅助',content:'晚上见' });
+  await kv.set('bookmarks:' + bob,[post.id.slice(5)]);
+  const saved = '/bookmarks/' + encodeURIComponent(post.id);
+  assert.equal((await request(bob,saved + '/status')).body.isBookmarked,true);
+  assert.equal((await request(bob,saved,{})).body.isBookmarked,false);
+  await db.exec('delete from wasd_signals');
+  await request(chris,'/posts/' + post.id + '/comments',{content:'我来'});
+  assert.deepEqual((await db.query('select user_id,type from wasd_signals')).rows,[{user_id:alice,type:'community'}]);
+  const note = (await request(alice,'/notifications')).body.notifications[0];
+  assert.equal((await request(bob,'/notifications/' + note.id + '/read',{})).status,403);
+  assert.equal((await request(alice,'/notifications/' + note.id + '/read',{})).status,200);
+  assert.equal((await request(alice,'/notifications')).body.notifications[0].read,true);
+});
+
+test('event organizers see signups and attendees are notified of cancellation', async () => {
+  const { body: { event } } = await request(alice,'/events',{
+    title:'五人赛',description:'一起玩',game:'无畏契约',type:'casual',
+    startDate:new Date(Date.now()+86400000).toISOString(),maxParticipants:5,
+  });
+  const route = '/events/' + encodeURIComponent(event.id);
+  await request(bob,route+'/join',{});
+  await request(bob,route+'/join',{});
+  const notices = async user => (await request(user,'/notifications')).body.notifications;
+  assert.deepEqual((await notices(alice)).map(n => n.type), ['join']);
+  await request(chris,route+'/join',{});
+  await request(chris,route+'/leave',{});
+  await request(alice,route+'/cancel',{});
+  assert.equal((await notices(bob))[0].targetId,event.id);
+  assert.equal((await notices(bob))[0].type,'cancel');
+  assert.deepEqual(await notices(chris),[]);
+});
+
+test('profile names, game entries and event descriptions are checked before saving', async () => {
+  const player = '/users/' + bob;
+  for (const body of [{name:'   '},{name:{name:'Player'}},{bio:42},{avatar:'invalid'}]) {
+    assert.equal((await request(bob,player+'/profile',body,'PUT')).status,400);
+  }
+  for (const body of [{gameId:'lol',gameName:'英雄联盟',playTime:-1},{gameId:'lol',gameName:'英雄联盟',status:'bad'},{}]) {
+    assert.equal((await request(bob,player+'/games',body)).status,400);
+  }
+  const event = {title:'聚会',game:'cs2',type:'practice',description:{text:'bad'},startDate:new Date(Date.now()+8000000).toISOString()};
+  assert.equal((await request(bob,'/events',event)).status,400);
+  assert.equal((await request(null,'/events')).body.events.length,0);
+});
+test('community points and report moderation stay server-managed', async () => {
+  const original = (await request(alice,'/auth/user')).body.user;
+  assert.equal((await request(alice,'/user/experience',{experienceGain:77})).status,405);
+  assert.equal((await request(alice,'/auth/user')).body.user.experience,original.experience);
+  assert.equal((await request(null,'/admin/init-games',{})).status,401);
+  assert.equal((await request(bob,'/admin/init-games',{})).status,403);
+  assert.equal((await request(alice,'/reports')).status,403);
+  assert.equal((await request(chris,'/reports/report:100',{status:'resolved'},'PUT')).status,403);
+});
+
+test('sign up respects the configured email confirmation flow', async () => {
+  const body = {name:'芳草',email:'test@example.test',password:'local-test-user'};
+  assert.equal((await request(null,'/auth/signup',{...body,name:' '})).status,400);
+  assert.equal((await request(null,'/auth/signup',{...body,password:'123'})).status,400);
+  const created = await request(null,'/auth/signup',body);
+  assert.equal(created.status,200);
+  assert.equal(created.body.verificationRequired,true);
+  assert.equal(created.body.user,undefined);
+});

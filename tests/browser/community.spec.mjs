@@ -59,7 +59,7 @@ test('home sidebar validates IDs, adds and removes a friend', async ({ browser }
   await input.fill('  ' + chris + '  ');
   await input.press('Enter');
   await expect(dialog(page)).toBeHidden();
-  await expect(page.getByRole('complementary').getByText('Nova')).toBeVisible();
+  await expect(page.getByRole('complementary').locator('.friend-widget').getByText('Nova')).toBeVisible();
   await button(page, '好友').click();
   await button(page, '删除好友 Nova').click();
   await expect(page.getByText('暂无好友')).toBeVisible();

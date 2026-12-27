@@ -1,0 +1,84 @@
+import { useEffect, useRef, useState } from 'react';
+import { BookOpen, CalendarDays, CheckCheck, ChevronRight, Search } from 'lucide-react';
+import { type Notice, useHub } from '../contexts/HubContext';
+import { timeAgo, gameMatches, gameTitle, games } from '../utils/games';
+import { Blank, Sheet } from './Surface';
+import { Portrait, Sprite } from './ui/portrait';
+
+export function SearchDialog() {
+  const { close, go, players, posts, events, language, l } = useHub();
+  const [q,setQ] = useState('');
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => { input.current?.focus(); },[]);
+  const needle = q.trim().replace(/^#/,'').toLowerCase();
+  const includes = (...values:string[]) => values.some(value => value?.toLowerCase().includes(needle));
+  const foundGames = games.filter(g => gameMatches(g,needle));
+  const foundPosts = posts.filter(p => includes(p.title,p.content,p.gameName,...(p.tags || []))).slice(0,20);
+  const foundPeople = players.filter(p => includes(p.name,p.id)).slice(0,20);
+  const foundEvents = events.filter(e => includes(e.title,e.game,e.description) && e.status !== 'cancelled').slice(0,12);
+  const tags = [...new Set(posts.flatMap(p => p.tags || []))].filter(tag => includes(tag)).slice(0,8);
+  return <Sheet title={l('搜索','Search','搜尋')} className="search-sheet" onClose={close}>
+    <label className="search-input"><Search size={19}/><input ref={input} type="search" value={q} onChange={e => setQ(e.target.value)}
+      placeholder={l('游戏、帖子、活动、玩家或 ID','Games, posts, events, players or ID','遊戲、貼文、活動、玩家或 ID')}/></label>
+    <div className="results">
+      {!!tags.length && <div className="tag-list">{tags.map(tag => <button key={tag} onClick={() => go('tag',tag)}>#{tag}</button>)}</div>}
+      {!!foundGames.length && <><h3>{l('游戏分区','Game hubs','遊戲分區')}</h3>
+        <div className="result-games">{foundGames.map(g =>
+          <button key={g.id} onClick={() => go('game',g.id)}><span className="cover"><Sprite sheet="games" index={g.art}/></span>
+            <strong>{gameTitle(g,language)}</strong></button>)}</div></>}
+      {!!needle && <>
+        {!!foundPeople.length && <h3>{l('玩家','Players','玩家')}</h3>}
+        {foundPeople.map(p => <button key={p.id} onClick={() => go('player',p.id)}>
+          <Portrait name={p.name} avatar={p.avatar} size={34}/><strong>{p.name}</strong><small>LV. {p.level}</small><ChevronRight/></button>)}
+        {!!foundEvents.length && <h3>{l('活动','Events','活動')}</h3>}
+        {foundEvents.map(e => <button key={e.id} onClick={() => go('events',e.id)}>
+          <CalendarDays/><strong>{e.title}</strong><ChevronRight/></button>)}
+        {!!foundPosts.length && <h3>{l('帖子','Posts','貼文')}</h3>}
+        {foundPosts.map(p => <button key={p.id} onClick={() => go('post',p.id)}>
+          <BookOpen/><strong>{p.title}</strong><ChevronRight/></button>)}
+        {!tags.length && !foundGames.length && !foundPosts.length && !foundPeople.length && !foundEvents.length &&
+          <Blank>{l('没有匹配的结果，换个词试试。','No matches. Try a different search.','沒有符合的結果，換個詞試試。')}</Blank>}
+      </>}
+    </div>
+  </Sheet>;
+}
+
+export function NotificationsDialog() {
+  const { close, notes, setNotes, api, l, language, go, refresh, run, busy, byId } = useHub();
+  useEffect(() => { void refresh(); },[refresh]);
+  const labels: Record<string,string> = {
+    comment:l('评论了你的帖子','commented on your post','在你的貼文留言'),
+    like:l('赞了你的帖子','liked your post','給你的貼文按讚'),
+    join:l('报名了你的活动','joined your event','報名了你的活動'),
+    leave:l('取消了报名','left your event','取消了報名'),
+    cancel:l('取消了你参加的活动','cancelled your event','取消了你參加的活動'),
+    reply:l('回复了你的评论','replied to your comment','回覆了你的留言'),
+  };
+  function read(note?: Notice) {
+    void run('read',async () => {
+      if (!note?.read) {
+        await api(note ? '/notifications/' + encodeURIComponent(note.id) + '/read' : '/notifications/read-all',{});
+        setNotes(all => all.map(n => !note || note.id === n.id ? {...n,read:true} : n));
+      }
+      if (note?.targetId) go(note.targetId.startsWith('event:') ? 'events' : 'post',note.targetId);
+      else if (note?.actorId) go('player',note.actorId);
+    });
+  }
+  return <Sheet title={l('通知','Notifications','通知')} className="notifications" onClose={close}>
+    {!notes.length ? <Blank>{l('暂时没有通知。','Nothing new yet.','暫時沒有通知。')}</Blank> : <>
+      <button className="text-link" onClick={() => read()} disabled={busy.includes('read') || !notes.some(n => !n.read)}>
+        <CheckCheck size={16}/>{l('全部已读','Mark all read','全部已讀')}</button>
+      <div className="notes-list">
+        {notes.map(note => {
+          const player = byId.get(note.actorId);
+          const name = player?.name || note.actorName;
+          return <button key={note.id} className={note.read ? '' : 'unread'} disabled={busy.includes('read')} onClick={() => read(note)}>
+            <Portrait name={name} avatar={player?.avatar || note.actorAvatar} size={38}/>
+            <span><b>{name}</b> {labels[note.type] || l('与你互动','interacted with you','與你互動')}
+              <small>{note.content}</small></span><time>{timeAgo(note.timestamp,language)}</time>
+          </button>;
+        })}
+      </div>
+    </>}
+  </Sheet>;
+}

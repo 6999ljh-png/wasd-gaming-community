@@ -6,6 +6,7 @@ interface LanguageContextType {
   language: Language;
   setLanguage: (lang: Language) => void;
   t: (key: string) => string;
+  l: (cn: string, en: string, tw?: string) => string;
 }
 
 const translations: Record<Language, Record<string, string>> = {
@@ -20,8 +21,8 @@ const translations: Record<Language, Record<string, string>> = {
     'nav.friends': '好友',
     
     // Theme
-    'theme.dark': '黑夜模式',
-    'theme.light': '白天模式',
+    'theme.dark': '深色模式',
+    'theme.light': '浅色模式',
     
     // Language
     'lang.zh-CN': '简体中文',
@@ -397,8 +398,8 @@ const translations: Record<Language, Record<string, string>> = {
     'nav.friends': '好友',
     
     // Theme
-    'theme.dark': '黑夜模式',
-    'theme.light': '白天模式',
+    'theme.dark': '深色模式',
+    'theme.light': '淺色模式',
     
     // Language
     'lang.zh-CN': '簡體中文',
@@ -1143,15 +1144,10 @@ const translations: Record<Language, Record<string, string>> = {
 const LanguageContext = createContext<LanguageContextType | undefined>(undefined);
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
-  const [language, setLanguageState] = useState<Language>('zh-CN');
-
-  useEffect(() => {
-    // Load language from localStorage
-    const savedLanguage = localStorage.getItem('language') as Language;
-    if (savedLanguage && ['zh-CN', 'zh-TW', 'en'].includes(savedLanguage)) {
-      setLanguageState(savedLanguage);
-    }
-  }, []);
+  const [language, setLanguageState] = useState<Language>(() => {
+    const saved = localStorage.getItem('language');
+    return saved === 'en' || saved === 'zh-TW' ? saved : 'zh-CN';
+  });
 
   useEffect(() => { document.documentElement.lang = language; }, [language]);
 
@@ -1160,12 +1156,13 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     localStorage.setItem('language', lang);
   };
 
+  const l = (cn: string, en: string, tw = cn) => language === 'en' ? en : language === 'zh-TW' ? tw : cn;
   const t = (key: string): string => {
     return translations[language][key] || key;
   };
 
   return (
-    <LanguageContext.Provider value={{ language, setLanguage, t }}>
+    <LanguageContext.Provider value={{ language, setLanguage, t, l }}>
       {children}
     </LanguageContext.Provider>
   );

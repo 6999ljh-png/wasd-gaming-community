@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Check, CheckCircle2, Clock3, Copy, LogOut, Mic, MicOff } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useUser } from '../contexts/UserContext';
-import { Avatar, AvatarImage, AvatarFallback } from './ui/avatar';
+import { Portrait } from './ui/portrait';
 import type { Room } from '../hooks/useDuo';
 import { MatchChat, type OutgoingMessage } from './MatchChat';
 import { AddFriendButton } from './AddFriendDialog';
@@ -25,10 +25,7 @@ function Player({ player, ready, mic, self = false }: {
   const { t } = useLanguage();
   return (
     <div className="duo-player">
-      <Avatar>
-        <AvatarImage src={player.avatar} />
-        <AvatarFallback>{player.name?.[0]}</AvatarFallback>
-      </Avatar>
+      <Portrait avatar={player.avatar} name={player.name} size={44}/>
       <div>
         <strong>{player.name} {self && <small>{t('duo.you')}</small>}</strong>
         <p className={ready ? 'is-ready' : ''}>

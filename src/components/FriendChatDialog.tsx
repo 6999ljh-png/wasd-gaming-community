@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from './ui/dialog';
-import { Avatar, AvatarImage, AvatarFallback } from './ui/avatar';
+import { Portrait } from './ui/portrait';
 import { MatchChat, type ChatMessage, type OutgoingMessage } from './MatchChat';
 import { useUser } from '../contexts/UserContext';
 import { useCommunity, type Friend } from '../contexts/CommunityContext';
@@ -66,9 +66,7 @@ function Conversation({ friend, token }: { friend: Friend; token: string }) {
   return (
     <DialogContent className="friend-chat-dialog">
       <header>
-        <Avatar className="w-10 h-10">
-          <AvatarImage src={friend.avatar} /><AvatarFallback>{friend.name[0]}</AvatarFallback>
-        </Avatar>
+        <Portrait avatar={friend.avatar} name={friend.name} size={42}/>
         <div className="min-w-0">
           <DialogTitle className="truncate">{friend.name}</DialogTitle>
           <DialogDescription>{t('friends.chat')} · {t(friend.status === 'offline' ? 'friends.offline' : 'friends.online')}</DialogDescription>

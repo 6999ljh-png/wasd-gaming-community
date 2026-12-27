@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Check, Coffee, Headphones, Loader2, Mic, MicOff, Search, Swords, X, Zap } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -6,24 +6,16 @@ import { useUser } from '../contexts/UserContext';
 import { useDuo, type Options } from '../hooks/useDuo';
 import { MatchingForumFeed } from './MatchingForumFeed';
 import { VirtualLobby } from './VirtualLobby';
-import { Avatar, AvatarImage, AvatarFallback } from './ui/avatar';
+import { Portrait, Sprite } from './ui/portrait';
+import { useHub } from '../contexts/HubContext';
+import { games, gameMatches } from '../utils/games';
+import { sample, secondPlayer } from '../utils/runtime';
 import '../styles/duo.css';
 
 export { sessionKey } from '../hooks/useDuo';
 
-const games = [
-  { id: 'lol', name: 'League of Legends', short: 'L', color: '#f0c981' },
-  { id: 'valorant', name: 'Valorant', short: 'V', color: '#ff7b85' },
-  { id: 'apex', name: 'Apex Legends', short: 'A', color: '#ffa576' },
-  { id: 'ow2', name: 'Overwatch 2', short: 'O', color: '#ffc35e' },
-  { id: 'genshin', name: 'Genshin Impact', short: 'G', color: '#a5c9ff' },
-  { id: 'minecraft', name: 'Minecraft', short: 'M', color: '#80d99a' },
-  { id: 'cs2', name: 'CS2', short: 'CS', color: '#87d6fc' },
-  { id: 'dota2', name: 'Dota 2', short: 'D', color: '#f4928c' },
-];
-
-function loadOptions(): Options {
-  const last = localStorage.getItem('randomMatch_lastGame');
+function loadOptions(preferred:string): Options {
+  const last = preferred || localStorage.getItem('randomMatch_lastGame');
   return {
     game: games.find(game => game.id === last)?.id ?? 'lol',
     mode: localStorage.getItem('randomMatch_lastMode') === 'competitive' ? 'competitive' : 'casual',
@@ -33,10 +25,10 @@ function loadOptions(): Options {
 
 function Setup({ join, pending }: { join: (settings: Options) => void; pending: boolean }) {
   const { t } = useLanguage();
-  const [options, setOptions] = useState(loadOptions);
+  const { preferred } = useHub();
+  const [options, setOptions] = useState(() => loadOptions(preferred));
   const [query, setQuery] = useState('');
-  const filtered = games.filter(game =>
-    (game.name + ' ' + game.id + ' ' + t('duo.game.' + game.id)).toLowerCase().includes(query.trim().toLowerCase()));
+  const filtered = games.filter(game => gameMatches(game,query));
 
   function select(changes: Partial<Options>) {
     const next = { ...options, ...changes };
@@ -61,7 +53,7 @@ function Setup({ join, pending }: { join: (settings: Options) => void; pending: 
           {filtered.map(game => (
             <button type="button" key={game.id} aria-pressed={game.id === options.game}
               onClick={() => select({ game: game.id })}>
-              <span style={{ '--game-color': game.color } as CSSProperties}>{game.short}</span>
+              <Sprite sheet="games" index={game.art}/>
               {t('duo.game.' + game.id)}
               {game.id === options.game && <Check size={15} />}
             </button>
@@ -84,7 +76,7 @@ function Setup({ join, pending }: { join: (settings: Options) => void; pending: 
         {options.mic ? <Mic size={17} /> : <MicOff size={17} />}
         {t('duo.mic')}<span />
       </button>
-      <button type="button" className="duo-primary" onClick={() => join(options)}
+      <button type="button" className="duo-primary" onClick={() => { select({}); join(options); }}
         disabled={!filtered.some(game => game.id === options.game)}>
         {pending ? <Loader2 className="animate-spin" size={19} /> : <Zap size={18} fill="currentColor" />}
         {t('match.start')}
@@ -99,7 +91,7 @@ function Waiting({ options, cancel, leaving }: {
   leaving: boolean;
 }) {
   const { currentUser } = useUser();
-  const { t } = useLanguage();
+  const { t,l } = useLanguage();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const clock = setInterval(() => setNow(Date.now()), 1000);
@@ -110,15 +102,17 @@ function Waiting({ options, cancel, leaving }: {
     <div className="duo-wait">
       <div className="duo-scan">
         <div className="duo-radar">
-          <Avatar>
-            <AvatarImage src={currentUser?.avatar} />
-            <AvatarFallback>{currentUser?.name?.[0]}</AvatarFallback>
-          </Avatar>
+          <Portrait avatar={currentUser?.avatar} name={currentUser?.name} size={68}/>
         </div>
         <h3>{t('match.searching')}</h3>
         <p>{t('duo.game.' + options.game)} · {t('duo.' + options.mode)}</p>
         <time>{[Math.floor(elapsed / 60), elapsed % 60].map(n => String(n).padStart(2, '0')).join(':')}</time>
         <button type="button" className="duo-secondary" onClick={cancel} disabled={leaving}>{t('match.cancel')}</button>
+        {sample && <div className="sample-pair">
+          <button type="button" className="duo-primary" onClick={() => window.open(secondPlayer(options.game,options.mode),'_blank','noopener')}>
+            {l('打开队友窗口','Open teammate window','開啟隊友視窗')}</button>
+          <small>{l('体验模式 · 在新窗口也点一次「开始匹配」','Sample mode · Start matchmaking in the new window too.','體驗模式 · 在新視窗也按一次「開始匹配」')}</small>
+        </div>}
       </div>
       <div className="duo-feed">
         <h3>{t('match.browseForum')}</h3>

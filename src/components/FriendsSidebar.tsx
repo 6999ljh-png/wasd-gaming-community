@@ -1,44 +1,40 @@
-import { useState } from 'react';
-import { Users, UserPlus } from 'lucide-react';
-import { Card } from './ui/card';
-import { useUser } from '../contexts/UserContext';
-import { useLanguage } from '../contexts/LanguageContext';
+import { UsersRound, UserPlus, MessageCircle, ChevronRight } from 'lucide-react';
 import { useCommunity } from '../contexts/CommunityContext';
-import { AddFriendDialog } from './AddFriendDialog';
-import { FriendCard } from './FriendCard';
+import { useHub } from '../contexts/HubContext';
+import { useLanguage } from '../contexts/LanguageContext';
+import { gameFor, gameTitle } from '../utils/games';
+import { Portrait } from './ui/portrait';
+import { Panel, Spinner } from './Surface';
 
-export function FriendsSidebar({ onViewProfile }: { onViewProfile: (userId: string) => void }) {
-  const [open, setOpen] = useState(false);
-  const { currentUser } = useUser();
-  const { friends, loading, loadFailed, refresh } = useCommunity();
+export function FriendsSidebar() {
+  const { user, open, go, l, language, byId } = useHub();
   const { t } = useLanguage();
-
-  return (
-    <Card className="glass-dark border-purple-500/20 p-4 friend-sidebar">
-      <div className="flex items-center gap-2">
-        <Users size={19} className="text-purple-400" />
-        <h3 className="text-white font-bold flex-1">{t('friends.myFriends')}</h3>
-        {currentUser && friends.length > 0 &&
-          <button className="friend-icon" aria-label={t('friends.addFriend')} onClick={() => setOpen(true)}>
-            <UserPlus size={18} />
-          </button>}
-      </div>
-      {!currentUser ? <p>{t('friends.loginRequired')}</p>
-        : loading ? <p>{t('common.loading')}</p>
-        : loadFailed ? <button onClick={refresh}>{t('friends.retry')}</button>
-        : !friends.length ? (
-          <>
-            <p>{t('friends.noFriends')}</p>
-            <button className="friend-add" onClick={() => setOpen(true)}>
-              <UserPlus size={16} />{t('friends.addFriend')}
+  const { friends, loading, loadFailed, refresh, openChat, unread } = useCommunity();
+  const list = [...friends].sort((a,b) => (unread[b.id] || 0) - (unread[a.id] || 0)
+    || Number(a.status === 'offline') - Number(b.status === 'offline'));
+  return <Panel className="friend-widget">
+    <div className="section-line">
+      <h2><UsersRound/>{l('我的好友','Friends','我的好友')}{user && <small>{friends.filter(f => f.status !== 'offline').length}/{friends.length}</small>}</h2>
+      {user && <button className="tool mini" aria-label={t('friends.addFriend')} onClick={() => open('add')}><UserPlus size={17}/></button>}
+    </div>
+    {!user ? <div className="mini-empty"><p>{t('friends.loginRequired')}</p><button className="btn soft" onClick={() => open('auth')}>{l('登录 / 注册','Sign in / join','登入 / 註冊')}</button></div>
+      : loading ? <Spinner/> : loadFailed ? <button onClick={refresh}>{t('friends.retry')}</button>
+      : list.length === 0 ? <div className="mini-empty"><p>{t('friends.noFriends')}</p><button className="btn soft" onClick={() => open('add')}>{t('friends.addFriend')}</button></div>
+      : <>
+        {list.slice(0,5).map(friend => {
+          const game = gameFor(byId.get(friend.id)?.gamePreferences?.[0]);
+          return <div className="mini-player" key={friend.id}>
+            <button onClick={() => go('player',friend.id)}>
+              <Portrait name={friend.name} avatar={friend.avatar} size={39} online={friend.status !== 'offline'}/>
+              <span><strong>{friend.name}</strong><small>{t(friend.status === 'offline' ? 'friends.offline' : 'friends.online')}
+                {game && ' · ' + gameTitle(game,language)}</small></span>
             </button>
-          </>
-        ) : (
-          <div className="friend-rows">
-            {friends.map(friend => <FriendCard key={friend.id} friend={friend} onViewProfile={onViewProfile} />)}
-          </div>
-        )}
-      <AddFriendDialog open={open} onOpenChange={setOpen} />
-    </Card>
-  );
+            <button className="tool" aria-label={t('friends.chat')+' '+friend.name} onClick={() => openChat(friend.id)}>
+              <MessageCircle size={18}/>{unread[friend.id] > 0 && <b className="bubble">{unread[friend.id]}</b>}
+            </button>
+          </div>;
+        })}
+        <button className="more rail-footer" onClick={() => go('friends')}>{l('查看全部好友','View all friends','查看所有好友')}<ChevronRight/></button>
+      </>}
+  </Panel>;
 }

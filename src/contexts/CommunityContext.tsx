@@ -1,7 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { communityApi, CommunityError } from '../utils/communityApi';
 import { getSupabaseClient } from '../utils/supabase/client';
+import { standalone, apiBase } from '../utils/runtime';
 import { useUser } from './UserContext';
+import { useHub } from './HubContext';
 
 export interface Friend {
   id: string;
@@ -47,6 +49,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
 }
 
 function AccountCommunity({ userId, token, children }: { userId?: string; token?: string; children: ReactNode }) {
+  const { refresh: refreshHub } = useHub();
   const [friends, setFriends] = useState<Friend[]>([]);
   const [loading, setLoading] = useState(Boolean(token));
   const [loadFailed, setLoadFailed] = useState(false);
@@ -116,35 +119,55 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
     const presenceTimer = setInterval(heartbeat, 60_000);
     const refreshTimer = setInterval(sync, 20_000);
     document.addEventListener('visibilitychange', sync);
-    const supabase = getSupabaseClient();
-    const channel = supabase.channel('community:' + userId)
-      .on('postgres_changes', {
-        event: '*', schema: 'public', table: 'wasd_signals', filter: 'user_id=eq.' + userId,
-      }, event => {
-        if (!active || !('type' in event.new)) return;
-        if (event.new.type === 'match') setMatchVersion(n => n + 1);
-        if (event.new.type === 'friends') void refresh();
-        if (event.new.type === 'message') {
-          setMessageVersion(n => n + 1);
-          void refreshInbox();
-        }
-      })
-      .subscribe(status => {
-        if (!active) return;
-        setConnected(status === 'SUBSCRIBED');
-        if (status === 'SUBSCRIBED') {
-          setMatchVersion(n => n + 1);
-          setMessageVersion(n => n + 1);
-        }
-      });
+    let communityTimer: ReturnType<typeof setTimeout> | undefined;
+    const signal = (type: string) => {
+      if (!active) return;
+      if (type === 'match') setMatchVersion(n => n + 1);
+      if (type === 'friends') void refresh();
+      if (type === 'community' && !communityTimer) {
+        communityTimer = setTimeout(() => {
+          communityTimer = undefined;
+          void refreshHub();
+        },160);
+      }
+      if (type === 'message') {
+        setMessageVersion(n => n + 1);
+        void refreshInbox();
+      }
+    };
+    const connection = (online: boolean) => {
+      if (!active) return;
+      setConnected(online);
+      if (online) {
+        setMatchVersion(n => n + 1);
+        setMessageVersion(n => n + 1);
+      }
+    };
+    let stop: () => void;
+    if (standalone) {
+      const stream = new EventSource(apiBase + '/signals');
+      stream.onmessage = event => signal(event.data);
+      stream.onopen = () => connection(true);
+      stream.onerror = () => connection(false);
+      stop = () => stream.close();
+    } else {
+      const supabase = getSupabaseClient();
+      const channel = supabase.channel('community:' + userId)
+        .on('postgres_changes', {
+          event: '*', schema: 'public', table: 'wasd_signals', filter: 'user_id=eq.' + userId,
+        }, event => { if ('type' in event.new) signal(event.new.type); })
+        .subscribe(status => connection(status === 'SUBSCRIBED'));
+      stop = () => { void supabase.removeChannel(channel); };
+    }
     return () => {
       active = false;
       clearInterval(presenceTimer);
       clearInterval(refreshTimer);
+      clearTimeout(communityTimer);
       document.removeEventListener('visibilitychange', sync);
-      void supabase.removeChannel(channel);
+      stop();
     };
-  }, [userId, token, refresh, refreshInbox]);
+  }, [userId, token, refresh, refreshInbox, refreshHub]);
 
   const add = async (id: string) => {
     if (!token) throw new CommunityError(401);
