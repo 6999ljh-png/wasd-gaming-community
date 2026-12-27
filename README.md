@@ -23,3 +23,18 @@ npm run build
 自动化测试使用 Node 内置 SQLite 执行相同迁移和 API，通过内存对象模拟文件存储。构建脚本将 Vite 输出的完整前端及 Worker 打包进 `dist/server/index.js`，并复制部署配置与迁移。实际运行需要 Sites 提供的 `DB` 和 `BUCKET` 绑定。D1 每批操作事务化，排队、消息去重、报名名额检查与计数均在服务端处理。以后只追加迁移，请勿修改已部署的 SQL。
 
 站点配置为 `.openai/hosting.json`，部署需要对应站点的发布权限。Git 不存放凭证、实际数据或上传文件。原项目独立版与 PostgreSQL 版保留在 `codex/wasd-release` 分支。
+
+## main 自动发布
+
+每次推送或合并到 `main` 都会触发 [WASD production](https://github.com/6999ljh-png/wasd-gaming-community/actions/workflows/deploy.yml)。也可在 Actions 中选择 `main` 后使用 **Run workflow**。工作流分两步执行。
+
+1. 在 Node.js 24 下按锁文件安装依赖，执行类型检查、测试和生产构建。只有公开前端文件组成的 `dist/frontend.json` 会传入发布任务。
+2. 发布任务确认当前 `main` 仍指向本次提交，通过 GitHub OIDC 签发与本次文件内容绑定的短期凭证。站点验证仓库 ID、工作流、分支和生产环境，先写入静态文件，再切换生效版本。最后逐一核对线上文件和 API 健康状态。无需配置个人访问令牌或 Sites 密钥。
+
+在[原站点](https://wasd-gaming.shiningorchid8.chatgpt.site)重新打开或刷新页面即可使用已发布版本，正在匹配的页面不会被强制刷新。[线上版本](https://wasd-gaming.shiningorchid8.chatgpt.site/version.json)中的 `commit` 对应 GitHub 提交，`run` 对应工作流编号。`source: sites` 表示正在使用 Sites 内置版本。
+
+### 发布范围和回退
+
+- 页面、样式、图片、前端功能等变更可直接自动发布。站点只接收受限的静态文件，上传图片、账号、聊天记录和数据库均与发布包隔离。请仅授权可信人员向 `main` 写入代码，特别留意工作流和客户端脚本的改动。
+- Workers 服务端、运行依赖、数据库迁移或站点绑定变化时，流程会在切换前停止并提示 `Publish this main revision in Sites`。用原 Sites 项目发布该版完整代码，保留 `DB` 和 `BUCKET`，再重跑最新 `main` 的工作流。公开站点的原生部署需要站点所有者权限，不能在 GitHub 中保存临时 Sites 凭证。
+- 构建或文件写入中断不会切换版本。发布后核验失败时，先检查线上版本和 Actions 日志。需要回退前端时，将有问题的提交用 `git revert` 撤销并推到 `main`，新提交会按正常流程发布。请勿重跑旧提交覆盖新代码。
