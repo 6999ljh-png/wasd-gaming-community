@@ -13,7 +13,16 @@ const aliases = Object.fromEntries(
 );
 
 export default defineConfig({
-  plugins: [react(), notices()],
+  plugins: [react(), notices(), {
+    name: 'wasd-build-revision',
+    apply: 'build',
+    transformIndexHtml() {
+      const revision = process.env.GITHUB_SHA;
+      if (revision && /^[a-f0-9]{40}$/.test(revision)) {
+        return [{ tag: 'meta', attrs: { name: 'wasd-revision', content: revision } }];
+      }
+    },
+  }],
   publicDir: 'src/public',
   resolve: { alias: { ...aliases, '@': path.resolve(__dirname, './src') } },
   build: {

@@ -24,6 +24,8 @@ async function main() {
   if (bytes.length > maxBytes) throw Error('Release too large');
   const {files, backend} = JSON.parse(bytes);
   checkFiles(files);
+  const marker = 'name="wasd-revision" content="' + commit + '"';
+  if (!Buffer.from(files['/index.html'], 'base64').includes(marker)) throw Error('Unexpected build revision');
   const digest = createHash('sha256').update(bytes).digest('hex');
   const versionURL = site + '/version.json?run=' + env.GITHUB_RUN_ID + '-' + env.GITHUB_RUN_ATTEMPT;
   if ((await json(versionURL)).backend !== backend) throw Error(needsSites);
@@ -58,9 +60,18 @@ async function main() {
   }
   for (const [path, expected] of Object.entries(files)) {
     const url = site + (path === '/index.html' ? '/' : path) + '?verify=' + commit;
-    const response = await request(url);
-    if (!response.ok || !Buffer.from(await response.arrayBuffer()).equals(Buffer.from(expected, 'base64'))) {
-      throw Error('Live file verification failed for ' + path + ' (HTTP ' + response.status + ')');
+    const response = await request(url, {headers:{
+      'Cache-Control':'no-cache, no-transform', 'Accept-Encoding':'identity',
+      'User-Agent':'WASD-Release-Check/1.0',
+    }});
+    const actual = Buffer.from(await response.arrayBuffer());
+    const original = Buffer.from(expected, 'base64');
+    const sameCommit = response.headers.get('x-wasd-commit') === commit;
+    if (!response.ok || !actual.equals(original) || (path === '/index.html' && !sameCommit)) {
+      const offset = actual.findIndex((byte, i) => original[i] !== byte);
+      const detail = {status:response.status, size:actual.length, expected:original.length, offset,
+        sameCommit, hasMarker:actual.includes(marker), edgeScript:actual.includes('/cdn-cgi/')};
+      throw Error('Live file verification failed for ' + path + ' ' + JSON.stringify(detail));
     }
   }
   const health = await json(healthURL);
