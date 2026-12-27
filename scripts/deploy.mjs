@@ -2,6 +2,7 @@
 // passed. No dependency install, build hooks or persistent secrets in this job.
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { matchesFile } from './verify-file.mjs';
 import { audience, checkFiles, endpoint, maxBytes, repository, site } from '../worker/release-format.mjs';
 
 const env = process.env;
@@ -67,10 +68,11 @@ async function main() {
     const actual = Buffer.from(await response.arrayBuffer());
     const original = Buffer.from(expected, 'base64');
     const sameCommit = response.headers.get('x-wasd-commit') === commit;
-    if (!response.ok || !actual.equals(original) || (path === '/index.html' && !sameCommit)) {
+    if (!response.ok || !matchesFile(path, original, actual) || (path.endsWith('.html') && !sameCommit)) {
       const offset = actual.findIndex((byte, i) => original[i] !== byte);
       const detail = {status:response.status, size:actual.length, expected:original.length, offset,
-        sameCommit, hasMarker:actual.includes(marker), edgeScript:actual.includes('/cdn-cgi/')};
+        sameCommit, hasMarker:actual.includes(marker), edgeScript:actual.includes('/cdn-cgi/challenge-platform/'),
+        cfParams:actual.includes('window.__CF$cv$params')};
       throw Error('Live file verification failed for ' + path + ' ' + JSON.stringify(detail));
     }
   }
