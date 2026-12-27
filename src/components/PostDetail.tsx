@@ -7,7 +7,6 @@ import { useState, useEffect } from 'react';
 import { projectId, publicAnonKey } from '../utils/supabase/info';
 import { useUser } from '../contexts/UserContext';
 import { useLanguage } from '../contexts/LanguageContext';
-import { PostReactions } from './PostReactions';
 import { BookmarkButton } from './BookmarkButton';
 import { PostTags } from './PostTags';
 import { QuickReactions } from './QuickReactions';
@@ -358,11 +357,7 @@ export function PostDetail({ post, onViewProfile, onPostDeleted, onPostUpdated, 
 
           {/* Quick Reactions */}
           <div className="pt-3 border-t border-slate-800/50">
-            <QuickReactions 
-              postId={post.id}
-              initialReactions={post.reactions || {}}
-              initialUserReactions={post.userReactions || []}
-            />
+            <QuickReactions key={post.id} postId={post.id} />
           </div>
 
           <div className="flex items-center gap-2 pt-4 border-t border-slate-800">

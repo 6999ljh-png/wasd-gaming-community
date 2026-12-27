@@ -10,7 +10,7 @@ import { Post } from './DiscussionBoard';
 interface CreatePostDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onCreatePost: (post: Omit<Post, 'id' | 'timestamp' | 'likes' | 'comments'>) => void;
+  onCreatePost: (post: Omit<Post, 'id' | 'authorId' | 'timestamp' | 'likes' | 'comments'>) => void;
 }
 
 export function CreatePostDialog({ open, onOpenChange, onCreatePost }: CreatePostDialogProps) {

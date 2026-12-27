@@ -286,7 +286,7 @@ export function EventsPage({ user, accessToken }: EventsPageProps) {
             {filteredEvents.map((event) => {
               const isParticipant = event.participants.includes(user.id);
               const isCreator = event.creatorId === user.id;
-              const isFull = event.maxParticipants && event.participants.length >= event.maxParticipants;
+              const isFull = Boolean(event.maxParticipants && event.participants.length >= event.maxParticipants);
 
               return (
                 <Card key={event.id} className="p-6 hover:shadow-lg transition-shadow">

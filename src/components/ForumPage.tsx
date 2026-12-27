@@ -1,9 +1,10 @@
 import { DiscussionBoard } from './DiscussionBoard';
 
 interface ForumPageProps {
+  postId?: string;
   onViewProfile: (userId: string) => void;
 }
 
-export function ForumPage({ onViewProfile }: ForumPageProps) {
-  return <DiscussionBoard onViewProfile={onViewProfile} />;
+export function ForumPage({ postId, onViewProfile }: ForumPageProps) {
+  return <DiscussionBoard postId={postId} onViewProfile={onViewProfile} />;
 }

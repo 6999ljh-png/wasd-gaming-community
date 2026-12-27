@@ -89,7 +89,7 @@ export function InstallPWA() {
           <div className="flex-1 min-w-0">
             <div className="flex items-start justify-between mb-2">
               <h3 className="font-semibold text-slate-900 dark:text-white">
-                {t('pwa.installTitle') || '安装 GameHub 应用'}
+                {t('pwa.installTitle') || '安装 WASD 应用'}
               </h3>
               <button
                 onClick={handleDismiss}
@@ -129,7 +129,7 @@ export function InstallPWA() {
               // Android/Desktop Install Button
               <div className="space-y-3">
                 <p className="text-sm text-slate-600 dark:text-slate-400">
-                  {t('pwa.androidDesc') || '将 GameHub 添加到主屏幕，获得更好的体验'}
+                  {t('pwa.androidDesc') || '将 WASD 添加到主屏幕，获得更好的体验'}
                 </p>
                 <div className="flex gap-2">
                   <Button

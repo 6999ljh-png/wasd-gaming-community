@@ -1,0 +1,156 @@
+/* The exported Tailwind bundle is precompiled. Keep new responsive rules local. */
+.community-home {
+  display: grid;
+  align-items: start;
+  gap: 26px;
+  max-width: 1440px;
+  margin: auto;
+  padding: 32px 24px;
+}
+.community-main { min-width: 0; }
+.nav-player-name { max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.community-home aside { display: none; }
+@media (min-width: 1024px) {
+  .community-home { grid-template-columns: minmax(0, 1fr) 290px; }
+  .community-home aside { display: block; position: sticky; top: 12px; min-width: 0; }
+}
+.community-nav button, .community-home button, .friend-row button, .friend-add,
+.friend-sidebar button, .community-chat button { cursor: pointer; }
+.community-error { font-size: 13px; color: #fda4af; }
+.friend-own-id { color: #b2bdd4; font-size: 12px; margin-top: 14px; }
+.friend-own-id code { user-select: all; overflow-wrap: anywhere; }
+.friend-add, .friend-icon, .friend-detail, .friend-count, .friend-row { display: flex; align-items: center; }
+.friend-add, .friend-icon { justify-content: center; transition: background-color .18s ease; }
+.friend-add {
+  padding: 10px 16px;
+  gap: 7px;
+  border-radius: 10px;
+  white-space: nowrap;
+  background: #793de0;
+  font-weight: 600;
+  font-size: 14px;
+  color: white;
+}
+.friend-add:hover { background: #9056f0; }
+.friend-add:disabled { cursor: default; color: #a2f9d0; background: #163336; }
+.friend-count {
+  font-size: 11px;
+  font-weight: 700;
+  justify-content: center;
+  color: white;
+  background: #c93378;
+  min-width: 17px;
+  height: 17px;
+  border-radius: 14px;
+  padding-inline: 4px;
+}
+.friend-icon {
+  width: 36px;
+  height: 36px;
+  position: relative;
+  border-radius: 10px;
+  color: #c4afff;
+  background: #9760f616;
+}
+.friend-icon:hover { background: #9760f631; color: #e2d6ff; }
+.friend-icon.remove { color: #98a7c1; background: transparent; }
+.friend-icon.remove:hover { background: #de345d1a; color: #fda4af; }
+.friend-icon .friend-count, .community-nav .friend-count { position: absolute; top: -4px; right: -5px; }
+.community-nav .friend-count { top: 0; right: 0; }
+.friend-sidebar { color: #c8cce0; border-radius: 18px; gap: 16px; }
+.friend-sidebar > p { color: #98a7c1; text-align: center; font-size: 14px; padding: 18px 0; }
+.friend-rows { overflow: auto; max-height: calc(100dvh - 210px); }
+.friend-row { flex-wrap: wrap; gap: 8px; min-width: 0; color: #f7f7ff; }
+.friend-rows .friend-row { padding: 12px 4px; }
+.friend-rows .friend-row + .friend-row { border-top: 1px solid #27304a; }
+.friend-detail { flex: 1; min-width: 0; gap: 12px; text-align: left; }
+.friend-detail strong { font-size: 15px; font-weight: 600; color: #eef1ff; }
+button.friend-detail:hover strong { color: #cdb6ff; }
+.friend-detail small { color: #a2adc5; font-size: 12px; }
+.friend-presence {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  bottom: 0;
+  right: 0;
+  border-radius: 50%;
+  border: 2px solid #131934;
+  background: #768098;
+}
+.friend-presence.is-online { background: #45d9ac; }
+.friend-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 306px), 1fr)); gap: 16px; }
+.friend-grid .friend-row { border-radius: 16px; border: 1px solid #2a314d; padding: 18px; background: #141a30; }
+.friend-row .community-error { flex-basis: 100%; }
+
+.friend-chat-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  background: #101428;
+  color: #f4f4ff;
+  border: 1px solid #343856;
+  border-radius: 20px;
+  padding: 0;
+  width: min(490px, calc(100vw - 32px));
+  height: min(580px, calc(100dvh - 32px));
+  overflow: hidden;
+}
+.friend-chat-dialog header { display: flex; gap: 13px; align-items: center; border-bottom: 1px solid #292e49; padding: 18px 48px 18px 20px; }
+.friend-chat-dialog [data-slot=dialog-description] { font-size: 12px; color: #a4b0cc; margin-top: 4px; }
+.friend-chat-dialog > .community-error { padding: 6px 20px; }
+.friend-chat-dialog > button { top: 26px; right: 20px; cursor: pointer; }
+.friend-chat-dialog .community-chat { padding: 0 18px 18px; }
+.community-chat {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  color: #f3f4ff;
+}
+.community-chat h3 { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.community-chat h3 svg { color: #bf9bff; }
+.community-chat [role=log] { display: flex; flex-direction: column; min-height: 0; padding: 14px 2px; flex: 1; gap: 12px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.chat-empty { font-size: 14px; color: #99a5c2; margin: auto; text-align: center; }
+.chat-line { display: flex; gap: 4px; flex-direction: column; align-items: flex-start; }
+.chat-line.self { align-items: flex-end; }
+.chat-line p { border-radius: 14px 14px 14px 4px; background: #262e49; padding: 9px 13px; line-height: 1.5; font-size: 14px; max-width: 86%; overflow-wrap: anywhere; white-space: pre-wrap; }
+.chat-line.self p { background: #7040cf; color: white; border-radius: 14px 14px 4px; }
+.chat-line time { font-variant-numeric: tabular-nums; font-size: 11px; color: #96a1c0; }
+.community-chat form { display: flex; flex-shrink: 0; gap: 8px; align-items: center; }
+.community-chat input, .duo-confirm input {
+  font-size: 14px;
+  color: #fff;
+  background: #090e20;
+  border: 1px solid #303753;
+  border-radius: 11px;
+  padding: 0 12px;
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+}
+.community-chat input::placeholder, .duo-dialog input::placeholder { color: #8e9ab8; }
+.community-chat input:focus, .duo-dialog input:focus { border-color: #b090fa; outline: none; }
+.community-chat form button {
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  background: #8955eb;
+  color: #fff;
+}
+.community-chat button:disabled { background: #28304a; color: #8e99b6; cursor: default; }
+.community-chat .community-error { margin-bottom: 8px; }
+
+@media (max-width: 767px) {
+  .community-home { padding: 18px 14px; }
+  .community-nav { padding-inline: 10px; }
+  .community-nav > div { gap: 4px; }
+  .community-nav .mask-linear-fade { mask-image: none; justify-content: safe center; gap: 0; }
+  .community-nav > div > div:last-child { gap: 1px; }
+  .community-nav > div > div:last-child > button { padding-inline: 6px; }
+  .community-chat input, .duo-confirm input { font-size: 16px; }
+  .friend-grid { gap: 10px; }
+}

@@ -1,8 +1,10 @@
-import { Hono } from 'npm:hono';
-import { cors } from 'npm:hono/cors';
-import { logger } from 'npm:hono/logger';
+import { Hono, type Context } from 'npm:hono@4.13.28';
+import { cors } from 'npm:hono@4.13.28/cors';
+import { logger } from 'npm:hono@4.13.28/logger';
 import { createClient } from 'jsr:@supabase/supabase-js@2.49.8';
 import * as kv from './kv_store.tsx';
+import { mountMatch, isId } from './match.ts';
+import { ensureProfile, normalizeProfile, publicProfile, preferences } from './profiles.ts';
 
 const app = new Hono();
 
@@ -53,20 +55,8 @@ app.post('/make-server-b33c7dce/auth/signup', async (c) => {
       return c.json({ error: error.message }, 400);
     }
     
-    // Create user profile in KV store
-    const userId = data.user.id;
-    await kv.set(`user:${userId}`, {
-      id: userId,
-      email,
-      name,
-      avatar: `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}`,
-      bio: '',
-      level: 1,
-      score: 0,
-      posts: 0,
-      createdAt: new Date().toISOString(),
-    });
-    
+    await ensureProfile(data.user);
+
     return c.json({ success: true, user: data.user });
   } catch (error) {
     console.log('Signup error:', error);
@@ -165,18 +155,29 @@ app.get('/make-server-b33c7dce/auth/user', async (c) => {
       return c.json({ error: 'Unauthorized' }, 401);
     }
 
-    // Get user data from KV store
-    const userData = await kv.get(`user:${user.id}`);
-    
-    if (!userData) {
-      return c.json({ error: 'User data not found' }, 404);
-    }
-
-    return c.json({ user: userData });
+    return c.json({ user: await ensureProfile(user) });
   } catch (error) {
     console.log('Get user error:', error);
     return c.json({ error: 'Internal server error while fetching user' }, 500);
   }
+});
+
+// Append a game without overwriting the user's five manually selected preferences.
+app.post('/make-server-b33c7dce/users/:userId/game-preferences', async (c) => {
+  const token = c.req.header('Authorization')?.split(' ')[1];
+  if (!token) return c.json({ error: 'Unauthorized' }, 401);
+  const { data: { user }, error } = await supabase.auth.getUser(token);
+  if (error || !user) return c.json({ error: 'Unauthorized' }, 401);
+  if (user.id !== c.req.param('userId')) return c.json({ error: 'Forbidden' }, 403);
+  const { gameId } = await c.req.json().catch(() => ({}));
+  if (!preferences.has(gameId)) return c.json({ error: 'Invalid preference' }, 400);
+  const profile = await ensureProfile(user);
+  const games = profile.gamePreferences;
+  if (!games.includes(gameId) && games.length < 5) {
+    games.push(gameId);
+    await kv.set(`user:${user.id}`, profile);
+  }
+  return c.json({ gamePreferences: games });
 });
 
 // Update user experience and level
@@ -342,11 +343,12 @@ app.post('/make-server-b33c7dce/posts/:postId/like', async (c) => {
     if (alreadyLiked) {
       // Unlike
       post.likes -= 1;
-      post.likedBy = post.likedBy.filter(id => id !== user.id);
+      post.likedBy = post.likedBy.filter((id: string) => id !== user.id);
 
       // Update author stats
       const authorData = await kv.get(`user:${post.userId}`);
       if (authorData) {
+        authorData.stats ??= normalizeProfile(authorData).stats;
         authorData.stats.likesReceived -= 1;
         authorData.experience -= 10;
         authorData.level = calculateLevel(authorData.experience);
@@ -360,12 +362,13 @@ app.post('/make-server-b33c7dce/posts/:postId/like', async (c) => {
       // Remove dislike if exists
       if (alreadyDisliked) {
         post.dislikes -= 1;
-        post.dislikedBy = post.dislikedBy.filter(id => id !== user.id);
+        post.dislikedBy = post.dislikedBy.filter((id: string) => id !== user.id);
       }
 
       // Update author stats
       const authorData = await kv.get(`user:${post.userId}`);
       if (authorData) {
+        authorData.stats ??= normalizeProfile(authorData).stats;
         authorData.stats.likesReceived += 1;
         authorData.experience += 10;
         authorData.level = calculateLevel(authorData.experience);
@@ -421,7 +424,7 @@ app.post('/make-server-b33c7dce/posts/:postId/dislike', async (c) => {
     if (alreadyDisliked) {
       // Un-dislike
       post.dislikes -= 1;
-      post.dislikedBy = post.dislikedBy.filter(id => id !== user.id);
+      post.dislikedBy = post.dislikedBy.filter((id: string) => id !== user.id);
     } else {
       // Dislike
       post.dislikes += 1;
@@ -430,11 +433,12 @@ app.post('/make-server-b33c7dce/posts/:postId/dislike', async (c) => {
       // Remove like if exists
       if (alreadyLiked) {
         post.likes -= 1;
-        post.likedBy = post.likedBy.filter(id => id !== user.id);
+        post.likedBy = post.likedBy.filter((id: string) => id !== user.id);
 
         // Update author stats
         const authorData = await kv.get(`user:${post.userId}`);
         if (authorData) {
+          authorData.stats ??= normalizeProfile(authorData).stats;
           authorData.stats.likesReceived -= 1;
           authorData.experience -= 10;
           authorData.level = calculateLevel(authorData.experience);
@@ -491,8 +495,8 @@ app.delete('/make-server-b33c7dce/posts/:postId', async (c) => {
       await kv.del(comment.id);
     }
 
-    // Delete the post
-    await kv.del(postId);
+    // Delete the post and its reactions together.
+    await kv.mdel([postId, `reactions:${postId}`]);
 
     // Update user stats
     const userData = await kv.get(`user:${user.id}`);
@@ -676,7 +680,7 @@ app.get('/make-server-b33c7dce/leaderboard', async (c) => {
     const users = await kv.getByPrefix('user:');
     
     // Calculate scores for each user
-    const usersWithScores = users.map(user => {
+    const usersWithScores = users.map(publicProfile).map(user => {
       const score = calculateScore(
         user.stats.postsCount,
         user.stats.likesReceived,
@@ -725,12 +729,22 @@ app.get('/make-server-b33c7dce/users/:userId', async (c) => {
       return c.json({ error: 'User not found' }, 404);
     }
 
-    return c.json({ user: userData });
+    return c.json({ user: publicProfile(userData) });
   } catch (error) {
     console.log('Get user profile error:', error);
     return c.json({ error: 'Internal server error while fetching user profile' }, 500);
   }
 });
+
+// A lost signal is recovered by the client's periodic refresh. The write already succeeded.
+async function signal(recipient: string, event_type: 'friends') {
+  try {
+    const { error } = await supabase.rpc('wasd_signal', { recipient, event_type });
+    if (error) console.error('Realtime signal unavailable', error.code);
+  } catch {
+    console.error('Realtime signal unavailable');
+  }
+}
 
 // Add friend
 app.post('/make-server-b33c7dce/friends/add', async (c) => {
@@ -747,26 +761,21 @@ app.post('/make-server-b33c7dce/friends/add', async (c) => {
       return c.json({ error: 'Unauthorized' }, 401);
     }
 
-    const { friendId } = await c.req.json();
-    
-    // Store friendship
-    const friendshipId = `friendship:${user.id}:${friendId}`;
-    await kv.set(friendshipId, {
-      userId: user.id,
-      friendId,
-      status: 'active',
-      createdAt: new Date().toISOString(),
-    });
+    const body = await c.req.json().catch(() => null);
+    const friendId = typeof body?.friendId === 'string' ? body.friendId.trim().toLowerCase() : '';
+    if (!isId(friendId) || friendId === user.id) return c.json({ error: 'Invalid friend ID' }, 400);
+    if (!await kv.get(`user:${friendId}`)) return c.json({ error: 'User not found' }, 404);
 
-    // Also store reverse friendship
-    const reverseFriendshipId = `friendship:${friendId}:${user.id}`;
-    await kv.set(reverseFriendshipId, {
-      userId: friendId,
-      friendId: user.id,
-      status: 'active',
-      createdAt: new Date().toISOString(),
-    });
-
+    // Keep the existing mutual-friend behavior. Write both directions in one upsert.
+    const createdAt = new Date().toISOString();
+    await kv.mset(
+      [`friendship:${user.id}:${friendId}`, `friendship:${friendId}:${user.id}`],
+      [
+        { userId: user.id, friendId, status: 'active', createdAt },
+        { userId: friendId, friendId: user.id, status: 'active', createdAt },
+      ],
+    );
+    await signal(friendId, 'friends');
     return c.json({ success: true });
   } catch (error) {
     console.log('Add friend error:', error);
@@ -791,20 +800,21 @@ app.get('/make-server-b33c7dce/friends', async (c) => {
 
     const friendships = await kv.getByPrefix(`friendship:${user.id}:`);
     
-    // Get friend user data
-    const friends = await Promise.all(
-      friendships.map(async (friendship) => {
-        const friendData = await kv.get(`user:${friendship.friendId}`);
-        return friendData ? {
-          id: friendData.id,
-          name: friendData.name,
-          avatar: friendData.avatar,
-          status: 'online', // Could be enhanced with real status tracking
-        } : null;
-      })
-    );
+    const ids = friendships.map(f => f.friendId).filter(id => isId(id) && id !== user.id);
+    if (!ids.length) return c.json({ friends: [] });
+    const [profiles, statuses] = await Promise.all([
+      kv.mget(ids.map(id => `user:${id}`)),
+      kv.mget(ids.map(id => `status:${id}`)),
+    ]);
+    const lastSeenById = new Map(statuses.map(s => [s.userId, s.lastActivity]));
+    const friends = profiles.map(profile => {
+      const { id, name, avatar, level, stats } = publicProfile(profile);
+      const lastSeen = lastSeenById.get(id);
+      const online = lastSeen && Date.parse(lastSeen) > Date.now() - 5 * 60_000;
+      return { id, name, avatar, level, posts: stats.postsCount, lastSeen, status: online ? 'online' : 'offline' };
+    });
 
-    return c.json({ friends: friends.filter(f => f !== null) });
+    return c.json({ friends });
   } catch (error) {
     console.log('Get friends error:', error);
     return c.json({ error: 'Internal server error while fetching friends' }, 500);
@@ -828,9 +838,9 @@ app.delete('/make-server-b33c7dce/friends/:friendId', async (c) => {
 
     const friendId = c.req.param('friendId');
     
-    // Delete both friendships
-    await kv.del(`friendship:${user.id}:${friendId}`);
-    await kv.del(`friendship:${friendId}:${user.id}`);
+    if (!isId(friendId)) return c.json({ error: 'Invalid friend ID' }, 400);
+    await kv.mdel([`friendship:${user.id}:${friendId}`, `friendship:${friendId}:${user.id}`]);
+    await signal(friendId, 'friends');
 
     return c.json({ success: true });
   } catch (error) {
@@ -839,152 +849,8 @@ app.delete('/make-server-b33c7dce/friends/:friendId', async (c) => {
   }
 });
 
-// Join matchmaking queue
-app.post('/make-server-b33c7dce/match/join', async (c) => {
-  try {
-    const accessToken = c.req.header('Authorization')?.split(' ')[1];
-    if (!accessToken) return c.json({ error: 'Unauthorized' }, 401);
+mountMatch(app, supabase);
 
-    const { data: { user }, error } = await supabase.auth.getUser(accessToken);
-    if (error || !user) return c.json({ error: 'Unauthorized' }, 401);
-
-    const body = await c.req.json();
-    const { game, mode, mic } = body;
-
-    if (!game || !mode) {
-      return c.json({ error: 'Game and mode are required' }, 400);
-    }
-
-    // Get current user profile
-    const userData = await kv.get(`user:${user.id}`);
-    if (!userData) return c.json({ error: 'User profile not found' }, 404);
-
-    // Queue key based on filters (e.g., match:waiting:lol:ranked)
-    // Note: Mic preference is soft - we match even if mic pref is different, 
-    // but we could make it strict if we wanted. For now, strict on game/mode.
-    const queueKey = `match:waiting:${game}:${mode}`;
-
-    // Check if anyone is waiting in this specific queue
-    const waitingUserId = await kv.get(queueKey);
-    
-    // If someone is waiting and it's not me
-    if (waitingUserId && waitingUserId !== user.id) {
-      const waitingUserData = await kv.get(`user:${waitingUserId}`);
-      
-      if (waitingUserData) {
-        // MATCH FOUND!
-        const matchId = `match:${Date.now()}`;
-        
-        // Prepare match data
-        const matchResultForMe = {
-          status: 'found',
-          matchId,
-          opponent: {
-            id: waitingUserData.id,
-            name: waitingUserData.name,
-            avatar: waitingUserData.avatar,
-            level: waitingUserData.level,
-            game,
-            mode,
-            mic: mic // Just echoing back preference for now
-          }
-        };
-
-        const matchResultForOpponent = {
-          status: 'found',
-          matchId,
-          opponent: {
-            id: userData.id,
-            name: userData.name,
-            avatar: userData.avatar,
-            level: userData.level,
-            game,
-            mode,
-            mic // Echoing back
-          }
-        };
-
-        // Save results for both players to poll
-        await kv.set(`match:result:${user.id}`, matchResultForMe);
-        await kv.set(`match:result:${waitingUserId}`, matchResultForOpponent);
-        
-        // Clear waiting queue (Seat taken)
-        await kv.del(queueKey);
-
-        return c.json(matchResultForMe);
-      }
-    }
-
-    // No one waiting (or waiting user was me/invalid), add self to queue
-    await kv.set(queueKey, user.id);
-    
-    // Record which queue I am in so I can leave later
-    await kv.set(`match:user_queue:${user.id}`, queueKey);
-
-    // Set initial status
-    await kv.set(`match:result:${user.id}`, { status: 'searching', game, mode });
-    
-    return c.json({ status: 'searching' });
-
-  } catch (error) {
-    console.log('Join match error:', error);
-    return c.json({ error: 'Internal server error while joining match' }, 500);
-  }
-});
-
-// Check match status (Unchanged logic, just keeping for context)
-app.get('/make-server-b33c7dce/match/status', async (c) => {
-  try {
-    const accessToken = c.req.header('Authorization')?.split(' ')[1];
-    if (!accessToken) return c.json({ error: 'Unauthorized' }, 401);
-
-    const { data: { user }, error } = await supabase.auth.getUser(accessToken);
-    if (error || !user) return c.json({ error: 'Unauthorized' }, 401);
-
-    const result = await kv.get(`match:result:${user.id}`);
-    
-    if (!result) {
-      return c.json({ status: 'idle' });
-    }
-
-    return c.json(result);
-  } catch (error) {
-    return c.json({ error: 'Error checking status' }, 500);
-  }
-});
-
-// Leave matchmaking queue
-app.post('/make-server-b33c7dce/match/leave', async (c) => {
-  try {
-    const accessToken = c.req.header('Authorization')?.split(' ')[1];
-    if (!accessToken) return c.json({ error: 'Unauthorized' }, 401);
-
-    const { data: { user }, error } = await supabase.auth.getUser(accessToken);
-    if (error || !user) return c.json({ error: 'Unauthorized' }, 401);
-
-    // Find out which queue the user was in
-    const queueKey = await kv.get(`match:user_queue:${user.id}`);
-    
-    if (queueKey) {
-      // Check if they are still the head of that queue
-      const waitingUserInQueue = await kv.get(queueKey);
-      if (waitingUserInQueue === user.id) {
-        await kv.del(queueKey);
-      }
-      // Clean up the pointer
-      await kv.del(`match:user_queue:${user.id}`);
-    }
-
-    // Clear my status
-    await kv.del(`match:result:${user.id}`);
-
-    return c.json({ success: true });
-  } catch (error) {
-    return c.json({ error: 'Error leaving match' }, 500);
-  }
-});
-
-// Health check
 app.get('/make-server-b33c7dce/health', (c) => {
   return c.json({ status: 'ok' });
 });
@@ -1148,7 +1014,11 @@ app.put('/make-server-b33c7dce/users/:userId/profile', async (c) => {
       return c.json({ error: 'Cannot update other users profile' }, 403);
     }
 
-    const { name, avatar, bio } = await c.req.json();
+    const { name, avatar, bio, gamePreferences } = await c.req.json();
+    if (gamePreferences !== undefined && (!Array.isArray(gamePreferences) || gamePreferences.length > 5 ||
+      !gamePreferences.every((game: string) => preferences.has(game)))) {
+      return c.json({ error: 'Invalid game preferences' }, 400);
+    }
     
     // Get current user data
     const existingUser = await kv.get(`user:${userId}`);
@@ -1162,6 +1032,7 @@ app.put('/make-server-b33c7dce/users/:userId/profile', async (c) => {
       name: name || existingUser.name,
       avatar: avatar || existingUser.avatar,
       bio: bio !== undefined ? bio : existingUser.bio,
+      gamePreferences: gamePreferences ? [...new Set(gamePreferences)] : existingUser.gamePreferences || [],
       updatedAt: new Date().toISOString(),
     };
 
@@ -2020,46 +1891,16 @@ app.post('/make-server-b33c7dce/posts/:postId/reactions', async (c) => {
     }
 
     const postId = c.req.param('postId');
-    const { emoji } = await c.req.json();
-
-    if (!emoji) {
-      return c.json({ error: 'Emoji is required' }, 400);
+    const { emoji } = await c.req.json().catch(() => ({}));
+    if (!['👍', '😂', '😭', '🔥', '💯', '👏', '❤️', '🎮', '😮', '🎉'].includes(emoji)) {
+      return c.json({ error: 'Invalid reaction' }, 400);
     }
-
-    // Get or create reactions for this post
-    const reactionsKey = `reactions:${postId}`;
-    let reactions = await kv.get(reactionsKey) || {};
-
-    // Initialize emoji count if it doesn't exist
-    if (!reactions[emoji]) {
-      reactions[emoji] = { count: 0, users: [] };
-    }
-
-    // Check if user already reacted with this emoji
-    const userIndex = reactions[emoji].users.indexOf(user.id);
-    
-    if (userIndex > -1) {
-      // Remove reaction
-      reactions[emoji].users.splice(userIndex, 1);
-      reactions[emoji].count--;
-      
-      // Remove emoji key if count is 0
-      if (reactions[emoji].count === 0) {
-        delete reactions[emoji];
-      }
-    } else {
-      // Add reaction
-      reactions[emoji].users.push(user.id);
-      reactions[emoji].count++;
-    }
-
-    await kv.set(reactionsKey, reactions);
-
-    return c.json({ 
-      success: true, 
-      reactions,
-      userReacted: userIndex === -1
+    const { data, error: dbError } = await supabase.rpc('wasd_react', {
+      post_id: postId, actor: user.id, emoji,
     });
+    if (dbError || !data) return c.json({ error: 'Reactions unavailable' }, 503);
+    if (data.error === 'post_missing') return c.json({ error: 'Post not found' }, 404);
+    return c.json(data);
   } catch (error) {
     console.log('Add reaction error:', error);
     return c.json({ error: 'Internal server error while adding reaction' }, 500);
@@ -2291,184 +2132,37 @@ async function updatePostTags(postId: string, tags: string[]) {
 
 // ==================== DIRECT MESSAGES ====================
 
-// Send a direct message
-app.post('/make-server-b33c7dce/messages/send', async (c) => {
-  try {
-    const accessToken = c.req.header('Authorization')?.split(' ')[1];
-    
-    if (!accessToken) {
-      return c.json({ error: 'No authorization token' }, 401);
-    }
+const directChat = (action: 'send' | 'list' | 'read') => async (c: Context) => {
+  c.header('Cache-Control', 'no-store');
+  const token = c.req.header('Authorization')?.split(' ')[1];
+  if (!token) return c.json({ error: 'Unauthorized' }, 401);
+  const { data: { user }, error } = await supabase.auth.getUser(token);
+  if (error || !user) return c.json({ error: 'Unauthorized' }, 401);
 
-    const { data: { user }, error } = await supabase.auth.getUser(accessToken);
-    
-    if (error || !user) {
-      return c.json({ error: 'Unauthorized' }, 401);
-    }
-
-    const { recipientId, content } = await c.req.json();
-
-    if (!recipientId || !content) {
-      return c.json({ error: 'Recipient and content are required' }, 400);
-    }
-
-    // Check if recipient exists
-    const recipient = await kv.get(`user:${recipientId}`);
-    if (!recipient) {
-      return c.json({ error: 'Recipient not found' }, 404);
-    }
-
-    const messageId = `message:${Date.now()}:${user.id}:${recipientId}`;
-    const message = {
-      id: messageId,
-      senderId: user.id,
-      recipientId,
-      content,
-      read: false,
-      createdAt: new Date().toISOString(),
-    };
-
-    await kv.set(messageId, message);
-
-    // Create notification for recipient
-    const notificationId = `notification:${Date.now()}:${recipientId}`;
-    const senderData = await kv.get(`user:${user.id}`);
-    const notification = {
-      id: notificationId,
-      userId: recipientId,
-      type: 'message',
-      fromUserId: user.id,
-      fromUserName: senderData?.name || 'User',
-      fromUserAvatar: senderData?.avatar || '',
-      message: `New message from ${senderData?.name || 'User'}`,
-      read: false,
-      messageId,
-      createdAt: new Date().toISOString(),
-    };
-
-    await kv.set(notificationId, notification);
-
-    return c.json({ success: true, message });
-  } catch (error) {
-    console.log('Send message error:', error);
-    return c.json({ error: 'Internal server error while sending message' }, 500);
+  const payload = action === 'send' ? await c.req.json().catch(() => null) : null;
+  const peer = action === 'read' ? c.req.param('userId') : payload?.recipientId ?? null;
+  if (action !== 'list' && (!isId(peer) || peer === user.id)) {
+    return c.json({ error: 'Invalid recipient' }, 400);
   }
-});
-
-// Get conversations (list of users you have messages with)
-app.get('/make-server-b33c7dce/messages/conversations', async (c) => {
-  try {
-    const accessToken = c.req.header('Authorization')?.split(' ')[1];
-    
-    if (!accessToken) {
-      return c.json({ error: 'No authorization token' }, 401);
-    }
-
-    const { data: { user }, error } = await supabase.auth.getUser(accessToken);
-    
-    if (error || !user) {
-      return c.json({ error: 'Unauthorized' }, 401);
-    }
-
-    const allMessages = await kv.getByPrefix('message:');
-    
-    // Filter messages involving this user
-    const userMessages = allMessages.filter(
-      (msg: any) => msg.senderId === user.id || msg.recipientId === user.id
-    );
-
-    // Group by conversation partner
-    const conversationsMap = new Map();
-    
-    for (const msg of userMessages) {
-      const partnerId = msg.senderId === user.id ? msg.recipientId : msg.senderId;
-      
-      if (!conversationsMap.has(partnerId)) {
-        const partner = await kv.get(`user:${partnerId}`);
-        const unreadCount = userMessages.filter(
-          (m: any) => m.senderId === partnerId && m.recipientId === user.id && !m.read
-        ).length;
-
-        conversationsMap.set(partnerId, {
-          userId: partnerId,
-          userName: partner?.name || 'Unknown User',
-          userAvatar: partner?.avatar || '',
-          lastMessage: msg.content,
-          lastMessageTime: msg.createdAt,
-          unreadCount,
-        });
-      } else {
-        // Update if this message is more recent
-        const existing = conversationsMap.get(partnerId);
-        if (new Date(msg.createdAt) > new Date(existing.lastMessageTime)) {
-          existing.lastMessage = msg.content;
-          existing.lastMessageTime = msg.createdAt;
-        }
-      }
-    }
-
-    const conversations = Array.from(conversationsMap.values());
-    conversations.sort((a, b) => new Date(b.lastMessageTime).getTime() - new Date(a.lastMessageTime).getTime());
-
-    return c.json({ conversations });
-  } catch (error) {
-    console.log('Get conversations error:', error);
-    return c.json({ error: 'Internal server error while fetching conversations' }, 500);
+  const body = typeof payload?.content === 'string' ? payload.content.trim() : null;
+  const request_id = action === 'send' ? payload?.id ?? crypto.randomUUID() : null;
+  if (action === 'send' && (!body || body.length > 500 || !isId(request_id))) {
+    return c.json({ error: 'Invalid message' }, 400);
   }
-});
 
-// Get messages with a specific user
-app.get('/make-server-b33c7dce/messages/:userId', async (c) => {
-  try {
-    const accessToken = c.req.header('Authorization')?.split(' ')[1];
-    
-    if (!accessToken) {
-      return c.json({ error: 'No authorization token' }, 401);
-    }
-
-    const { data: { user }, error } = await supabase.auth.getUser(accessToken);
-    
-    if (error || !user) {
-      return c.json({ error: 'Unauthorized' }, 401);
-    }
-
-    const otherUserId = c.req.param('userId');
-    const allMessages = await kv.getByPrefix('message:');
-    
-    // Filter messages between these two users
-    const conversation = allMessages.filter(
-      (msg: any) => 
-        (msg.senderId === user.id && msg.recipientId === otherUserId) ||
-        (msg.senderId === otherUserId && msg.recipientId === user.id)
-    );
-
-    // Sort by time
-    conversation.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
-
-    // Mark messages as read
-    for (const msg of conversation) {
-      if (msg.recipientId === user.id && !msg.read) {
-        msg.read = true;
-        await kv.set(msg.id, msg);
-      }
-    }
-
-    // Get other user info
-    const otherUser = await kv.get(`user:${otherUserId}`);
-
-    return c.json({ 
-      messages: conversation,
-      otherUser: otherUser ? {
-        id: otherUser.id,
-        name: otherUser.name,
-        avatar: otherUser.avatar,
-      } : null
-    });
-  } catch (error) {
-    console.log('Get messages error:', error);
-    return c.json({ error: 'Internal server error while fetching messages' }, 500);
+  const { data, error: dbError } = await supabase.rpc('wasd_chat', { actor: user.id, peer, request_id, body });
+  if (dbError || !data) return c.json({ error: 'Chat service unavailable' }, 503);
+  if (data.error) return c.json({ error: data.error }, 403);
+  if (action === 'read') {
+    const profile = await kv.get(`user:${peer}`);
+    data.otherUser = profile ? { id: peer, name: profile.name, avatar: profile.avatar } : null;
   }
-});
+  return c.json(data);
+};
+
+app.post('/make-server-b33c7dce/messages/send', directChat('send'));
+app.get('/make-server-b33c7dce/messages/conversations', directChat('list'));
+app.get('/make-server-b33c7dce/messages/:userId', directChat('read'));
 
 // Delete a message
 app.delete('/make-server-b33c7dce/messages/:messageId', async (c) => {
@@ -3144,120 +2838,6 @@ app.get('/make-server-b33c7dce/search', async (c) => {
   } catch (error) {
     console.log('Search error:', error);
     return c.json({ error: 'Internal server error while searching' }, 500);
-  }
-});
-
-// ==================== SOCIAL MATCHMAKING ====================
-
-// Matchmaking: Join Queue
-app.post('/make-server-b33c7dce/match/join', async (c) => {
-  try {
-    const accessToken = c.req.header('Authorization')?.split(' ')[1];
-    if (!accessToken) return c.json({ error: 'Unauthorized' }, 401);
-    const { data: { user }, error } = await supabase.auth.getUser(accessToken);
-    if (error || !user) return c.json({ error: 'Unauthorized' }, 401);
-
-    // Check if already in a match or queue
-    const currentStatus = await kv.get(`match_status:${user.id}`);
-    if (currentStatus && currentStatus.state === 'matched') {
-      return c.json({ status: 'matched', matchId: currentStatus.matchId });
-    }
-
-    // Look for others in queue
-    const queue = await kv.getByPrefix('match_queue:');
-    const otherPlayer = queue.find((item: any) => item.userId !== user.id);
-
-    if (otherPlayer) {
-      // Match found!
-      const matchId = `match:${Date.now()}:${user.id}:${otherPlayer.userId}`;
-      
-      // Remove other player from queue
-      await kv.del(`match_queue:${otherPlayer.userId}`);
-      
-      // Create match object
-      const matchData = {
-        id: matchId,
-        users: [user.id, otherPlayer.userId],
-        startTime: new Date().toISOString(),
-        status: 'active'
-      };
-      await kv.set(matchId, matchData);
-
-      // Set status for both users
-      await kv.set(`match_status:${user.id}`, { state: 'matched', matchId });
-      await kv.set(`match_status:${otherPlayer.userId}`, { state: 'matched', matchId });
-
-      return c.json({ status: 'matched', matchId });
-    } else {
-      // No one found, add to queue
-      await kv.set(`match_queue:${user.id}`, {
-        userId: user.id,
-        joinedAt: new Date().toISOString()
-      });
-      
-      // Set status to searching
-      await kv.set(`match_status:${user.id}`, { state: 'searching' });
-      
-      return c.json({ status: 'searching' });
-    }
-  } catch (error) {
-    console.log('Join match error:', error);
-    return c.json({ error: 'Internal server error' }, 500);
-  }
-});
-
-// Matchmaking: Check Status
-app.get('/make-server-b33c7dce/match/status', async (c) => {
-  try {
-    const accessToken = c.req.header('Authorization')?.split(' ')[1];
-    if (!accessToken) return c.json({ error: 'Unauthorized' }, 401);
-    const { data: { user }, error } = await supabase.auth.getUser(accessToken);
-    if (error || !user) return c.json({ error: 'Unauthorized' }, 401);
-
-    const status = await kv.get(`match_status:${user.id}`);
-    
-    if (status && status.state === 'matched') {
-      // Fetch match details
-      const match = await kv.get(status.matchId);
-      if (match) {
-        // Get opponent details
-        const opponentId = match.users.find((id: string) => id !== user.id);
-        const opponent = await kv.get(`user:${opponentId}`);
-        return c.json({ 
-          state: 'matched', 
-          matchId: status.matchId, 
-          opponent: opponent ? { name: opponent.name, avatar: opponent.avatar, id: opponent.id } : null 
-        });
-      }
-    }
-
-    return c.json(status || { state: 'idle' });
-  } catch (error) {
-    console.log('Check match status error:', error);
-    return c.json({ error: 'Internal server error' }, 500);
-  }
-});
-
-// Matchmaking: Leave Queue / End Match
-app.post('/make-server-b33c7dce/match/leave', async (c) => {
-  try {
-    const accessToken = c.req.header('Authorization')?.split(' ')[1];
-    if (!accessToken) return c.json({ error: 'Unauthorized' }, 401);
-    const { data: { user }, error } = await supabase.auth.getUser(accessToken);
-    if (error || !user) return c.json({ error: 'Unauthorized' }, 401);
-
-    const status = await kv.get(`match_status:${user.id}`);
-
-    if (status?.state === 'searching') {
-      await kv.del(`match_queue:${user.id}`);
-    }
-    
-    await kv.del(`match_status:${user.id}`);
-    
-    return c.json({ success: true });
-  } catch (error) {
-    console.log('Leave match error:', error);
-    return c.json({ error: 'Internal server error' }, 500);
   }
 });
 

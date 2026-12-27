@@ -122,10 +122,8 @@ export function EditProfileDialog({ open, onOpenChange, onProfileUpdated }: Edit
       if (response.ok) {
         const data = await response.json();
         // Update user context
-        setCurrentUser({
-          ...currentUser,
-          ...data.user,
-        });
+        setCurrentUser(previous => previous?.id === currentUser.id
+          ? { ...previous, ...data.user } : previous);
         onOpenChange(false);
         onProfileUpdated?.();
         alert(t('profile.updateSuccess'));

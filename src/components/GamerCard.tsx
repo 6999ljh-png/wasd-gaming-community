@@ -1,10 +1,10 @@
 import { forwardRef } from 'react';
-import { User } from '../contexts/UserContext';
+import type { UserData } from '../contexts/UserContext';
 import QRCode from 'react-qr-code';
 import { Avatar, AvatarImage, AvatarFallback } from './ui/avatar';
 
 interface GamerCardProps {
-  user: User;
+  user: UserData;
 }
 
 export const GamerCard = forwardRef<HTMLDivElement, GamerCardProps>(({ user }, ref) => {
@@ -57,7 +57,7 @@ export const GamerCard = forwardRef<HTMLDivElement, GamerCardProps>(({ user }, r
         </div>
 
         <h2 className="text-3xl font-black text-white mb-1 tracking-tight text-center mt-2">{user.name}</h2>
-        <p className="text-purple-300 text-sm font-medium tracking-widest uppercase opacity-80 mb-6">GameHub Player</p>
+        <p className="text-purple-300 text-sm font-medium tracking-widest uppercase opacity-80 mb-6">WASD Player</p>
 
         {/* Level Progress */}
         <div className="w-full mb-8">

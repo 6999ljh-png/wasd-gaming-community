@@ -4,7 +4,7 @@ import { Avatar, AvatarImage, AvatarFallback } from './ui/avatar';
 import { ThumbsUp, MessageSquare, TrendingUp, Clock } from 'lucide-react';
 import { projectId, publicAnonKey } from '../utils/supabase/info';
 import { motion } from 'motion/react';
-import { OnlineStatusBadge } from './OnlineStatusBadge';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface Post {
   id: string;
@@ -13,9 +13,12 @@ interface Post {
   authorAvatar: string;
   gameName: string;
   gameImage: string;
-  rating: number;
-  opinion: string;
-  timestamp: string;
+  rating?: number;
+  opinion?: string;
+  title?: string;
+  content?: string;
+  timestamp?: string;
+  createdAt?: string;
   likes: number;
   comments: number;
 }
@@ -25,6 +28,7 @@ interface MatchingForumFeedProps {
 }
 
 export function MatchingForumFeed({ onPostClick }: MatchingForumFeedProps) {
+  const { language, t } = useLanguage();
   const [posts, setPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -55,15 +59,15 @@ export function MatchingForumFeed({ onPostClick }: MatchingForumFeedProps) {
     }
   };
 
-  const formatTimeAgo = (timestamp: string) => {
-    const now = new Date();
-    const postTime = new Date(timestamp);
-    const diffInSeconds = Math.floor((now.getTime() - postTime.getTime()) / 1000);
-
-    if (diffInSeconds < 60) return 'Just now';
-    if (diffInSeconds < 3600) return `${Math.floor(diffInSeconds / 60)}m ago`;
-    if (diffInSeconds < 86400) return `${Math.floor(diffInSeconds / 3600)}h ago`;
-    return `${Math.floor(diffInSeconds / 86400)}d ago`;
+  const formatTimeAgo = (timestamp?: string) => {
+    const time = timestamp ? Date.parse(timestamp) : NaN;
+    if (!Number.isFinite(time)) return '';
+    const seconds = Math.max(0, Math.floor((Date.now() - time) / 1000));
+    const format = new Intl.RelativeTimeFormat(language, { numeric: 'auto' });
+    if (seconds < 60) return t('forum.justNow');
+    if (seconds < 3600) return format.format(-Math.floor(seconds / 60), 'minute');
+    if (seconds < 86400) return format.format(-Math.floor(seconds / 3600), 'hour');
+    return format.format(-Math.floor(seconds / 86400), 'day');
   };
 
   if (loading) {
@@ -88,7 +92,7 @@ export function MatchingForumFeed({ onPostClick }: MatchingForumFeedProps) {
     return (
       <div className="bg-slate-900/50 border border-slate-800 rounded-xl p-8 text-center">
         <MessageSquare className="w-12 h-12 mx-auto mb-3 text-slate-600" />
-        <p className="text-slate-500">No posts yet. Be the first to share!</p>
+        <p className="text-slate-500">{t('forum.noPosts')}</p>
       </div>
     );
   }
@@ -123,8 +127,18 @@ export function MatchingForumFeed({ onPostClick }: MatchingForumFeedProps) {
             transition={{ delay: index * 0.05 }}
           >
             <Card 
-              className="bg-slate-900/50 border border-slate-800 rounded-xl p-4 hover:bg-slate-900/70 transition-all cursor-pointer hover:border-purple-500/30"
-              onClick={() => onPostClick && onPostClick(post.id)}
+              className={`bg-slate-900/50 border border-slate-800 rounded-xl p-4 ${
+                onPostClick ? 'hover:bg-slate-900/70 transition-all cursor-pointer hover:border-purple-500/30' : ''
+              }`}
+              role={onPostClick && 'button'}
+              tabIndex={onPostClick ? 0 : undefined}
+              onClick={() => onPostClick?.(post.id)}
+              onKeyDown={event => {
+                if (onPostClick && (event.key === 'Enter' || event.key === ' ')) {
+                  event.preventDefault();
+                  onPostClick(post.id);
+                }
+              }}
             >
               <div className="flex gap-3">
                 {/* Author Avatar */}
@@ -144,20 +158,19 @@ export function MatchingForumFeed({ onPostClick }: MatchingForumFeedProps) {
                       </div>
                       <div className="flex items-center gap-1 text-xs text-slate-500 mt-0.5">
                         <Clock className="w-3 h-3" />
-                        {formatTimeAgo(post.timestamp)}
+                        {formatTimeAgo(post.createdAt ?? post.timestamp)}
                       </div>
                     </div>
 
-                    {/* Rating */}
-                    <div className="flex items-center gap-1 bg-yellow-500/20 px-2 py-1 rounded-md flex-shrink-0">
+                    {typeof post.rating === 'number' && <div className="flex items-center gap-1 bg-yellow-500/20 px-2 py-1 rounded-md flex-shrink-0">
                       <TrendingUp className="w-3 h-3 text-yellow-500" />
                       <span className="text-xs font-bold text-yellow-500">{post.rating}/10</span>
-                    </div>
+                    </div>}
                   </div>
 
-                  {/* Opinion Text */}
+                  {post.title && <h4 className="text-white text-sm font-bold mb-2">{post.title}</h4>}
                   <p className="text-sm text-slate-300 line-clamp-2 mb-3">
-                    {post.opinion}
+                    {post.content ?? post.opinion}
                   </p>
 
                   {/* Engagement Stats */}

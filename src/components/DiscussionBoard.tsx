@@ -3,9 +3,8 @@ import { PostDetail } from './PostDetail';
 import { TrendingTags } from './TrendingTags';
 import { Button } from './ui/button';
 import { X } from 'lucide-react';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { projectId, publicAnonKey } from '../utils/supabase/info';
-import { useUser } from '../contexts/UserContext';
 import { useLanguage } from '../contexts/LanguageContext';
 
 export interface Post {
@@ -22,11 +21,14 @@ export interface Post {
   comments: number;
 }
 
-export function DiscussionBoard({ onViewProfile }: { onViewProfile: (userId: string) => void }) {
+export function DiscussionBoard({ postId, onViewProfile }: {
+  postId?: string;
+  onViewProfile: (userId: string) => void;
+}) {
   const [posts, setPosts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
-  const { currentUser } = useUser();
+  const selectedPost = useRef<HTMLElement>(null);
   const { t } = useLanguage();
 
   useEffect(() => {
@@ -36,6 +38,12 @@ export function DiscussionBoard({ onViewProfile }: { onViewProfile: (userId: str
       fetchPosts();
     }
   }, [selectedTag]);
+
+  useEffect(() => {
+    if (loading || selectedTag || !selectedPost.current) return;
+    selectedPost.current.focus({ preventScroll: true });
+    selectedPost.current.scrollIntoView({ block: 'center' });
+  }, [loading, selectedTag, postId]);
 
   const fetchPosts = async () => {
     setLoading(true);
@@ -136,14 +144,15 @@ export function DiscussionBoard({ onViewProfile }: { onViewProfile: (userId: str
       {posts.length > 0 ? (
         <div className="space-y-6">
           {posts.map((post, index) => (
-            <div key={post.id} style={{ animationDelay: `${index * 0.1}s` }}>
+            <article key={post.id} tabIndex={-1} ref={post.id === postId ? selectedPost : undefined}
+              style={{ animationDelay: `${index * 0.1}s` }}>
               <PostDetail 
                 post={post} 
                 onViewProfile={onViewProfile}
                 onPostDeleted={handlePostDeleted}
                 onTagClick={handleTagClick}
               />
-            </div>
+            </article>
           ))}
         </div>
       ) : (

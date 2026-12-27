@@ -2,7 +2,7 @@ import { Shield, Zap, Target, Users, Brain, Heart, Swords, Crosshair, Bomb, Trop
 
 export const GAME_PREFERENCES = [
   { id: 'lol', label: '英雄联盟', icon: Trophy, color: 'blue' },
-  { id: 'csgo', label: 'CS:GO', icon: Crosshair, color: 'yellow' },
+  { id: 'csgo', label: 'CS2', icon: Crosshair, color: 'yellow' },
   { id: 'valorant', label: 'VALORANT', icon: Target, color: 'red' },
   { id: 'dota2', label: 'DOTA 2', icon: Shield, color: 'orange' },
   { id: 'apex', label: 'Apex英雄', icon: Zap, color: 'pink' },

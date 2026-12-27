@@ -43,8 +43,8 @@ export const GAME_ID_MAPPING: Record<string, string> = {
   'valorant': 'valorant',
   'apex': 'apex',
   'ow2': 'overwatch',
-  'genshin': 'genshin',  // 可能需要新增这个
-  'minecraft': 'minecraft',  // 可能需要新增这个
-  'cs2': 'csgo',  // CS2 映射到 CS:GO
+  'genshin': 'genshin',
+  'minecraft': 'minecraft',
+  'cs2': 'csgo',  // 保留已有玩家资料中的偏好 ID
   'dota2': 'dota2',
 };

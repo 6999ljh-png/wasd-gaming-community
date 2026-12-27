@@ -9,8 +9,6 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { MatchingForumFeed } from './MatchingForumFeed';
 import { GameSearchDialog } from './GameSearchDialog';
 import { ExternalLink, MessageSquare } from 'lucide-react';
-import { FriendsSidebar } from './FriendsSidebar';
-import { AddFriendDialog } from './AddFriendDialog';
 
 interface HomePageProps {
   onViewProfile: (userId: string) => void;
@@ -23,7 +21,6 @@ export function HomePage({ onViewProfile, onViewPost }: HomePageProps) {
   const [trendingPosts, setTrendingPosts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [isSearchDialogOpen, setIsSearchDialogOpen] = useState(false);
-  const [isAddFriendDialogOpen, setIsAddFriendDialogOpen] = useState(false);
   const { t } = useLanguage();
 
   useEffect(() => {
@@ -212,17 +209,11 @@ export function HomePage({ onViewProfile, onViewPost }: HomePageProps) {
               <MessageSquare className="w-5 h-5 md:w-6 md:h-6 text-blue-400" />
               <h2 className="text-white text-xl md:text-2xl font-bold">{t('nav.forum')}</h2>
             </div>
-            <p className="text-slate-400 text-sm md:text-base">Join the conversation with other players</p>
+            <p className="text-slate-400 text-sm md:text-base">{t('forum.subtitle')}</p>
           </div>
         </div>
         
-        <MatchingForumFeed 
-          onPostClick={(postId) => {
-             if (onViewPost) {
-               onViewPost(postId);
-             }
-          }} 
-        />
+        <MatchingForumFeed onPostClick={onViewPost} />
       </div>
 
       {/* Game Search Dialog */}
@@ -232,12 +223,6 @@ export function HomePage({ onViewProfile, onViewPost }: HomePageProps) {
         onGameSelect={(game) => console.log('Selected game:', game)}
         trendingGames={trendingGames}
         trendingPosts={trendingPosts}
-      />
-
-      {/* Add Friend Dialog */}
-      <AddFriendDialog 
-        open={isAddFriendDialogOpen}
-        onOpenChange={setIsAddFriendDialogOpen}
       />
     </div>
   );

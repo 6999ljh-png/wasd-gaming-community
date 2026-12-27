@@ -1,12 +1,14 @@
-import { createContext, useContext, useState, ReactNode, useEffect } from 'react';
+import { createContext, useCallback, useContext, useRef, useState, ReactNode, useEffect, type Dispatch, type SetStateAction } from 'react';
 import { getSupabaseClient } from '../utils/supabase/client';
-import { projectId } from '../utils/supabase/info';
+import type { Session } from '@supabase/supabase-js';
+import { communityApi } from '../utils/communityApi';
 
-interface UserData {
+export interface UserData {
   id: string;
   name: string;
   email: string;
   avatar: string;
+  bio?: string;
   level: number;
   experience: number;
   stats: {
@@ -21,8 +23,9 @@ interface UserData {
 }
 
 interface UserContextType {
+  restoreSession: (session: Session | null) => Promise<boolean>;
   currentUser: UserData | null;
-  setCurrentUser: (user: UserData | null) => void;
+  setCurrentUser: Dispatch<SetStateAction<UserData | null>>;
 }
 
 const UserContext = createContext<UserContextType | undefined>(undefined);
@@ -31,78 +34,57 @@ export function UserProvider({ children }: { children: ReactNode }) {
   const [currentUser, setCurrentUser] = useState<UserData | null>(null);
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
 
+  const account = useRef<{ id: string; token: string; ready: Promise<boolean> } | null>(null);
+
+  // Password sign-in and the auth listener can report the same session together.
+  // Share one profile request and discard responses belonging to a previous login.
+  const restoreSession = useCallback((session: Session | null): Promise<boolean> => {
+    if (!session) {
+      account.current = null;
+      setCurrentUser(null);
+      return Promise.resolve(false);
+    }
+
+    const { user: { id }, access_token: token } = session;
+    const existing = account.current;
+    if (existing?.id === id) {
+      if (existing.token !== token) {
+        existing.token = token;
+        setCurrentUser(prev => prev?.id === id ? { ...prev, accessToken: token } : prev);
+      }
+      return existing.ready;
+    }
+
+    setCurrentUser(null);
+    const next = { id, token, ready: Promise.resolve(false) };
+    account.current = next;
+    next.ready = communityApi<{ user: UserData }>(token, '/auth/user')
+      .then(({ user }) => {
+        if (account.current !== next) return false;
+        if (user.id !== id) throw new Error('Unexpected profile');
+        setCurrentUser({ ...user, accessToken: next.token });
+        if (window.location.hash.includes('access_token=')) {
+          window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
+        return true;
+      })
+      .catch(() => {
+        if (account.current === next) account.current = null;
+        return false;
+      });
+    return next.ready;
+  }, []);
+
   useEffect(() => {
-    const supabase = getSupabaseClient();
-    
-    // Check for OAuth callback in URL hash
-    const checkAuthCallback = async () => {
-      try {
-        // Get session from Supabase (this handles the OAuth callback automatically)
-        const { data: { session }, error } = await supabase.auth.getSession();
-        
-        if (error) {
-          console.error('Error getting session:', error);
-          setIsCheckingAuth(false);
-          return;
-        }
-
-        if (session?.access_token) {
-          // Fetch user data from backend
-          const response = await fetch(`https://${projectId}.supabase.co/functions/v1/make-server-b33c7dce/auth/user`, {
-            headers: {
-              'Authorization': `Bearer ${session.access_token}`,
-            },
-          });
-
-          if (response.ok) {
-            const userData = await response.json();
-            setCurrentUser({ 
-              ...userData.user, 
-              accessToken: session.access_token 
-            });
-            
-            // Clean up URL hash after successful login
-            if (window.location.hash) {
-              window.history.replaceState(null, '', window.location.pathname);
-            }
-          } else {
-            console.error('Failed to fetch user data');
-          }
-        }
-      } catch (error) {
-        console.error('Auth callback error:', error);
-      } finally {
-        setIsCheckingAuth(false);
-      }
-    };
-
-    checkAuthCallback();
-
-    // Listen for auth state changes
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
-      if (event === 'SIGNED_IN' && session?.access_token) {
-        const response = await fetch(`https://${projectId}.supabase.co/functions/v1/make-server-b33c7dce/auth/user`, {
-          headers: {
-            'Authorization': `Bearer ${session.access_token}`,
-          },
-        });
-
-        if (response.ok) {
-          const userData = await response.json();
-          setCurrentUser({ 
-            ...userData.user, 
-            accessToken: session.access_token 
-          });
-        }
-      } else if (event === 'SIGNED_OUT') {
-        setCurrentUser(null);
-      }
+    const { data: { subscription } } = getSupabaseClient().auth.onAuthStateChange((_event, session) => {
+      // Supabase sends INITIAL_SESSION on subscription, including signed-out visits.
+      void restoreSession(session).finally(() => setIsCheckingAuth(false));
     });
-
     return () => {
+      account.current = null;
       subscription.unsubscribe();
     };
-  }, []);
+  }, [restoreSession]);
 
   if (isCheckingAuth) {
     return (
@@ -116,7 +98,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <UserContext.Provider value={{ currentUser, setCurrentUser }}>
+    <UserContext.Provider value={{ currentUser, setCurrentUser, restoreSession }}>
       {children}
     </UserContext.Provider>
   );

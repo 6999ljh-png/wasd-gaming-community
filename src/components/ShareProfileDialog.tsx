@@ -5,7 +5,6 @@ import { Loader2, Download, Share2 } from 'lucide-react';
 import { GamerCard } from './GamerCard';
 import { useUser } from '../contexts/UserContext';
 import { useLanguage } from '../contexts/LanguageContext';
-import html2canvas from 'html2canvas';
 
 interface ShareProfileDialogProps {
   open: boolean;
@@ -23,8 +22,8 @@ export function ShareProfileDialog({ open, onOpenChange }: ShareProfileDialogPro
 
     setDownloading(true);
     try {
-      // Small delay to ensure everything is rendered
-      await new Promise(resolve => setTimeout(resolve, 100));
+      const { default: html2canvas } = await import('html2canvas');
+      if (!cardRef.current) return;
 
       const canvas = await html2canvas(cardRef.current, {
         useCORS: true, // Important for external images like avatars
@@ -36,7 +35,7 @@ export function ShareProfileDialog({ open, onOpenChange }: ShareProfileDialogPro
       const image = canvas.toDataURL('image/png');
       const link = document.createElement('a');
       link.href = image;
-      link.download = `gamehub-card-${currentUser?.name || 'player'}.png`;
+      link.download = `wasd-card-${currentUser?.name || 'player'}.png`;
       link.click();
     } catch (error) {
       console.error('Error generating card:', error);

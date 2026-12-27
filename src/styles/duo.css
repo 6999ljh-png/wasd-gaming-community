@@ -1,0 +1,158 @@
+.duo-overlay, .duo-dialog { position: fixed; z-index: 60; }
+.duo-overlay { inset: 0; background: rgb(2 4 16 / 76%); backdrop-filter: blur(9px); }
+.duo-dialog {
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  display: flex;
+  flex-direction: column;
+  width: min(624px, 100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 28px;
+  border-radius: 24px;
+  border: 1px solid #393852;
+  color: #f7f7ff;
+  background: radial-gradient(ellipse at 10% -10%, #322650 0%, transparent 52%), #101327;
+  box-shadow: 0 24px 120px #05071ad9;
+  scrollbar-width: thin;
+  --duo-border: #303750;
+  --duo-mute: #aab3cc;
+}
+.duo-dialog button { cursor: pointer; transition: background-color .16s, border-color .16s, color .16s; }
+.duo-dialog button:disabled, .duo-dialog fieldset:disabled button { cursor: default; }
+.duo-dialog button:focus-visible, .friend-row button:focus-visible, .friend-add:focus-visible {
+  outline: 2px solid #bf9fff;
+  outline-offset: 2px;
+}
+.duo-dialog h3 { font-size: 15px; font-weight: 600; }
+.duo-heading, .duo-section-label, .duo-actions, .duo-primary, .duo-secondary, .duo-mic,
+.duo-filter, .duo-clock, .duo-player, .duo-player p, .duo-shared p, .duo-shared button { display: flex; align-items: center; }
+.duo-heading { gap: 14px; margin-bottom: 24px; flex-shrink: 0; }
+.duo-heading h2 { font-size: 24px; line-height: 1.3; font-weight: 740; letter-spacing: -.035em; }
+.duo-heading p { font-size: 14px; line-height: 1.5; margin-top: 4px; color: var(--duo-mute); }
+.duo-emblem, .duo-close { display: grid; place-items: center; flex-shrink: 0; }
+.duo-emblem { width: 50px; height: 50px; color: #ffcd52; border: 1px solid #efb74e40; background: #ffbc3312; border-radius: 16px; }
+.duo-close { width: 34px; height: 34px; color: var(--duo-mute); border-radius: 50%; background: #ffffff0b; align-self: flex-start; margin-left: auto; }
+.duo-close:hover, .duo-secondary:hover { background: #ffffff17; color: white; }
+.duo-notice { color: #ffda97; font-size: 14px; line-height: 1.5; margin-bottom: 14px; }
+.duo-section-label { justify-content: space-between; gap: 10px; }
+.duo-setup { min-width: 0; display: grid; gap: 20px; }
+.duo-setup h3 { padding-bottom: 10px; }
+.duo-section-label h3 { padding: 0; }
+.duo-section .duo-section-label { margin-bottom: 10px; }
+.duo-filter { max-width: 50%; height: 32px; width: 160px; gap: 6px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--duo-border); color: #a5b2cf; background: #0b1022; }
+.duo-filter:focus-within { border-color: #a883ff; }
+.duo-filter input { font-size: 13px; min-width: 0; width: 100%; background: transparent; }
+.duo-games, .duo-modes { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 9px; }
+.duo-games button, .duo-modes button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 47px;
+  padding: 7px 12px;
+  background: #191e34;
+  border: 1px solid var(--duo-border);
+  border-radius: 11px;
+  font-size: 14px;
+  color: #d7dded;
+  text-align: start;
+  font-weight: 550;
+}
+.duo-games button:hover, .duo-modes button:hover { border-color: #7e719e; }
+.duo-setup button[aria-pressed=true] { border-color: #a87dfb; color: white; background: #8454e933; }
+.duo-games button span { display: grid; place-items: center; width: 27px; height: 27px; flex-shrink: 0; font-size: 12px; font-weight: 850; color: var(--game-color); background: color-mix(in srgb, var(--game-color) 14%, transparent); border-radius: 7px; }
+.duo-games button svg { margin-left: auto; color: #ceaeff; }
+.duo-games p { grid-column: 1 / -1; padding: 10px 0; color: var(--duo-mute); }
+.duo-modes button { justify-content: center; }
+.duo-modes button[aria-pressed=true] svg { color: #cdafff; }
+.duo-mic { gap: 9px; font-size: 14px; color: #cfd5e8; min-height: 28px; }
+.duo-mic span { display: flex; padding: 3px; width: 40px; height: 22px; background: #3b4666; border-radius: 22px; margin-left: auto; }
+.duo-mic span::after { content: ""; width: 16px; height: 16px; border-radius: 50%; background: white; }
+.duo-mic[aria-checked=true] span { justify-content: flex-end; background: #8752f1; }
+.duo-primary, .duo-secondary { border-radius: 11px; gap: 8px; justify-content: center; font-size: 14px; min-height: 42px; padding-inline: 14px; }
+.duo-primary { width: 100%; background: linear-gradient(110deg,#ffda63,#ffb44d); color: #281904; font-weight: 740; }
+.duo-primary:disabled { opacity: .65; }
+.duo-primary:hover:not(:disabled) { filter: brightness(1.08); }
+.duo-setup .duo-primary { min-height: 50px; font-size: 16px; }
+.duo-secondary { border: 1px solid var(--duo-border); color: #bbc3db; }
+
+.duo-searching, .duo-found { width: min(860px, 100vw - 32px); }
+.duo-wait, .duo-lobby { display: grid; gap: 22px; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); }
+.duo-scan { display: flex; flex-direction: column; align-items: center; gap: 12px; justify-content: center; padding-block: 10px; }
+.duo-radar {
+  display: grid; place-items: center;
+  width: 188px; aspect-ratio: 1;
+  border-radius: 50%;
+  position: relative;
+  background: repeating-radial-gradient(circle at center, #a395f520 0 1px, transparent 2px 30px);
+}
+.duo-radar::before {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  content: "";
+  background: conic-gradient(transparent 55%, #a775ff45 99%, #c3a4ff 100%);
+  animation: duo-sweep 2.8s linear infinite;
+}
+@keyframes duo-sweep { to { rotate: 360deg; } }
+@media (prefers-reduced-motion: reduce) { .duo-radar::before { animation: none; } }
+.duo-radar > span { width: 68px; height: 68px; border: 2px solid #ae7dff; box-shadow: 0 0 26px #9a68fb69; }
+.duo-scan h3 { font-size: 18px; }
+.duo-scan p, .duo-feed { font-size: 14px; color: var(--duo-mute); }
+.duo-scan time { font-size: 20px; font-variant-numeric: tabular-nums; color: #cfb4ff; }
+.duo-feed { max-height: 390px; overflow: auto; background: #080e20a6; border-radius: 16px; padding: 16px; }
+.duo-feed h3 { margin-bottom: 14px; color: white; }
+
+.duo-lobby { grid-template-columns: minmax(0, 1fr) minmax(0,1.15fr); }
+.duo-team, .duo-players, .duo-confirm form { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.duo-players, .duo-confirm form { gap: 9px; }
+.duo-clock { color: #f8ce67; font-variant-numeric: tabular-nums; gap: 6px; font-size: 13px; }
+.duo-player { gap: 12px; border: 1px solid var(--duo-border); padding: 13px; background: #191e34; border-radius: 13px; }
+.duo-player > div { min-width: 0; flex: 1; }
+.duo-player > span:first-child { width: 41px; height: 41px; }
+.duo-player > span:last-child { color: #9daac5; }
+.duo-player strong { display: block; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; font-size: 15px; }
+.duo-player small { color: #d7beff; font-weight: 500; font-size: 12px; }
+.duo-player p { margin-top: 4px; gap: 5px; font-size: 12px; color: var(--duo-mute); }
+.duo-player p.is-ready, .duo-shared p { color: #74e5c4; }
+.duo-hint { color: var(--duo-mute); font-size: 13px; margin: 0; }
+.duo-shared { border-radius: 12px; background: #51ccaf11; border: 1px solid #51ccaf46; padding: 14px; }
+.duo-shared p { font-weight: 600; gap: 6px; font-size: 15px; }
+.duo-shared > span, .duo-shared small { display: block; margin-top: 7px; font-size: 13px; color: #accfc9; }
+.duo-shared button { font-size: 15px; color: white; gap: 10px; margin-top: 4px; width: 100%; justify-content: space-between; }
+.duo-shared code { user-select: all; overflow-wrap: anywhere; }
+.duo-shared svg { flex-shrink: 0; }
+.duo-actions { gap: 10px; margin-top: auto; align-items: flex-start; }
+.duo-actions > *, .duo-actions .friend-add { flex: 1; width: 100%; min-height: 42px; }
+.duo-lobby .community-chat { background: #0a0e1f99; border: 1px solid #2a314b; border-radius: 15px; padding: 16px; height: 415px; }
+@media (max-width: 680px) {
+  .duo-dialog { padding: 18px; border-radius: 20px; width: calc(100vw - 20px); max-height: calc(100dvh - 20px); }
+  .duo-heading { margin-bottom: 18px; gap: 10px; }
+  .duo-heading h2 { font-size: 20px; }
+  .duo-heading p { font-size: 12px; margin-top: 2px; }
+  .duo-emblem { width: 40px; height: 40px; border-radius: 12px; }
+  .duo-close { width: 30px; height: 30px; }
+  .duo-setup { gap: 16px; }
+  .duo-games, .duo-modes { gap: 8px; }
+  .duo-games button, .duo-modes button { font-size: 13px; padding: 6px 8px; gap: 7px; min-height: 44px; }
+  .duo-games button span { width: 22px; height: 22px; font-size: 10px; }
+  .duo-games button svg { display: none; }
+  .duo-filter input { font-size: 16px; }
+  .duo-wait, .duo-lobby { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .duo-radar { width: 138px; }
+  .duo-scan { gap: 7px; }
+  .duo-feed { max-height: 200px; }
+  .duo-team { gap: 10px; }
+  .duo-players { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .duo-player { padding: 9px; gap: 7px; position: relative; }
+  .duo-player > span:first-child { width: 30px; height: 30px; }
+  .duo-player > span:last-child { position: absolute; bottom: 6px; left: 29px; border-radius: 8px; background: #191e34; }
+  .duo-player > span:last-child svg { width: 13px; height: 13px; }
+  .duo-player strong { font-size: 14px; }
+  .duo-player p { font-size: 11px; gap: 3px; }
+  .duo-confirm .duo-hint { font-size: 12px; }
+  .duo-lobby .community-chat { padding: 12px; height: clamp(208px, 100dvh - 496px, 370px); }
+  .duo-actions .friend-add, .duo-actions .duo-secondary { padding: 0 5px; gap: 5px; }
+}

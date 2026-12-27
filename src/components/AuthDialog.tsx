@@ -3,6 +3,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from './ui/dial
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Loader2, ArrowLeft, Check, Mail } from 'lucide-react';
+import { useUser } from '../contexts/UserContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { getSupabaseClient } from '../utils/supabase/client';
 import { projectId, publicAnonKey } from '../utils/supabase/info';
@@ -10,13 +11,13 @@ import { projectId, publicAnonKey } from '../utils/supabase/info';
 interface AuthDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onAuthSuccess: (user: any) => void;
 }
 
 type AuthView = 'initial' | 'login' | 'signup' | 'forgot-password' | 'reset-success';
 
-export function AuthDialog({ open, onOpenChange, onAuthSuccess }: AuthDialogProps) {
+export function AuthDialog({ open, onOpenChange }: AuthDialogProps) {
   const { t } = useLanguage();
+  const { restoreSession } = useUser();
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const [view, setView] = useState<AuthView>('initial');
@@ -70,21 +71,8 @@ export function AuthDialog({ open, onOpenChange, onAuthSuccess }: AuthDialogProp
         return;
       }
 
-      if (data.session) {
-        const response = await fetch(`https://${projectId}.supabase.co/functions/v1/make-server-b33c7dce/auth/user`, {
-          headers: {
-            'Authorization': `Bearer ${data.session.access_token}`,
-          },
-        });
-
-        if (response.ok) {
-          const userData = await response.json();
-          onAuthSuccess({ ...userData.user, accessToken: data.session.access_token });
-          handleDialogChange(false);
-        } else {
-          setError('Failed to fetch user data');
-        }
-      }
+      if (!await restoreSession(data.session)) setError(t('auth.fetchUserError'));
+      else resetForm();
     } catch (err: any) {
       console.error('Login error:', err);
       setError(err.message);
@@ -99,7 +87,7 @@ export function AuthDialog({ open, onOpenChange, onAuthSuccess }: AuthDialogProp
     setError('');
 
     if (signupPassword.length < 6) {
-      setError('Password must be at least 6 characters');
+      setError(t('auth.passwordTooShort'));
       setIsLoading(false);
       return;
     }
@@ -121,7 +109,7 @@ export function AuthDialog({ open, onOpenChange, onAuthSuccess }: AuthDialogProp
       const data = await response.json();
 
       if (!response.ok) {
-        setError(data.error || 'Signup failed');
+        setError(data.error || t('auth.signupError'));
         setIsLoading(false);
         return;
       }
@@ -133,24 +121,13 @@ export function AuthDialog({ open, onOpenChange, onAuthSuccess }: AuthDialogProp
       });
 
       if (loginError) {
-        setError('Account created, but login failed. Please try logging in manually.');
+        setError(t('auth.loginAfterSignupError'));
         setIsLoading(false);
         return;
       }
 
-      if (loginData.session) {
-        const userResponse = await fetch(`https://${projectId}.supabase.co/functions/v1/make-server-b33c7dce/auth/user`, {
-          headers: {
-            'Authorization': `Bearer ${loginData.session.access_token}`,
-          },
-        });
-
-        if (userResponse.ok) {
-          const userData = await userResponse.json();
-          onAuthSuccess({ ...userData.user, accessToken: loginData.session.access_token });
-          handleDialogChange(false);
-        }
-      }
+      if (!await restoreSession(loginData.session)) setError(t('auth.fetchUserError'));
+      else resetForm();
     } catch (err: any) {
       console.error('Signup error:', err);
       setError(err.message);
@@ -217,9 +194,9 @@ export function AuthDialog({ open, onOpenChange, onAuthSuccess }: AuthDialogProp
       <DialogContent className="sm:max-w-[440px] p-0 gap-0 border-0 bg-white dark:bg-slate-900 overflow-hidden">
         {/* Accessible title and description for screen readers */}
         <DialogTitle className="sr-only">
-          {view === 'initial' && 'Welcome to GameHub'}
-          {view === 'login' && 'Log in to GameHub'}
-          {view === 'signup' && 'Sign up for GameHub'}
+          {view === 'initial' && 'WASD'}
+          {view === 'login' && t('auth.login')}
+          {view === 'signup' && t('auth.signup')}
           {view === 'forgot-password' && 'Reset your password'}
           {view === 'reset-success' && 'Password reset email sent'}
         </DialogTitle>
@@ -265,17 +242,17 @@ export function AuthDialog({ open, onOpenChange, onAuthSuccess }: AuthDialogProp
           </div>
           
           <h2 className="text-center text-slate-900 dark:text-white mb-1">
-            {view === 'initial' && 'Welcome to GameHub'}
-            {view === 'login' && 'Log in to GameHub'}
-            {view === 'signup' && 'Sign up for GameHub'}
+            {view === 'initial' && 'WASD'}
+            {view === 'login' && t('auth.login')}
+            {view === 'signup' && t('auth.signup')}
             {view === 'forgot-password' && 'Reset your password'}
             {view === 'reset-success' && 'Check your email'}
           </h2>
           
           <p className="text-center text-sm text-slate-500 dark:text-slate-400">
-            {view === 'initial' && 'Join the gaming community'}
-            {view === 'login' && 'Enter your details to continue'}
-            {view === 'signup' && 'Create your account to get started'}
+            {view === 'initial' && t('auth.desc')}
+            {view === 'login' && t('auth.desc')}
+            {view === 'signup' && t('auth.desc')}
             {view === 'forgot-password' && "We'll send you a link to reset your password"}
             {view === 'reset-success' && `We've sent a password reset link to ${resetEmail}`}
           </p>
@@ -316,23 +293,23 @@ export function AuthDialog({ open, onOpenChange, onAuthSuccess }: AuthDialogProp
                 onClick={() => setView('signup')}
                 className="w-full h-11 bg-purple-600 hover:bg-purple-700 text-white shadow-sm"
               >
-                Continue with email
+                {t('auth.signupButton')}
               </Button>
 
               <div className="pt-4 text-center">
                 <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Already have an account?{' '}
+                  {t('auth.haveAccount')}{' '}
                   <button
                     onClick={() => setView('login')}
                     className="text-purple-600 dark:text-purple-400 hover:underline"
                   >
-                    Log in
+                    {t('auth.login')}
                   </button>
                 </p>
               </div>
 
               <div className="pt-6 text-xs text-center text-slate-500 dark:text-slate-500">
-                By continuing, you agree to GameHub's{' '}
+                By continuing, you agree to WASD's{' '}
                 <a href="#" className="underline hover:text-slate-700 dark:hover:text-slate-300">Terms of Service</a>
                 {' '}and{' '}
                 <a href="#" className="underline hover:text-slate-700 dark:hover:text-slate-300">Privacy Policy</a>
@@ -345,7 +322,7 @@ export function AuthDialog({ open, onOpenChange, onAuthSuccess }: AuthDialogProp
               <div className="space-y-3">
                 <div>
                   <label htmlFor="login-email" className="block text-sm mb-1.5 text-slate-700 dark:text-slate-300">
-                    Email
+                    {t('auth.email')}
                   </label>
                   <Input
                     id="login-email"
@@ -361,14 +338,14 @@ export function AuthDialog({ open, onOpenChange, onAuthSuccess }: AuthDialogProp
 
                 <div>
                   <label htmlFor="login-password" className="block text-sm mb-1.5 text-slate-700 dark:text-slate-300">
-                    Password
+                    {t('auth.password')}
                   </label>
                   <Input
                     id="login-password"
                     type="password"
                     value={loginPassword}
                     onChange={(e) => setLoginPassword(e.target.value)}
-                    placeholder="Enter your password"
+                    placeholder={t('auth.passwordPlaceholder')}
                     className="h-11 bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400"
                     required
                   />
@@ -392,7 +369,7 @@ export function AuthDialog({ open, onOpenChange, onAuthSuccess }: AuthDialogProp
                     Logging in...
                   </>
                 ) : (
-                  'Log in'
+                  t('auth.login')
                 )}
               </Button>
 
@@ -446,14 +423,14 @@ export function AuthDialog({ open, onOpenChange, onAuthSuccess }: AuthDialogProp
               <div className="space-y-3">
                 <div>
                   <label htmlFor="signup-name" className="block text-sm mb-1.5 text-slate-700 dark:text-slate-300">
-                    Full name
+                    {t('auth.name')}
                   </label>
                   <Input
                     id="signup-name"
                     type="text"
                     value={signupName}
                     onChange={(e) => setSignupName(e.target.value)}
-                    placeholder="Enter your name"
+                    placeholder={t('auth.namePlaceholder')}
                     className="h-11 bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400"
                     required
                     autoFocus
@@ -462,7 +439,7 @@ export function AuthDialog({ open, onOpenChange, onAuthSuccess }: AuthDialogProp
 
                 <div>
                   <label htmlFor="signup-email" className="block text-sm mb-1.5 text-slate-700 dark:text-slate-300">
-                    Email
+                    {t('auth.email')}
                   </label>
                   <Input
                     id="signup-email"
@@ -477,7 +454,7 @@ export function AuthDialog({ open, onOpenChange, onAuthSuccess }: AuthDialogProp
 
                 <div>
                   <label htmlFor="signup-password" className="block text-sm mb-1.5 text-slate-700 dark:text-slate-300">
-                    Password
+                    {t('auth.password')}
                   </label>
                   <Input
                     id="signup-password"
@@ -544,13 +521,13 @@ export function AuthDialog({ open, onOpenChange, onAuthSuccess }: AuthDialogProp
 
               <div className="pt-2 text-center">
                 <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Already have an account?{' '}
+                  {t('auth.haveAccount')}{' '}
                   <button
                     type="button"
                     onClick={() => setView('login')}
                     className="text-purple-600 dark:text-purple-400 hover:underline"
                   >
-                    Log in
+                    {t('auth.login')}
                   </button>
                 </p>
               </div>

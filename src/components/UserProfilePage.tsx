@@ -1,7 +1,8 @@
 import { Card } from './ui/card';
 import { Avatar, AvatarImage, AvatarFallback } from './ui/avatar';
 import { Button } from './ui/button';
-import { FileText, ArrowLeft, UserPlus } from 'lucide-react';
+import { FileText, ArrowLeft } from 'lucide-react';
+import { AddFriendButton } from './AddFriendDialog';
 import { Progress } from './ui/progress';
 import { useState, useEffect } from 'react';
 import { projectId, publicAnonKey } from '../utils/supabase/info';
@@ -88,36 +89,6 @@ export function UserProfilePage({ userId, onBack }: UserProfilePageProps) {
     };
   };
 
-  const handleAddFriend = async () => {
-    if (!currentUser?.accessToken) {
-      alert(t('friends.loginRequired'));
-      return;
-    }
-
-    try {
-      const response = await fetch(
-        `https://${projectId}.supabase.co/functions/v1/make-server-b33c7dce/friends/add`,
-        {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${currentUser.accessToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ friendId: userId }),
-        }
-      );
-
-      if (response.ok) {
-        alert(t('friends.addSuccess'));
-      } else {
-        alert(t('friends.addError'));
-      }
-    } catch (error) {
-      console.error('Error adding friend:', error);
-      alert(t('friends.addError'));
-    }
-  };
-
   if (loading) {
     return (
       <div className="text-center py-12">
@@ -190,15 +161,7 @@ export function UserProfilePage({ userId, onBack }: UserProfilePageProps) {
             </div>
           </div>
           
-          {!isOwnProfile && (
-            <Button 
-              onClick={handleAddFriend}
-              className="bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 shadow-lg hover:shadow-purple-500/50 transform hover:scale-105 transition-all duration-300 gap-2"
-            >
-              <UserPlus className="w-4 h-4" />
-              {t('friends.addFriend')}
-            </Button>
-          )}
+          {!isOwnProfile && <AddFriendButton userId={userId} />}
         </div>
       </Card>
 
