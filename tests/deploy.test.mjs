@@ -1,9 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { generateKeyPair, SignJWT } from 'jose';
+import { generateKeyPair, SignJWT, exportJWK } from 'jose';
 import { frontend } from '../worker/frontend.mjs';
-import { deploy, manifestPath } from '../worker/releases.mjs';
+import { deploy } from '../worker/releases.mjs';
+import { currentPublication } from '../worker/publication.mjs';
+import { bindings } from './site-db.mjs';
+import { cloudFetch } from '../worker/cloud.mjs';
 import { audience, endpoint, repository, site } from '../worker/release-format.mjs';
 
 const {privateKey, publicKey} = await generateKeyPair('RS256');
@@ -14,7 +17,7 @@ const commit = 'a'.repeat(40);
 
 function build(label) {
   const chunk = '/assets/main-' + label + '.js';
-  return {backend, files:{
+  return {backend, schema:{count:2,hash:hash('schema')}, files:{
     '/index.html':encode('<script type="module" src="' + chunk + '"></script>' + label),
     '/offline.html':encode('Offline'), [chunk]:encode(label), '/art/cover.webp':encode('image-' + label),
   }};
@@ -24,8 +27,10 @@ embedded.hashes = Object.fromEntries(Object.entries(embedded.files).map(([k,v]) 
 
 function bucket() {
   const objects = new Map();
+  const {DB} = bindings();
   let serial = 0;
   return {
+    DB,
     async get(key) { return objects.get(key) ?? null; },
     async head(key) { return objects.get(key) ?? null; },
     async put(key, body, {onlyIf, customMetadata}) {
@@ -54,9 +59,9 @@ async function publish(store, data, overrides={}, send=data) {
   }).setProtectedHeader({alg:'RS256'}).sign(privateKey);
   const request = new Request(site + endpoint, {method:'POST', body:JSON.stringify(send),
     headers:{'Authorization':'Bearer ' + token, 'X-WASD-SHA256':digest}});
-  return deploy(request,store,embedded,publicKey);
+  return deploy(request,{BUCKET:store,DB:store.DB,...store.gateway},embedded,publicKey,store.send);
 }
-const read = (store, path, head=false) => frontend(path,head,store,embedded);
+const read = async (store, path, head=false) => frontend(path,head,store,embedded,await currentPublication(store.DB));
 
 test('only the named main workflow can deliver its own intact build', async () => {
   const store = bucket();
@@ -72,7 +77,7 @@ test('only the named main workflow can deliver its own intact build', async () =
     assert.equal((await publish(store,packet,change)).status,403,JSON.stringify(change));
   }
   assert.equal((await publish(store,packet,{},build('different'))).status,400);
-  assert.equal(await store.get(manifestPath(backend)),null);
+  assert.equal(await currentPublication(store.DB),null);
 });
 
 test('backend drift, malformed releases and reserved paths cannot replace the working site', async () => {
@@ -124,7 +129,7 @@ test('a failed upload or conditional write keeps the current manifest and site i
   for (const problem of ['partial','concurrent']) {
     store.put = async (key,...args) => {
       if (problem === 'partial' && key.includes('/chunks/')) throw Error('R2 unavailable');
-      if (key === manifestPath(backend)) return null;
+      if (problem === 'concurrent') store.DB.db.exec('UPDATE wasd_publication SET run=8');
       return put(key,...args);
     };
     const attempt = await publish(store,build('next'),{run_number:'8'});
@@ -132,6 +137,33 @@ test('a failed upload or conditional write keeps the current manifest and site i
     assert.match(await (await read(store,'/')).text(),/main-good/);
   }
   store.get = async () => { throw Error('R2 read error'); };
-  assert.match(await (await read(store,'/')).text(),/main-initial/);
-  assert.equal((await read(store,'/version.json')).status,503);
+  assert.equal((await read(store,'/')).status,503);
+});
+
+test('an authenticated push switches frontend and API together only after a signed health probe',async()=>{
+  const pair = await generateKeyPair('ES256',{extractable:true});
+  const publicKey = await exportJWK(pair.publicKey);
+  const store = bucket();
+  const service = {...bindings(),WASD_COMMIT:commit};
+  store.gateway = {WASD_GATEWAY_JWK:JSON.stringify(await exportJWK(pair.privateKey))};
+  const a = {origin:'https://wasd-1096243462-a.demo.workers.dev',storage:hash('one account')};
+  const b = {...a,origin:a.origin.replace('-a.', '-b.')};
+  const first = {...build('one'),backend:hash('api-one'),target:a};
+  const second = {...build('two'),backend:hash('api-two'),target:b};
+  store.send = req=>cloudFetch(req,service,{},publicKey);
+  assert.equal((await publish(store,first)).status,200);
+  const early = await (await read(store,'/version.json')).json();
+  assert.deepEqual(early.target,a);
+  assert.equal(early.backend,first.backend);
+  const next = {run_number:'8',sha:'b'.repeat(40),workflow_sha:'b'.repeat(40)};
+  assert.equal((await publish(store,second,next)).status,503);
+  assert.equal((await publish(store,{...second,target:a},next)).status,409);
+  assert.equal((await publish(store,{...second,target:{...b,storage:hash('other')}},next)).status,409);
+  assert.equal((await publish(store,build('two'),next)).status,409);
+  assert.match(await (await read(store,'/')).text(),/main-one/);
+  assert.deepEqual((await currentPublication(store.DB)).target,a);
+  service.WASD_COMMIT = next.sha;
+  assert.equal((await publish(store,second,next)).status,200);
+  assert.deepEqual((await currentPublication(store.DB)).target,b);
+  assert.match(await (await read(store,'/')).text(),/main-two/);
 });

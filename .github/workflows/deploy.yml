@@ -25,20 +25,25 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: npm ci --no-audit --no-fund
+      - run: npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Test the packaged API and replay migrations on isolated D1
+        run: node deploy/check.mjs
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: public-frontend
-          path: dist/frontend.json
+          name: wasd-release
+          path: |
+            dist/frontend.json
+            dist/api.mjs
           if-no-files-found: error
           retention-days: 1
 
   deploy:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 12
     environment:
       name: production
       url: https://wasd-gaming.shiningorchid8.chatgpt.site
@@ -55,9 +60,13 @@ jobs:
           package-manager-cache: false
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          name: public-frontend
+          name: wasd-release
           path: dist
-      - name: Publish to WASD and verify the live site
+      - name: Install pinned deployment tools without package scripts
+        run: npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
+      - name: Migrate D1, deploy the API, switch the release and verify WASD
         env:
           GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/deploy.mjs

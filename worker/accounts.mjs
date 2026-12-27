@@ -26,8 +26,8 @@ async function load(c) {
     if(stored) {c.set('user',stored.player);return;}
   }
   const site=c.req.header('oai-authenticated-user-id');
-  if(!site) return;
-  const identity=await hash('dispatch:'+site);
+  if(!site && !c.env.WASD_IDENTITY) return;
+  const identity=c.env.WASD_IDENTITY || await hash('dispatch:'+site);
   c.set('identity',identity);
   const linked=await first(db,'SELECT id FROM players WHERE site_identity=?',identity);
   if(linked) c.set('user',linked.id);
@@ -47,9 +47,11 @@ export function mountAccounts(app) {
     requireThat(identity,401);
     const name=clean((await body(c)).name,24);
     const uid=id(),now=Date.now();
-    await run(db,`INSERT INTO players(id,site_identity,name,avatar,created,seen) VALUES(?,?,?,?,?,?)
+    await run(db,`INSERT INTO players(id,site_identity,name,avatar,created,seen)
+      SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM wasd_publication WHERE origin IS NOT NULL)
       ON CONFLICT(site_identity) DO NOTHING`,uid,identity,name,'wasd:'+parseInt(uid[0],16)%9,now,now);
     const player=await first(db,'SELECT id FROM players WHERE site_identity=?',identity);
+    requireThat(player,503);
     return c.json({id:player.id,site:true});
   });
   const passwordAction=signup=>async c=>{
@@ -60,7 +62,7 @@ export function mountAccounts(app) {
       /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(login)) &&
       typeof password==='string' && password.length>=8 && password.length<=128);
     const now=Date.now(), key=await hash('wasd:'+login);
-    const addr=c.req.header('CF-Connecting-IP')||'unknown';
+    const addr=c.env.WASD_RATE_KEY || c.req.header('CF-Connecting-IP') || 'unknown';
     await rate(db,'auth/'+addr,addr==='unknown'?150:30);
     await rate(db,'account/'+key,12,300000);
     let uid;
@@ -69,7 +71,8 @@ export function mountAccounts(app) {
       const salt=random(), encoded=salt+'.'+hex(await derive(password,salt));
       uid=id();
       const inserted=await first(db,`INSERT INTO players(id,login_key,password_hash,name,avatar,created,seen)
-        VALUES(?,?,?,?,?,?,?) ON CONFLICT(login_key) DO NOTHING RETURNING id`,
+        SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM wasd_publication WHERE origin IS NOT NULL)
+        ON CONFLICT(login_key) DO NOTHING RETURNING id`,
         uid,key,encoded,name,'wasd:'+parseInt(uid[0],16)%9,now,now);
       requireThat(inserted,409);
     } else {

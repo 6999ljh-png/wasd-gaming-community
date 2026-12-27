@@ -1,5 +1,5 @@
 import { contentType } from './release-format.mjs';
-import { decode, manifestPath, objectPath } from './releases.mjs';
+import { decode, objectPath } from './releases.mjs';
 
 const csp = [
   "default-src 'self'", "frame-ancestors 'none'", "base-uri 'none'",
@@ -12,25 +12,22 @@ const unavailable = () => new Response('Temporarily unavailable', {
   status:503, headers:{'Cache-Control':'no-store', 'Retry-After':'5'},
 });
 
-export async function frontend(path, head, bucket, embedded) {
+export async function frontend(path, head, bucket, embedded, active) {
   if (path === '/') path = '/index.html';
   const version = path === '/version.json';
   const type = contentType(path);
   if (!type && !version) return missing();
   const chunk = path.startsWith('/assets/');
-  let active, object;
+  let object;
   try {
     // Hashed chunks must remain accessible when a deploy races with page load.
-    if (!chunk) {
-      const manifest = await bucket.get(manifestPath(embedded.backend));
-      active = manifest && await manifest.json();
-    }
+    if (chunk) active = null;
     if (version) {
       const body = active ? {
         source:'github-actions', commit:active.commit, run:active.run, digest:active.digest,
-        publishedAt:active.publishedAt,
+        publishedAt:active.publishedAt, target:active.target,
       } : {source:'sites'};
-      return new Response(head ? null : JSON.stringify({...body, backend:embedded.backend}), {
+      return new Response(head ? null : JSON.stringify({...body, backend:active?.backend ?? embedded.backend, schema:active?.schema ?? embedded.schema}), {
         headers:{'Cache-Control':'no-store', 'Content-Type':'application/json; charset=utf-8'},
       });
     }
@@ -41,10 +38,8 @@ export async function frontend(path, head, bucket, embedded) {
       if (!object) return chunk ? missing() : unavailable();
     }
   } catch {
-    // The native Sites build remains usable even during an R2 outage. Never
-    // report a successful deployment check if the active manifest is unreadable.
-    if (version || !embedded.files[path]) return unavailable();
-    active = null;
+    // Never silently pair a different app with a live external database.
+    return unavailable();
   }
   const headers = new Headers({
     'Content-Type':type,

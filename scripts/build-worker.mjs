@@ -5,6 +5,8 @@ import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { checkFiles, maxBytes } from '../worker/release-format.mjs';
 
+import { migrations, validate } from '../deploy/migrations.mjs';
+
 async function compile(frontend) {
   const result = await build({
     entryPoints: ['worker/entry.mjs'], bundle: true, write: false,
@@ -19,7 +21,12 @@ async function compile(frontend) {
 
 // Compute the server contract from the actual bundled Worker (including its
 // dependencies) with an empty frontend, plus the bindings and SQL migrations.
-const contract = createHash('sha256').update(await compile({backend:'', files:{}, hashes:{}}));
+const schema = validate(await migrations());
+const cloud = (await build({
+  entryPoints:['worker/cloud.mjs'], bundle:true, write:false, format:'esm',
+  target:'es2022', platform:'browser', minify:true, legalComments:'inline',
+})).outputFiles[0].contents;
+const contract = createHash('sha256').update(cloud).update(await compile({backend:'', files:{}, hashes:{}, schema}));
 for (const path of ['.openai/hosting.json', ...(await readdir('drizzle')).sort().map(n => 'drizzle/' + n)]) {
   contract.update('\0' + path + '\0').update(await readFile(path));
 }
@@ -35,10 +42,12 @@ for (const name of (await readdir('build', {recursive:true})).sort()) {
 }
 checkFiles(files);
 if (!files['/art/duo.webp']) throw Error('Incomplete frontend');
-const payload = JSON.stringify({backend, files});
+const api = createHash('sha256').update(cloud).digest('hex');
+const payload = JSON.stringify({backend, schema, api, files});
 if (Buffer.byteLength(payload) > maxBytes) throw Error('Frontend exceeds the release size limit');
 await mkdir('dist/server', {recursive:true});
-const built = await compile({backend, files, hashes});
+const built = await compile({backend, schema, files, hashes});
+await writeFile('dist/api.mjs', cloud);
 await writeFile('dist/server/index.js', built);
 await writeFile('dist/frontend.json', payload);
 await cp('.openai/hosting.json', 'dist/.openai/hosting.json');

@@ -1,4 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { activate, currentPublication } from './publication.mjs';
+import { relay, validTarget } from './bridge.mjs';
 import { audience, checkFiles, maxBytes, repository, site } from './release-format.mjs';
 
 const issuer = 'https://token.actions.githubusercontent.com';
@@ -25,7 +27,6 @@ async function identity(token, digest, key) {
 }
 
 const prefix = 'wasd-web/v1/';
-export const manifestPath = backend => prefix + backend + '/active.json';
 export const objectPath = (path, hash) => path.startsWith('/assets/')
   ? prefix + 'chunks' + path : prefix + 'files/' + hash;
 
@@ -80,7 +81,7 @@ async function stage(bucket, embedded, previous, files) {
   return hashes;
 }
 
-export async function deploy(request, bucket, embedded, key = keys) {
+export async function deploy(request, env, embedded, key = keys, send = fetch) {
   if (request.method !== 'POST') return reply(405, {error:'method'});
   const auth = request.headers.get('authorization') || '';
   const digest = request.headers.get('x-wasd-sha256') || '';
@@ -101,29 +102,45 @@ export async function deploy(request, bucket, embedded, key = keys) {
   } catch {
     return reply(400, {error:'invalid_build'});
   }
-  if (data.backend !== embedded.backend) return reply(409, {error:'sites_publish_required'});
-
+  const target = data.target;
+  if (target && !validTarget(target)) return reply(400,{error:'invalid_service'});
+  if (!target && data.backend !== embedded.backend) return reply(409,{error:'cloud_credentials_required'});
+  if (!/^[a-f0-9]{64}$/.test(data.backend) || !Number.isSafeInteger(data.schema?.count) ||
+      data.schema.count < 1 || !/^[a-f0-9]{64}$/.test(data.schema?.hash)) {
+    return reply(400,{error:'invalid_contract'});
+  }
   try {
-    const name = manifestPath(embedded.backend);
-    const current = await bucket.get(name);
-    const previous = current && await current.json();
+    const previous = await currentPublication(env.DB);
     if (previous && release.run <= previous.run) {
       if (release.run === previous.run && release.commit === previous.commit && digest === previous.digest) {
         return reply(200, release);
       }
       return reply(409, {error:'stale_run'});
     }
-
-    // Nothing becomes active until all files are durable. A parallel publish
-    // must still match the exact manifest this job started with.
-    const hashes = await stage(bucket, embedded, previous, data.files);
-    const active = {...release, hashes, publishedAt:new Date().toISOString()};
-    const stored = await bucket.put(name, JSON.stringify(active), {
-      onlyIf:current ? {etagMatches:current.etag} : absent(),
-    });
-    if (!stored) return reply(409, {error:'concurrent_publish'});
-    return reply(200, release);
+    if (previous?.target && (!target || previous.target.storage !== target.storage ||
+        previous.target.origin.split('.')[1] !== target.origin.split('.')[1] ||
+        previous.target.origin === target.origin)) {
+      return reply(409, {error:'storage_or_slot_mismatch'});
+    }
+    if (target) {
+      // Verify the new slot through the same signed path that players will use.
+      const probe = await relay(new Request(site + '/api/1/health'),target,env,send);
+      if (!probe.ok || probe.headers.get('X-WASD-API-Commit') !== release.commit) {
+        return reply(503,{error:'backend_unavailable'});
+      }
+      const health = await probe.json();
+      if (health.status !== 'ok' || !health.database || !health.images) {
+        return reply(503,{error:'backend_unavailable'});
+      }
+    }
+    const hashes = await stage(env.BUCKET, embedded, previous, data.files);
+    const active = {...release, hashes, backend:data.backend, schema:data.schema,
+      target:target ? {origin:target.origin, storage:target.storage} : null, publishedAt:new Date().toISOString()};
+    if (!await activate(env.DB,previous,active)) {
+      return reply(409,{error:'existing_data_or_concurrent_publish'});
+    }
+    return reply(200,release);
   } catch {
-    return reply(503, {error:'storage'});
+    return reply(503,{error:'publication_unavailable'});
   }
 }
