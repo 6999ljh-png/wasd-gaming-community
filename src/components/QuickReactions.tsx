@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react';
 import { useUser } from '../contexts/UserContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { communityApi } from '../utils/communityApi';
-import { hostedKey } from '../utils/supabase/connection';
 
 const reactions = [
   { emoji: '👍', en: 'Like', 'zh-CN': '赞', 'zh-TW': '讚' },
@@ -28,7 +27,7 @@ export function QuickReactions({ postId }: { postId: string }) {
   useEffect(() => {
     let active = true;
     setPending(true);
-    communityApi<ResponseData>(hostedKey, path)
+    communityApi<ResponseData>('', path)
       .then(data => { if (active) setCounts(data.reactions); })
       .catch(() => { if (active) setError('forum.reactionFailed'); })
       .finally(() => { if (active) setPending(false); });

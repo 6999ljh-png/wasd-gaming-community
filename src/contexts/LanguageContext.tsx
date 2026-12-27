@@ -19,16 +19,16 @@ const translations: Record<Language, Record<string, string>> = {
     'nav.leaderboard': '排行榜',
     'nav.forum': '论坛',
     'nav.friends': '好友',
-    
+
     // Theme
     'theme.dark': '深色模式',
     'theme.light': '浅色模式',
-    
+
     // Language
     'lang.zh-CN': '简体中文',
     'lang.zh-TW': '繁体中文',
     'lang.en': 'English',
-    
+
     // Home Page
     'home.title': '记录每一场精彩瞬间',
     'home.subtitle': '你的专属游戏追踪平台',
@@ -38,7 +38,7 @@ const translations: Record<Language, Record<string, string>> = {
     'home.rank': '排名',
     'home.totalScore': '总分',
     'home.viewProfile': '查看资料',
-    
+
     // Personal Page
     'personal.level': '等级',
     'personal.exp': '经验值',
@@ -57,7 +57,7 @@ const translations: Record<Language, Record<string, string>> = {
     'personal.noPostsDesc': '点击"加载帖子"查看',
     'personal.noGames': '点击"加载游戏"',
     'personal.noGamesDesc': '首看',
-    
+
     // Leaderboard
     'leaderboard.title': '排行榜',
     'leaderboard.desc': '查看全球顶尖玩家排名',
@@ -66,12 +66,12 @@ const translations: Record<Language, Record<string, string>> = {
     'leaderboard.weekly': '本周排名',
     'leaderboard.score': '分数',
     'leaderboard.loading': '数据加载中...',
-    
+
     // Forum
     'forum.title': '游戏讨论',
     'forum.desc': '分享你的想法和看法',
     'forum.newPost': '新帖子',
-    
+
     // Friends
     'friends.title': '好友',
     'friends.desc': '管理你的游戏社区',
@@ -84,7 +84,7 @@ const translations: Record<Language, Record<string, string>> = {
     'friends.myFriends': '我的好友',
     'friends.friend': '位好友',
     'friends.friends': '位好友',
-    
+
     // Bookmarks
     'bookmarks.title': '我的收藏',
     'bookmarks.subtitle': '已保存的帖子',
@@ -95,14 +95,14 @@ const translations: Record<Language, Record<string, string>> = {
     'bookmarks.noBookmarks': '还没有收藏任何帖子',
     'bookmarks.hint': '点击帖子上的收藏图标来保存',
     'bookmarks.bookmarks': '个收藏',
-    
+
     // Tags
     'tags.trending': '热门标签',
     'tags.noTags': '暂无标签',
     'tags.placeholder': '添加标签... (按回车)',
     'tags.hint': '用回车、逗号或空格分隔标签',
     'tags.filtering': '筛选标签',
-    
+
     // Submit Dialog
     'submit.title': '投稿',
     'submit.desc': '分享你的游戏体验',
@@ -135,7 +135,7 @@ const translations: Record<Language, Record<string, string>> = {
     'submit.cancel': '取消',
     'submit.publish': '发布',
     'submit.submitting': '发布中...',
-    
+
     // Auth Dialog
     'auth.title': '登录 / 注册',
     'auth.desc': '加入我们的游戏社区',
@@ -167,7 +167,7 @@ const translations: Record<Language, Record<string, string>> = {
     'auth.profile': '我的资料',
     'auth.notLoggedIn': '未登录',
     'auth.clickToLogin': '点击登录',
-    
+
     // Common
     'common.loading': '加载中...',
     'common.cancel': '取消',
@@ -182,7 +182,7 @@ const translations: Record<Language, Record<string, string>> = {
     'common.hoursAgo': '小时前',
     'common.daysAgo': '天前',
     'common.back': '返回',
-    
+
     // Home Page Extended
     'home.searchPlaceholder': '搜索游戏',
     'home.topPlayersTitle': '全球前三玩家',
@@ -195,7 +195,7 @@ const translations: Record<Language, Record<string, string>> = {
     'home.noPosts': '暂无热门帖子',
     'home.showMore': '展开更多',
     'home.showLess': '收起',
-    
+
     // Personal Page Extended
     'personal.loginRequired': '请先登录以查看个人资料',
     'personal.experience': '经验值',
@@ -206,7 +206,7 @@ const translations: Record<Language, Record<string, string>> = {
     'personal.posts': '帖子',
     'personal.shareProfile': '分享名片',
     'personal.shareProfileDesc': '向世界展示你的游戏成就！',
-    
+
     // Matchmaking
     'match.randomDuo': '随机双排',
     'match.online': '在线玩家',
@@ -221,7 +221,7 @@ const translations: Record<Language, Record<string, string>> = {
     'leaderboard.noData': '暂无排行榜数据',
     'leaderboard.friendsComingSoon': '好友排名功能即将推出',
     'leaderboard.weeklyComingSoon': '本周排名功能即将推出',
-    
+
     // Forum Extended
     'forum.subtitle': '分享你对游戏的想法和看法',
     'forum.loginRequired': '请先登录才能发帖',
@@ -238,7 +238,7 @@ const translations: Record<Language, Record<string, string>> = {
     'forum.delete': '删除',
     'forum.deleteError': '删除失败，请重试',
     'forum.justNow': '刚刚',
-    
+
     // Friends Extended
     'friends.subtitle': '管理你的游戏社区',
     'friends.loginRequired': '请先登录以查看好友列表',
@@ -251,7 +251,7 @@ const translations: Record<Language, Record<string, string>> = {
     'friends.friendIdPlaceholder': '输入用户ID...',
     'friends.addSuccess': '好友添加成功！',
     'friends.addError': '添加好友失败',
-    
+
     // Profile Editor
     'profile.editProfile': '编辑资料',
     'profile.editProfileDesc': '更新你的个人信息',
@@ -267,7 +267,7 @@ const translations: Record<Language, Record<string, string>> = {
     'profile.updating': '更新中...',
     'profile.updateSuccess': '资料更新成功！',
     'profile.updateError': '更新失败，请重试',
-    
+
     // Games
     'games.library': '游戏库',
     'games.libraryDescription': '管理你的游戏收藏',
@@ -283,12 +283,12 @@ const translations: Record<Language, Record<string, string>> = {
     'games.searchDescription': '找到你喜欢的游戏',
     'games.noResults': '未找到相关游戏',
     'games.searchHint': '输入至少2个字符开始搜索',
-    
+
     // Replies
     'replies.show': '显示回复',
     'replies.hide': '隐藏回复',
     'replies.typeReply': '输入回复...',
-    
+
     // PWA
     'pwa.installTitle': '安装 WASD 应用',
     'pwa.iosInstructions': '在 iPhone 上安装此应用：',
@@ -298,7 +298,7 @@ const translations: Record<Language, Record<string, string>> = {
     'pwa.feature.fast': '快速启动',
     'pwa.feature.offline': '离线访问',
     'pwa.feature.notifications': '推送通知',
-    
+
     // Matchmaking
     'match.findDuo': '寻找你的搭档',
     'match.desc': '与其他玩家匹配，一起玩游戏，组建你的战队。',
@@ -321,7 +321,7 @@ const translations: Record<Language, Record<string, string>> = {
     'match.friendRequestSent': '已发送好友请求给',
     'match.addFriendError': '添加好友失败',
     'match.addFriendErrorTitle': '添加好友错误',
-    
+
     // Voice & Chat
     'voice.call': '语音通话',
     'voice.calling': '呼叫中...',
@@ -396,16 +396,16 @@ const translations: Record<Language, Record<string, string>> = {
     'nav.leaderboard': '排行榜',
     'nav.forum': '論壇',
     'nav.friends': '好友',
-    
+
     // Theme
     'theme.dark': '深色模式',
     'theme.light': '淺色模式',
-    
+
     // Language
     'lang.zh-CN': '簡體中文',
     'lang.zh-TW': '繁體中文',
     'lang.en': 'English',
-    
+
     // Home Page
     'home.title': '記錄每一場精彩瞬間',
     'home.subtitle': '你的專屬遊戲追蹤平台',
@@ -415,7 +415,7 @@ const translations: Record<Language, Record<string, string>> = {
     'home.rank': '排名',
     'home.totalScore': '總分',
     'home.viewProfile': '查看資料',
-    
+
     // Personal Page
     'personal.level': '等級',
     'personal.exp': '經驗值',
@@ -434,7 +434,7 @@ const translations: Record<Language, Record<string, string>> = {
     'personal.noPostsDesc': '點擊"加載帖子"查看',
     'personal.noGames': '點擊"加載遊戲"',
     'personal.noGamesDesc': '首看',
-    
+
     // Leaderboard
     'leaderboard.title': '排行榜',
     'leaderboard.desc': '查看全球頂尖玩家排名',
@@ -443,12 +443,12 @@ const translations: Record<Language, Record<string, string>> = {
     'leaderboard.weekly': '本週排名',
     'leaderboard.score': '分數',
     'leaderboard.loading': '數據加載中...',
-    
+
     // Forum
     'forum.title': '遊戲討論',
     'forum.desc': '分享你的想法和看法',
     'forum.newPost': '新帖子',
-    
+
     // Friends
     'friends.title': '好友',
     'friends.desc': '管理你的遊戲社區',
@@ -461,7 +461,7 @@ const translations: Record<Language, Record<string, string>> = {
     'friends.myFriends': '我的好友',
     'friends.friend': '位好友',
     'friends.friends': '位好友',
-    
+
     // Bookmarks
     'bookmarks.title': '我的收藏',
     'bookmarks.subtitle': '已保存的帖子',
@@ -472,14 +472,14 @@ const translations: Record<Language, Record<string, string>> = {
     'bookmarks.noBookmarks': '还没有收藏任何帖子',
     'bookmarks.hint': '点击帖子上的收藏图标来保存',
     'bookmarks.bookmarks': '个收藏',
-    
+
     // Tags
     'tags.trending': '热门标签',
     'tags.noTags': '暂无标签',
     'tags.placeholder': '添加标签... (按回车)',
     'tags.hint': '用回车、逗号或空格分隔标签',
     'tags.filtering': '筛选标签',
-    
+
     // Submit Dialog
     'submit.title': '投稿',
     'submit.desc': '分享你的遊戲體驗',
@@ -512,7 +512,7 @@ const translations: Record<Language, Record<string, string>> = {
     'submit.cancel': '取消',
     'submit.publish': '發布',
     'submit.submitting': '发布中...',
-    
+
     // Auth Dialog
     'auth.title': '登錄 / 註冊',
     'auth.desc': '加入我們的遊戲社區',
@@ -544,7 +544,7 @@ const translations: Record<Language, Record<string, string>> = {
     'auth.profile': '我的資料',
     'auth.notLoggedIn': '未登錄',
     'auth.clickToLogin': '點擊登錄',
-    
+
     // Common
     'common.loading': '加載中...',
     'common.cancel': '取消',
@@ -559,7 +559,7 @@ const translations: Record<Language, Record<string, string>> = {
     'common.hoursAgo': '小時前',
     'common.daysAgo': '天前',
     'common.back': '返回',
-    
+
     // Home Page Extended
     'home.searchPlaceholder': '搜索遊戲',
     'home.topPlayersTitle': '全球前三玩家',
@@ -572,7 +572,7 @@ const translations: Record<Language, Record<string, string>> = {
     'home.noPosts': '暂无热门帖子',
     'home.showMore': '展开更多',
     'home.showLess': '收起',
-    
+
     // Personal Page Extended
     'personal.loginRequired': '請先登錄以查看個人資料',
     'personal.experience': '經驗值',
@@ -583,7 +583,7 @@ const translations: Record<Language, Record<string, string>> = {
     'personal.posts': '帖子',
     'personal.shareProfile': '分享名片',
     'personal.shareProfileDesc': '向世界展示你的遊戲成就！',
-    
+
     // Matchmaking
     'match.randomDuo': '隨機雙排',
     'match.online': '在線玩家',
@@ -598,7 +598,7 @@ const translations: Record<Language, Record<string, string>> = {
     'leaderboard.noData': '暫無排行榜數據',
     'leaderboard.friendsComingSoon': '好友排名功能即將推出',
     'leaderboard.weeklyComingSoon': '本週排名功能即將推出',
-    
+
     // Forum Extended
     'forum.subtitle': '分享你對遊戲的想法和看法',
     'forum.loginRequired': '請先登錄才能發帖',
@@ -615,7 +615,7 @@ const translations: Record<Language, Record<string, string>> = {
     'forum.delete': '删除',
     'forum.deleteError': '删除失败，请重试',
     'forum.justNow': '刚刚',
-    
+
     // Friends Extended
     'friends.subtitle': '管理你的遊戲社區',
     'friends.loginRequired': '請先登錄以查看好友列表',
@@ -628,7 +628,7 @@ const translations: Record<Language, Record<string, string>> = {
     'friends.friendIdPlaceholder': '輸入用戶ID...',
     'friends.addSuccess': '好友添加成功！',
     'friends.addError': '添加好友失败',
-    
+
     // Profile Editor
     'profile.editProfile': '编辑资料',
     'profile.editProfileDesc': '更新你的个人信息',
@@ -644,7 +644,7 @@ const translations: Record<Language, Record<string, string>> = {
     'profile.updating': '更新中...',
     'profile.updateSuccess': '资料更新成功！',
     'profile.updateError': '更新失败，请重试',
-    
+
     // Games
     'games.library': '游戏库',
     'games.libraryDescription': '管理你的游戏收藏',
@@ -660,12 +660,12 @@ const translations: Record<Language, Record<string, string>> = {
     'games.searchDescription': '找到你喜欢的游戏',
     'games.noResults': '未找到相关游戏',
     'games.searchHint': '输入至少2个字符开始搜索',
-    
+
     // Replies
     'replies.show': '显示回复',
     'replies.hide': '隐藏回复',
     'replies.typeReply': '输入回复...',
-    
+
     // PWA
     'pwa.installTitle': '安装 WASD 应用',
     'pwa.iosInstructions': '在 iPhone 上安装此应用：',
@@ -675,7 +675,7 @@ const translations: Record<Language, Record<string, string>> = {
     'pwa.feature.fast': '快速启动',
     'pwa.feature.offline': '离线访问',
     'pwa.feature.notifications': '推送通知',
-    
+
     // Matchmaking
     'match.findDuo': '尋找你的搭檔',
     'match.desc': '與其他玩家匹配，一起玩遊戲，組建你的戰隊。',
@@ -698,7 +698,7 @@ const translations: Record<Language, Record<string, string>> = {
     'match.friendRequestSent': '已發送好友請求給',
     'match.addFriendError': '添加好友失敗',
     'match.addFriendErrorTitle': '添加好友錯誤',
-    
+
     // Voice & Chat
     'voice.call': '語音通話',
     'voice.calling': '呼叫中...',
@@ -773,16 +773,16 @@ const translations: Record<Language, Record<string, string>> = {
     'nav.leaderboard': 'Leaderboard',
     'nav.forum': 'Forum',
     'nav.friends': 'Friends',
-    
+
     // Theme
     'theme.dark': 'Dark Mode',
     'theme.light': 'Light Mode',
-    
+
     // Language
     'lang.zh-CN': 'Simplified Chinese',
     'lang.zh-TW': 'Traditional Chinese',
     'lang.en': 'English',
-    
+
     // Home Page
     'home.title': 'Record Every Epic Moment',
     'home.subtitle': 'Your Personal Gaming Tracker',
@@ -792,7 +792,7 @@ const translations: Record<Language, Record<string, string>> = {
     'home.rank': 'Rank',
     'home.totalScore': 'Total Score',
     'home.viewProfile': 'View Profile',
-    
+
     // Personal Page
     'personal.level': 'Level',
     'personal.exp': 'Experience',
@@ -811,7 +811,7 @@ const translations: Record<Language, Record<string, string>> = {
     'personal.noPostsDesc': 'Click "Load Posts" to view',
     'personal.noGames': 'Click "Load Game"',
     'personal.noGamesDesc': 'to get started',
-    
+
     // Leaderboard
     'leaderboard.title': 'Leaderboard',
     'leaderboard.desc': 'View Top Players Worldwide',
@@ -820,12 +820,12 @@ const translations: Record<Language, Record<string, string>> = {
     'leaderboard.weekly': 'Weekly',
     'leaderboard.score': 'Score',
     'leaderboard.loading': 'Loading data...',
-    
+
     // Forum
     'forum.title': 'Game Discussions',
     'forum.desc': 'Share your thoughts and opinions',
     'forum.newPost': 'New Post',
-    
+
     // Friends
     'friends.title': 'Friends',
     'friends.desc': 'Manage Your Gaming Community',
@@ -838,7 +838,7 @@ const translations: Record<Language, Record<string, string>> = {
     'friends.myFriends': 'My Friends',
     'friends.friend': 'friend',
     'friends.friends': 'friends',
-    
+
     // Bookmarks
     'bookmarks.title': 'My Bookmarks',
     'bookmarks.subtitle': 'Saved Posts',
@@ -849,14 +849,14 @@ const translations: Record<Language, Record<string, string>> = {
     'bookmarks.noBookmarks': 'No bookmarks yet',
     'bookmarks.hint': 'Click the bookmark icon on a post to save it',
     'bookmarks.bookmarks': 'bookmarks',
-    
+
     // Tags
     'tags.trending': 'Trending Tags',
     'tags.noTags': 'No tags yet',
     'tags.placeholder': 'Add tags... (press Enter)',
     'tags.hint': 'Separate tags with Enter, comma, or space',
     'tags.filtering': 'Filter Tags',
-    
+
     // Submit Dialog
     'submit.title': 'Submit',
     'submit.desc': 'Share your gaming experience',
@@ -889,7 +889,7 @@ const translations: Record<Language, Record<string, string>> = {
     'submit.cancel': 'Cancel',
     'submit.publish': 'Publish',
     'submit.submitting': '发布中...',
-    
+
     // Auth Dialog
     'auth.title': 'Login / Sign Up',
     'auth.desc': 'Join our gaming community',
@@ -921,7 +921,7 @@ const translations: Record<Language, Record<string, string>> = {
     'auth.profile': 'My Profile',
     'auth.notLoggedIn': 'Not logged in',
     'auth.clickToLogin': 'Click to login',
-    
+
     // Common
     'common.loading': 'Loading...',
     'common.cancel': 'Cancel',
@@ -936,7 +936,7 @@ const translations: Record<Language, Record<string, string>> = {
     'common.hoursAgo': 'hours ago',
     'common.daysAgo': 'days ago',
     'common.back': 'Back',
-    
+
     // Home Page Extended
     'home.searchPlaceholder': 'Search games',
     'home.topPlayersTitle': 'Top 3 Global Players',
@@ -949,7 +949,7 @@ const translations: Record<Language, Record<string, string>> = {
     'home.noPosts': '暂无热门帖子',
     'home.showMore': '展开更多',
     'home.showLess': '收起',
-    
+
     // Personal Page Extended
     'personal.loginRequired': 'Please log in to view your profile',
     'personal.experience': 'Experience',
@@ -960,20 +960,20 @@ const translations: Record<Language, Record<string, string>> = {
     'personal.posts': 'Posts',
     'personal.shareProfile': 'Share Gamer Card',
     'personal.shareProfileDesc': 'Show off your stats to the world!',
-    
+
     // Matchmaking
     'match.randomDuo': 'Random Duo',
     'match.online': 'Online Players',
     'match.browseForum': 'Browse while waiting...',
     'match.micOn': 'Mic ON',
     'match.noMic': 'No Mic',
-    
+
     // Leaderboard Extended
     'leaderboard.subtitle': 'View Top Players Worldwide',
     'leaderboard.noData': 'No leaderboard data available',
     'leaderboard.friendsComingSoon': 'Friends leaderboard feature coming soon',
     'leaderboard.weeklyComingSoon': 'Weekly leaderboard feature coming soon',
-    
+
     // Forum Extended
     'forum.subtitle': 'Share your thoughts and opinions on games',
     'forum.loginRequired': 'Please log in to post',
@@ -990,7 +990,7 @@ const translations: Record<Language, Record<string, string>> = {
     'forum.delete': 'Delete',
     'forum.deleteError': 'Delete failed, please try again',
     'forum.justNow': 'Just now',
-    
+
     // Friends Extended
     'friends.subtitle': 'Manage your gaming community',
     'friends.loginRequired': 'Please log in to view your friends list',
@@ -1003,7 +1003,7 @@ const translations: Record<Language, Record<string, string>> = {
     'friends.friendIdPlaceholder': 'Enter user ID...',
     'friends.addSuccess': 'Friend added successfully!',
     'friends.addError': 'Failed to add friend',
-    
+
     // Profile Editor
     'profile.editProfile': '编辑资料',
     'profile.editProfileDesc': '更新你的个人信息',
@@ -1019,7 +1019,7 @@ const translations: Record<Language, Record<string, string>> = {
     'profile.updating': '更新中...',
     'profile.updateSuccess': '资料更新成功！',
     'profile.updateError': '更新失败，请重试',
-    
+
     // Games
     'games.library': '游戏库',
     'games.libraryDescription': '管理你的游戏收藏',
@@ -1035,12 +1035,12 @@ const translations: Record<Language, Record<string, string>> = {
     'games.searchDescription': '找到你喜欢的游戏',
     'games.noResults': '未找到相关游戏',
     'games.searchHint': '输入至少2个字符开始搜索',
-    
+
     // Replies
     'replies.show': 'Show replies',
     'replies.hide': 'Hide replies',
     'replies.typeReply': 'Type a reply...',
-    
+
     // PWA
     'pwa.installTitle': 'Install WASD App',
     'pwa.iosInstructions': 'To install this app on iPhone:',
@@ -1050,7 +1050,7 @@ const translations: Record<Language, Record<string, string>> = {
     'pwa.feature.fast': 'Fast startup',
     'pwa.feature.offline': 'Offline access',
     'pwa.feature.notifications': 'Push notifications',
-    
+
     // Matchmaking
     'match.findDuo': 'Find Your Duo',
     'match.desc': 'Match with other players, play games together, and build your squad.',
@@ -1073,7 +1073,7 @@ const translations: Record<Language, Record<string, string>> = {
     'match.friendRequestSent': 'Friend request sent to',
     'match.addFriendError': 'Failed to add friend',
     'match.addFriendErrorTitle': 'Error adding friend',
-    
+
     // Voice & Chat
     'voice.call': 'Voice Call',
     'voice.calling': 'Calling...',

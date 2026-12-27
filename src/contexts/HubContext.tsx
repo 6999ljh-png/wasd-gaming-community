@@ -1,13 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { communityApi } from '../utils/communityApi';
-import { hostedKey } from '../utils/supabase/connection';
 import { useUser, type UserData } from './UserContext';
 import { useLanguage } from './LanguageContext';
 import { sessionKey } from '../hooks/useDuo';
-import { sample } from '../utils/runtime';
+import { games } from '../utils/games';
 
 export type Page = 'home'|'forum'|'post'|'game'|'games'|'player'|'personal'|'friends'|'leaderboard'|'events'|'bookmarks'|'tag'|'library';
-export type Modal = 'auth'|'signup'|'search'|'submit'|'edit'|'event'|'share'|'notifications'|'match'|'add'|'password'|null;
+export type Modal = 'auth'|'signup'|'search'|'submit'|'edit'|'event'|'share'|'notifications'|'match'|'add'|null;
 export type Player = Omit<UserData,'email'|'accessToken'> & { score: number };
 export type Author = Pick<Player,'id'|'name'|'avatar'|'level'>;
 export type Post = {
@@ -34,7 +33,7 @@ function route() {
 const Context = createContext<ReturnType<typeof useHubState> | null>(null);
 
 function useHubState() {
-  const { currentUser, setCurrentUser, recovery, closeRecovery } = useUser();
+  const { currentUser, setCurrentUser, siteAvailable } = useUser();
   const { l, language } = useLanguage();
   const [path, setPath] = useState(route);
   const [modal,setModal] = useState<Modal>(null);
@@ -56,7 +55,7 @@ function useHubState() {
   const userId = currentUser?.id;
 
   const api = useCallback(<T,>(path: string, body?: object, method?: string) =>
-    communityApi<T>(token || hostedKey, path, body, method), [token]);
+    communityApi<T>(token, path, body, method), [token]);
 
   const refresh = useCallback(async () => {
     const ticket = ++generation.current;
@@ -116,24 +115,27 @@ function useHubState() {
   }, []);
 
   useEffect(() => {
+    const query = new URLSearchParams(location.search);
+    const game = games.find(g => g.id === query.get('game'));
+    const via = query.get('via') === 'chatgpt';
     setModal(null);
-    if (!userId) return;
+    if (!userId) {
+      if (via && siteAvailable) setModal('signup');
+      else if (game || via) setModal('auth');
+      return;
+    }
+    if (via || game) history.replaceState(history.state, '', location.pathname + location.hash);
     if (afterLogin.current) {
       const next = afterLogin.current;
       afterLogin.current = null;
       next();
     } else if (sessionStorage.getItem(sessionKey(userId))) setModal('match');
-    else if (sample) {
-      const params = new URLSearchParams(location.search);
-      if (params.has('game')) {
-        setPreferred(params.get('game') || '');
-        localStorage.setItem('randomMatch_lastMode', params.get('mode') === 'competitive' ? 'competitive' : 'casual');
-        history.replaceState(null, '', location.pathname + location.hash);
-        setModal('match');
-      }
+    else if (game) {
+      setPreferred(game.id);
+      localStorage.setItem('randomMatch_lastMode', query.get('mode') === 'competitive' ? 'competitive' : 'casual');
+      setModal('match');
     }
-  }, [userId]);
-  useEffect(() => { if (recovery) setModal('password'); },[recovery, userId]);
+  }, [userId,siteAvailable]);
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => notify(''), 2800);
@@ -153,7 +155,7 @@ function useHubState() {
   }
   function close() {
     afterLogin.current = null;
-    if (recovery) closeRecovery();
+    if (location.search) history.replaceState(history.state, '', location.pathname + location.hash);
     setModal(null);
   }
   function member(action: () => void) {
@@ -164,7 +166,7 @@ function useHubState() {
   function open(which: Modal, game = '') {
     if (!which) return close();
     const show = () => { setPreferred(game); setModal(which); };
-    if (['search','auth','signup','password'].includes(which)) show();
+    if (['search','auth','signup'].includes(which)) show();
     else member(show);
   }
   const errorText = l('暂时无法完成操作，请重试。','Something went wrong. Please try again.','暫時無法完成操作，請重試。');

@@ -1,4 +1,4 @@
-import { apiBase, standalone } from './runtime';
+import { apiBase } from './runtime';
 
 export class CommunityError extends Error {
   constructor(readonly status: number) {
@@ -7,7 +7,7 @@ export class CommunityError extends Error {
 }
 
 export async function communityApi<T>(
-  token: string,
+  _token: string,
   path: string,
   body?: object,
   method = body ? 'POST' : 'GET',
@@ -18,7 +18,7 @@ export async function communityApi<T>(
     const response = await fetch(apiBase + path, {
       method,
       headers: {
-        ...(!standalone && { Authorization: `Bearer ${token}` }),
+        'Accept': 'application/json',
         ...(body && { 'Content-Type': 'application/json' }),
       },
       body: body && JSON.stringify(body),
@@ -26,7 +26,7 @@ export async function communityApi<T>(
       cache: 'no-store',
     });
     if (!response.ok) {
-      if (standalone && response.status === 401 && !path.startsWith('/session') && path !== '/auth/user') {
+      if (response.status === 401 && !path.startsWith('/session') && path !== '/auth/user') {
         window.dispatchEvent(new Event('wasd-expired'));
       }
       throw new CommunityError(response.status);

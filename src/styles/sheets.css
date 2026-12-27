@@ -93,3 +93,7 @@ select.field { padding-right:6px; }
   .auth-cover .wordmark { font-size:20px; }
   .auth-cover .wordmark svg { width:31px; }
 }
+
+.auth-sheet a.text-link { justify-content:center; text-align:center; }
+.auth-sheet .stack label, .auth-sheet .stack small { font-size:14px; line-height:1.55; }
+.auth-sheet .field { font-size:16px; }

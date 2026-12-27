@@ -142,3 +142,14 @@ dist
 /standalone/
 /.wasd/
 /standalone-test-results/
+
+# Public WASD site keeps the React app and dedicated Worker only
+/.sites-runtime/
+/.wrangler/
+/outputs/
+/src/supabase/
+/src/src/
+/src/utils/supabase/
+/src/*.md
+!/src/Attributions.md
+/src/guidelines/

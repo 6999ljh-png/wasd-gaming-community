@@ -1,5 +1,5 @@
 // Never cache a signed-in page, an API response or a chat history.
-const CACHE = 'wasd-offline-v2';
+const CACHE = 'wasd-offline-online-v1';
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.add('/offline.html')));

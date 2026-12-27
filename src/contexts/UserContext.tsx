@@ -1,13 +1,10 @@
 import { createContext, useCallback, useContext, useRef, useState, ReactNode, useEffect, type Dispatch, type SetStateAction } from 'react';
-import { getSupabaseClient } from '../utils/supabase/client';
-import { sample, standalone, slot } from '../utils/runtime';
 import { useLanguage } from './LanguageContext';
 import { communityApi } from '../utils/communityApi';
 
 export interface UserData {
   id: string;
   name: string;
-  email: string;
   avatar: string;
   bio?: string;
   level: number;
@@ -23,149 +20,92 @@ export interface UserData {
   accessToken?: string;
 }
 
-type Session = { user: { id: string }; access_token: string; sample?: boolean };
-
+interface Session {
+  id:string|null;
+  site?:boolean;
+}
 interface UserContextType {
-  isSample: boolean;
-  localLogin: (action: 'login' | 'signup' | 'demo', body?: object) => Promise<boolean>;
-  logout: () => Promise<void>;
-  recovery: boolean;
-  closeRecovery: () => void;
-  restoreSession: (session: Session | null) => Promise<boolean>;
   currentUser: UserData | null;
-  setCurrentUser: Dispatch<SetStateAction<UserData | null>>;
+  setCurrentUser: Dispatch<SetStateAction<UserData|null>>;
+  siteAvailable: boolean;
+  login: (action:'signup'|'login'|'claim',data:object)=>Promise<void>;
+  logout: ()=>Promise<void>;
+  removeAccount:(password:string)=>Promise<void>;
 }
 
-const UserContext = createContext<UserContextType | undefined>(undefined);
+const UserContext=createContext<UserContextType|undefined>(undefined);
 
-export function UserProvider({ children }: { children: ReactNode }) {
-  const [currentUser, setCurrentUser] = useState<UserData | null>(null);
-  const [isCheckingAuth, setIsCheckingAuth] = useState(true);
-
-  const [isSample, setSample] = useState(false);
-  const [recovery, setRecovery] = useState(false);
-  const { t } = useLanguage();
-  const account = useRef<{ id: string; token: string; ready: Promise<boolean> } | null>(null);
-
-  // Password sign-in and the auth listener can report the same session together.
-  // Share one profile request and discard responses belonging to a previous login.
-  const restoreSession = useCallback((session: Session | null): Promise<boolean> => {
-    setSample(Boolean(session?.sample));
-    if (!session) {
-      account.current = null;
+export function UserProvider({children}:{children:ReactNode}) {
+  const [currentUser,setCurrentUser]=useState<UserData|null>(null);
+  const [siteAvailable,setSiteAvailable]=useState(false);
+  const [checking,setChecking]=useState(true);
+  const [failed,setFailed]=useState(false);
+  const serial=useRef(0);
+  const { t,l }=useLanguage();
+  const restore=useCallback(async(data?:Session)=>{
+    const request=++serial.current;
+    const session=data??await communityApi<Session>('','/session');
+    if (request!==serial.current) return;
+    setSiteAvailable(!!session.site);
+    if(!session.id) {setCurrentUser(null);return;}
+    const profile=await communityApi<{user:UserData}>('','/auth/user');
+    if (request!==serial.current) return;
+    if(session.id!==profile.user.id) throw Error('Login changed');
+    setCurrentUser({...profile.user,accessToken:'session'});
+    setFailed(false);
+  },[]);
+  useEffect(()=>{
+    function recheck() {
       setCurrentUser(null);
-      return Promise.resolve(false);
+      void restore().catch(()=>setFailed(true));
     }
-
-    const { user: { id }, access_token: token } = session;
-    const existing = account.current;
-    if (existing?.id === id) {
-      if (existing.token !== token) {
-        existing.token = token;
-        setCurrentUser(prev => prev?.id === id ? { ...prev, accessToken: token } : prev);
-      }
-      return existing.ready;
-    }
-
-    setCurrentUser(null);
-    const next = { id, token, ready: Promise.resolve(false) };
-    account.current = next;
-    next.ready = communityApi<{ user: UserData }>(token, '/auth/user')
-      .then(({ user }) => {
-        if (account.current !== next) return false;
-        if (user.id !== id) throw new Error('Unexpected profile');
-        setCurrentUser({ ...user, accessToken: next.token });
-        if (window.location.hash.includes('access_token=')) {
-          window.history.replaceState(null, '', window.location.pathname + window.location.search);
-        }
-        return true;
-      })
-      .catch(() => {
-        if (account.current === next) account.current = null;
-        return false;
-      });
-    return next.ready;
-  }, []);
-
-  const localLogin = useCallback(async (action: 'login' | 'signup' | 'demo', body = {}) => {
-    const data = await communityApi<{ id: string; sample: boolean }>('', '/session/' + action, body);
-    localStorage.removeItem('wasd-out-' + slot);
-    const restored = await restoreSession({ user: { id: data.id }, access_token: 'local', sample: data.sample });
-    localStorage.setItem('wasd-account-' + slot, data.id);
-    return restored;
-  }, [restoreSession]);
-
-  const logout = useCallback(async () => {
-    if (standalone) {
-      await communityApi('', '/session/logout', {});
-      localStorage.setItem('wasd-out-' + slot, '1');
-      localStorage.setItem('wasd-account-' + slot, '');
-    } else {
-      const { error } = await getSupabaseClient().auth.signOut();
-      if (error) throw error;
-    }
-    await restoreSession(null);
-  }, [restoreSession]);
-
-  useEffect(() => {
-    if (standalone) {
-      let generation = 0;
-      const restore = async (initial = false) => {
-        const current = ++generation;
-        const data = await communityApi<{ id?: string; sample?: boolean }>('', '/session');
-        if (current !== generation) return;
-        if (data.id) await restoreSession({ user: { id: data.id }, access_token: 'local', sample: data.sample });
-        else if (initial && sample && !localStorage.getItem('wasd-out-' + slot)) await localLogin('demo');
-        else await restoreSession(null);
-      };
-      const changed = (event:StorageEvent) => {
-        if (event.key !== 'wasd-account-' + slot || event.newValue === account.current?.id) return;
-        // Drop the old tab's private data immediately, then re-check the HttpOnly cookie.
-        void restoreSession(null);
-        void restore().catch(() => {});
-      };
-      const expired = () => { if (account.current) void restore().catch(() => {}); };
-      window.addEventListener('storage',changed);
-      window.addEventListener('wasd-expired',expired);
-      void restore(true).catch(() => restoreSession(null)).finally(() => setIsCheckingAuth(false));
-      return () => {
-        ++generation;
-        window.removeEventListener('storage',changed);
-        window.removeEventListener('wasd-expired',expired);
-      };
-    }
-    const { data: { subscription } } = getSupabaseClient().auth.onAuthStateChange((event, session) => {
-      if (event === 'PASSWORD_RECOVERY') setRecovery(true);
-      void restoreSession(session).finally(() => setIsCheckingAuth(false));
-    });
-    return () => {
-      account.current = null;
-      subscription.unsubscribe();
+    const storage=(e:StorageEvent)=>{if(e.key==='wasd-account') recheck();};
+    window.addEventListener('storage',storage);
+    window.addEventListener('wasd-expired',recheck);
+    void restore().catch(()=>setFailed(true)).finally(()=>setChecking(false));
+    return ()=>{
+      ++serial.current;
+      window.removeEventListener('storage',storage);
+      window.removeEventListener('wasd-expired',recheck);
     };
-  }, [restoreSession, localLogin]);
-
-  if (isCheckingAuth) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-950">
-        <div className="text-center">
-          <div className="w-16 h-16 border-4 border-purple-600 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
-          <p className="text-slate-400">{t('common.loading')}</p>
-        </div>
-      </div>
-    );
+  },[restore]);
+  async function login(action:'signup'|'login'|'claim',data:object) {
+    const session=await communityApi<Session>('','/session/'+action,data);
+    await restore(session);
+    try { localStorage.setItem('wasd-account',session.id||''); } catch {}
   }
-
-  return (
-    <UserContext.Provider value={{ currentUser, setCurrentUser, restoreSession, localLogin, isSample, logout, recovery, closeRecovery: () => setRecovery(false) }}>
-      {children}
-    </UserContext.Provider>
-  );
+  function drop(site?:boolean) {
+    ++serial.current;
+    if(currentUser) {
+      sessionStorage.removeItem('wasd-duo:'+currentUser.id);
+      sessionStorage.removeItem('wasd-draft-'+currentUser.id);
+    }
+    setCurrentUser(null);
+    setSiteAvailable(false);
+    try { localStorage.setItem('wasd-account',''); } catch {}
+    if(site) location.assign('/signout-with-chatgpt?return_to=%2F');
+  }
+  async function logout() {
+    const reply=await communityApi<{site:boolean}>('','/session/logout',{});
+    drop(reply.site);
+  }
+  async function removeAccount(password:string) {
+    if(!currentUser) return;
+    const reply=await communityApi<{site:boolean}>('','/account',{confirm:currentUser.id,password},'DELETE');
+    drop(reply.site);
+  }
+  if(checking) return <main className="wrap site-main loading" aria-busy="true">{t('common.loading')}</main>;
+  return <UserContext.Provider value={{currentUser,setCurrentUser,siteAvailable,login,logout,removeAccount}}>
+    {failed && <div className="load-error" role="alert">
+      {l('暂时无法检查登录状态。','Could not check your session.','暫時無法確認登入狀態。')}
+      <button className="text-link" onClick={()=>location.reload()}>{l('重新连接','Reconnect','重新連線')}</button>
+    </div>}
+    {children}
+  </UserContext.Provider>;
 }
 
 export function useUser() {
-  const context = useContext(UserContext);
-  if (context === undefined) {
-    throw new Error('useUser must be used within a UserProvider');
-  }
+  const context=useContext(UserContext);
+  if (!context) throw Error('UserProvider missing');
   return context;
 }

@@ -1,4 +1,0 @@
-project_id = "wasd-gaming-community"
-
-[functions.make-server-b33c7dce]
-verify_jwt = true

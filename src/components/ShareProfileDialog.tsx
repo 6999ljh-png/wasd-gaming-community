@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import QRCode from 'react-qr-code';
 import { Download } from 'lucide-react';
 import { useHub } from '../contexts/HubContext';
-import { profileUrl, standalone } from '../utils/runtime';
+import { profileUrl } from '../utils/runtime';
 import { gameFor, gameTitle } from '../utils/games';
 import { Copy, Sheet, Spinner } from './Surface';
 
@@ -74,7 +74,6 @@ export function ShareProfileDialog() {
     <div hidden ref={code}><QRCode value={link} size={512} level="M"/></div>
     {failed ? <p role="alert" className="form-error">{errorText}</p> : !card ? <Spinner/> :
       <img className="card-image" src={card} alt={l('玩家名片','Player card','玩家名片')}/>}
-    {standalone && <p>{l('链接和二维码仅在能访问本服务的设备上有效。','The link and QR code require access to this server.','連結和 QR 碼僅在能存取此服務的裝置上有效。')}</p>}
     <div className="form-actions">
       <Copy text={link} label={l('复制链接','Copy link','複製連結')}/>
       {card && <a className="btn solid" href={card} download="WASD.png"><Download size={16}/>{l('保存名片','Save card','儲存名片')}</a>}

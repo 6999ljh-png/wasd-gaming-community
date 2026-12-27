@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Check } from 'lucide-react';
 import { useHub } from '../contexts/HubContext';
-import type { UserData } from '../contexts/UserContext';
+import { useUser, type UserData } from '../contexts/UserContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { games, gameTitle } from '../utils/games';
 import { GAME_ID_MAPPING } from '../utils/updateGamePreferences';
@@ -12,6 +12,10 @@ import { ImagePicker } from './CreatePostDialog';
 export function EditProfileDialog() {
   const { user, close, api, setCurrentUser, refresh, l, language, byId, notify, errorText } = useHub();
   const { t } = useLanguage();
+  const {siteAvailable,removeAccount}=useUser();
+  const [closing,setClosing]=useState(false);
+  const [password,setPassword]=useState('');
+  const [confirm,setConfirm]=useState('');
   const profile = user && (byId.get(user.id) || user);
   const [name,setName] = useState(profile?.name || '');
   const [bio,setBio] = useState(profile?.bio || '');
@@ -20,6 +24,28 @@ export function EditProfileDialog() {
   const [busy,setBusy] = useState(false);
   const [failure,setFailure] = useState(false);
   if (!user) return null;
+  if(closing) return <Sheet title={l('注销 WASD 账号','Delete WASD account','刪除 WASD 帳號')} onClose={()=>{if(!busy)close();}}>
+    <form className="stack" onSubmit={async e=>{
+      e.preventDefault();
+      if(confirm!==user.name||busy) return;
+      setBusy(true);
+      setFailure(false);
+      try {await removeAccount(password);close();if(!siteAvailable)location.replace('/');}
+      catch {setFailure(true);}
+      finally {setBusy(false);}
+    }}>
+      <p>{l('此操作会永久删除你的 WASD 资料、帖子、私信、活动和上传图片，无法恢复。','Your WASD profile, posts, messages, events and uploads will be permanently removed.','你的 WASD 資料、貼文、私訊、活動和上傳圖片將永久刪除。')}</p>
+      <label>{l('输入昵称确认','Type your nickname to confirm','輸入暱稱確認')} · {user.name}
+        <input className="field" required autoComplete="off" value={confirm} onChange={e=>setConfirm(e.target.value)}/></label>
+      {!siteAvailable&&<label>{t('auth.password')}
+        <input className="field" type="password" required autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>}
+      {failure&&<p role="alert" className="form-error">{l('请检查密码和网络连接。','Check your password and connection.','請檢查密碼與網路連線。')}</p>}
+      <div className="form-actions">
+        <button type="button" className="btn soft" onClick={()=>setClosing(false)} disabled={busy}>{l('取消','Cancel','取消')}</button>
+        <button className="btn soft danger-text" disabled={busy||confirm!==user.name}>{l('永久删除','Delete permanently','永久刪除')}</button>
+      </div>
+    </form>
+  </Sheet>;
   function toggle(key:string) {
     setPrefs(keys => keys.includes(key) ? keys.filter(k => k !== key) : [...keys,key]);
   }
@@ -58,6 +84,9 @@ export function EditProfileDialog() {
       </div>
       {failure && <p role="alert" className="form-error">{errorText}</p>}
       <button className="btn solid" disabled={busy || !name.trim()}>{busy ? <Spinner/> : <Check size={16}/>}{l('保存修改','Save changes','儲存變更')}</button>
+      <button className="text-link danger-text" type="button" disabled={busy} onClick={()=>{setFailure(false);setClosing(true);}}>
+        {l('注销 WASD 账号','Delete WASD account','刪除 WASD 帳號')}
+      </button>
     </form>
   </Sheet>;
 }

@@ -9,7 +9,8 @@ import { VirtualLobby } from './VirtualLobby';
 import { Portrait, Sprite } from './ui/portrait';
 import { useHub } from '../contexts/HubContext';
 import { games, gameMatches } from '../utils/games';
-import { sample, secondPlayer } from '../utils/runtime';
+import { queueLink } from '../utils/runtime';
+import { Copy } from './Surface';
 import '../styles/duo.css';
 
 export { sessionKey } from '../hooks/useDuo';
@@ -108,11 +109,10 @@ function Waiting({ options, cancel, leaving }: {
         <p>{t('duo.game.' + options.game)} · {t('duo.' + options.mode)}</p>
         <time>{[Math.floor(elapsed / 60), elapsed % 60].map(n => String(n).padStart(2, '0')).join(':')}</time>
         <button type="button" className="duo-secondary" onClick={cancel} disabled={leaving}>{t('match.cancel')}</button>
-        {sample && <div className="sample-pair">
-          <button type="button" className="duo-primary" onClick={() => window.open(secondPlayer(options.game,options.mode),'_blank','noopener')}>
-            {l('打开队友窗口','Open teammate window','開啟隊友視窗')}</button>
-          <small>{l('体验模式 · 在新窗口也点一次「开始匹配」','Sample mode · Start matchmaking in the new window too.','體驗模式 · 在新視窗也按一次「開始匹配」')}</small>
-        </div>}
+        <div className="queue-link">
+          <Copy label={l('复制匹配链接','Copy queue link','複製配對連結')} text={queueLink(options.game,options.mode)}/>
+          <small>{l('朋友点开后可加入同一公开队列。','Friends can join the same public queue.','朋友點開後可加入同一公開佇列。')}</small>
+        </div>
       </div>
       <div className="duo-feed">
         <h3>{t('match.browseForum')}</h3>

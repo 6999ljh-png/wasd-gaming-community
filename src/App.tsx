@@ -5,8 +5,6 @@ import { LanguageProvider } from './contexts/LanguageContext';
 import { UserProvider } from './contexts/UserContext';
 import { CommunityProvider } from './contexts/CommunityContext';
 import { HubProvider, useHub } from './contexts/HubContext';
-import { standalone } from './utils/runtime';
-import { missingHostedConfig, hostedUrl } from './utils/supabase/connection';
 import { registerServiceWorker } from './utils/registerServiceWorker';
 import { gameFor, gameTitle } from './utils/games';
 import { Navigation } from './components/Navigation';
@@ -55,7 +53,7 @@ function Content() {
 function Dialogs() {
   const { modal, close, user } = useHub();
   switch (modal) {
-    case 'auth': case 'signup': case 'password': return <AuthDialog key={modal}/>;
+    case 'auth': case 'signup': return <AuthDialog key={modal}/>;
     case 'search': return <SearchDialog/>;
     case 'submit': return <CreatePostDialog/>;
     case 'edit': return <EditProfileDialog/>;
@@ -94,11 +92,6 @@ function Shell() {
 
 export default function App() {
   useEffect(() => { registerServiceWorker(); },[]);
-  if (!standalone && (missingHostedConfig || !URL.canParse(hostedUrl))) {
-    return <main className="wrap site-main" role="alert">
-      <h1>WASD</h1><p>请核对部署环境中的 VITE_SUPABASE_URL 和 VITE_SUPABASE_ANON_KEY，然后重新构建。</p>
-    </main>;
-  }
   return <ThemeProvider><LanguageProvider><UserProvider>
     <HubProvider><CommunityProvider><Shell/></CommunityProvider></HubProvider>
   </UserProvider></LanguageProvider></ThemeProvider>;

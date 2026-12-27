@@ -1,0 +1,146 @@
+import { author, body, clean, first, id, iso, member, ownMedia, rate, requireThat, rows, run, stmt } from './db.mjs';
+
+const articles=`SELECT t.*,p.name,p.avatar,
+  (SELECT count(*) FROM comments WHERE post=t.id) AS comments,
+  (SELECT count(*) FROM votes WHERE post=t.id AND vote=1) AS likes,
+  (SELECT count(*) FROM votes WHERE post=t.id AND vote=-1) AS dislikes,
+  (SELECT vote FROM votes WHERE post=t.id AND player=?) AS mine
+  FROM posts t JOIN players p ON p.id=t.author `;
+
+function post(row,uid) {
+  return {id:row.id,author:author(row),userId:row.author,type:row.category,gameName:row.game,
+    title:row.title,content:row.content,images:JSON.parse(row.images),tags:JSON.parse(row.tags),
+    videoUrl:row.video,createdAt:iso(row.created),views:row.views,comments:row.comments,
+    likes:row.likes,dislikes:row.dislikes,likedBy:row.mine===1?[uid]:[],dislikedBy:row.mine===-1?[uid]:[]};
+}
+function reply(row) {
+  return {id:row.id,author:author(row),userId:row.author,createdAt:iso(row.created),content:row.content};
+}
+const replies=`SELECT t.*,p.name,p.avatar FROM comments t JOIN players p ON t.author=p.id `;
+const notify=`INSERT INTO notices(recipient,actor,target,kind,body,created)
+  SELECT author,?,id,?,?,? FROM posts WHERE id=? AND author<>? `;
+const emojis=['👍','😂','😭','🔥','💯','👏'];
+
+export function mountForum(app) {
+  app.get('/posts',async c=>{
+    const uid=c.get('user')||'';
+    const list=await rows(c.env.DB,articles+'ORDER BY t.created DESC LIMIT 500',uid);
+    return c.json({posts:list.map(t=>post(t,uid))});
+  });
+  app.post('/posts',async c=>{
+    const db=c.env.DB,uid=member(c);
+    const data=await body(c);
+    const title=clean(data.title,100),content=clean(data.content,5000),game=clean(data.gameName??'',80,true);
+    const video=clean(data.videoUrl??'',2048,true),category=data.type||'discussion';
+    requireThat(!video || (URL.canParse(video)&&new URL(video).protocol==='https:'));
+    requireThat(['team','discussion','guide','highlight'].includes(category));
+    requireThat(Array.isArray(data.tags??[]) && (data.tags??[]).length<=5);
+    const tags=[...new Set((data.tags??[]).map(t=>clean(t,20)))],images=data.images??[];
+    await ownMedia(db,uid,images);
+    await rate(db,'posts/'+uid,6);
+    const key='post:'+id();
+    const [,list]=await db.batch([
+      stmt(db,`INSERT INTO posts(id,author,category,game,title,content,images,tags,video,created) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+        key,uid,category,game,title,content,JSON.stringify(images),JSON.stringify(tags),video,Date.now()),
+      stmt(db,articles+'WHERE t.id=?',uid,key)
+    ]);
+    return c.json({post:post(list.results[0],uid)});
+  });
+  app.delete('/posts/:id',async c=>{
+    const db=c.env.DB, uid=member(c), key=c.req.param('id');
+    const [deleted]=await db.batch([
+      stmt(db,'DELETE FROM posts WHERE id=? AND author=? RETURNING id',key,uid),
+      stmt(db,'DELETE FROM notices WHERE target=? AND NOT EXISTS (SELECT 1 FROM posts WHERE id=?) AND target LIKE ?',
+        key,key,'post:%')
+    ]);
+    requireThat(deleted.results.length,403);
+    return c.json({success:true});
+  });
+  app.post('/posts/:id/view',async c=>{
+    const changed=await first(c.env.DB,'UPDATE posts SET views=views+1 WHERE id=? RETURNING views',c.req.param('id'));
+    requireThat(changed,404);
+    return c.json(changed);
+  });
+  app.get('/posts/:id/comments',async c=>{
+    const list=await rows(c.env.DB,replies+'WHERE t.post=? ORDER BY t.created,t.rowid LIMIT 1000',c.req.param('id'));
+    return c.json({comments:list.map(reply)});
+  });
+  app.post('/posts/:id/comments',async c=>{
+    const db=c.env.DB,uid=member(c),key=c.req.param('id'),cid='comment:'+id();
+    const content=clean((await body(c)).content,1000),now=Date.now();
+    await rate(db,'reply/'+uid,20);
+    const results=await db.batch([
+      stmt(db,`INSERT INTO comments(id,post,author,content,created)
+        SELECT ?,id,?,?,? FROM posts WHERE id=?`,cid,uid,content,now,key),
+      stmt(db,notify,uid,'comment',content.slice(0,100),now,key,uid),
+      stmt(db,replies+'WHERE t.id=?',cid)
+    ]);
+    const saved=results[2].results[0];
+    requireThat(saved,404);
+    return c.json({comment:reply(saved)});
+  });
+  app.delete('/comments/:comment',async c=>{
+    const uid=member(c);
+    const changed=await first(c.env.DB,`DELETE FROM comments WHERE id=? AND
+      (author=? OR post IN (SELECT id FROM posts WHERE author=?)) RETURNING id`,c.req.param('comment'),uid,uid);
+    requireThat(changed,403);
+    return c.json({success:true});
+  });
+  for (const [action,value] of [['like',1],['dislike',-1]]) app.post('/posts/:id/'+action,async c=>{
+    const db=c.env.DB,uid=member(c),key=c.req.param('id');
+    const result=await db.batch([
+      stmt(db,`INSERT INTO votes(post,player,vote) SELECT id,?,? FROM posts WHERE id=?
+        ON CONFLICT(post,player) DO UPDATE SET vote=CASE WHEN vote=excluded.vote THEN 0 ELSE excluded.vote END`,uid,value,key),
+      stmt(db,`DELETE FROM notices WHERE target=? AND actor=? AND kind='like'`,key,uid),
+      stmt(db,notify+`AND EXISTS(SELECT 1 FROM votes WHERE post=? AND player=? AND vote=1)`,uid,'like','',Date.now(),key,uid,key,uid),
+      stmt(db,articles+'WHERE t.id=?',uid,key)
+    ]);
+    const item=result.at(-1).results[0];
+    requireThat(item,404);
+    return c.json({likes:item.likes,dislikes:item.dislikes,isLiked:item.mine===1,isDisliked:item.mine===-1});
+  });
+  app.get('/bookmarks',async c=>{
+    const uid=member(c);
+    const bookmarks=await rows(c.env.DB,'SELECT post AS id FROM bookmarks WHERE player=? ORDER BY created DESC',uid);
+    return c.json({bookmarks});
+  });
+  app.post('/bookmarks/:id',async c=>{
+    const db=c.env.DB,uid=member(c),key=c.req.param('id');
+    const [changed]=await db.batch([
+      stmt(db,`INSERT INTO bookmarks(post,player,created) SELECT id,?,? FROM posts WHERE id=?
+        ON CONFLICT(player,post) DO UPDATE SET created=0 RETURNING created`,uid,Date.now(),key),
+      stmt(db,'DELETE FROM bookmarks WHERE player=? AND post=? AND created=0',uid,key)
+    ]);
+    requireThat(changed.results.length,404);
+    return c.json({isBookmarked:!!changed.results[0].created});
+  });
+  app.on(['GET','POST'],'/posts/:id/reactions',async c=>{
+    const db=c.env.DB,uid=c.get('user')||'',key=c.req.param('id');
+    if(c.req.method==='POST') {
+      member(c);
+      const {emoji}=await body(c);
+      requireThat(emojis.includes(emoji));
+      const changed=await first(db,`INSERT INTO reactions(post,player,emoji) SELECT id,?,? FROM posts WHERE id=?
+        ON CONFLICT(post,player,emoji) DO UPDATE SET enabled=1-enabled RETURNING enabled`,uid,emoji,key);
+      requireThat(changed,404);
+    }
+    const result=await rows(db,`SELECT emoji,COUNT(*) AS n, MAX(player=?) AS mine FROM reactions
+      WHERE post=? AND enabled=1 GROUP BY emoji`,uid,key);
+    const reactions=Object.fromEntries(result.map(r=>[r.emoji,{count:r.n,users:r.mine?[uid]:[]}]));
+    return c.json({reactions});
+  });
+  app.get('/notifications',async c=>{
+    const list=await rows(c.env.DB,`SELECT n.*,p.name,p.avatar FROM notices n JOIN players p ON p.id=n.actor
+      WHERE recipient=? ORDER BY n.created DESC,n.id DESC LIMIT 100`,member(c));
+    return c.json({notifications:list.map(n=>({id:String(n.id),type:n.kind,actorId:n.actor,
+      actorName:n.name,actorAvatar:n.avatar,targetId:n.target,content:n.body,timestamp:iso(n.created),read:!!n.seen}))});
+  });
+  app.post('/notifications/read-all',async c=>{
+    await run(c.env.DB,'UPDATE notices SET seen=1 WHERE recipient=? AND seen=0',member(c));
+    return c.json({success:true});
+  });
+  app.post('/notifications/:id/read',async c=>{
+    await run(c.env.DB,'UPDATE notices SET seen=1 WHERE recipient=? AND id=?',member(c),c.req.param('id'));
+    return c.json({success:true});
+  });
+}

@@ -134,9 +134,9 @@ button.score-line > span:last-child { font-weight:700; color:var(--primary); }
 .profile-columns .main-column { gap:17px; }
 
 /* The same controls in the queue and match room */
-.sample-pair { margin-top:6px; text-align:center; width:min(100%,305px); }
-.sample-pair .duo-primary { background:var(--purple); color:white; }
-.sample-pair small { display:block; color:var(--duo-mute); font-size:12px; margin-top:8px; }
+.queue-link { margin-top:6px; text-align:center; width:min(100%,305px); }
+.queue-link .btn { background:var(--purple); color:white; }
+.queue-link small { display:block; color:var(--duo-mute); font-size:12px; margin-top:8px; }
 .queue-stories > div { padding:15px 0; border-top:1px solid var(--duo-border); }
 .queue-stories small { display:flex; align-items:center; gap:8px; font-size:12px; }
 .queue-stories time { margin-left:auto; }
@@ -254,3 +254,5 @@ button.score-line > span:last-child { font-weight:700; color:var(--primary); }
   .friends-tools .chips button { padding-inline:5px; font-size:12px; }
   .game-card > span:last-child svg { display:none; }
 }
+
+@media(max-width: 600px) { .sign-up-word { display:none; } }

@@ -1,7 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { communityApi, CommunityError } from '../utils/communityApi';
-import { getSupabaseClient } from '../utils/supabase/client';
-import { standalone, apiBase } from '../utils/runtime';
 import { useUser } from './UserContext';
 import { useHub } from './HubContext';
 
@@ -57,7 +55,7 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
   const [chatId, openChat] = useState<string | null>(null);
   const [matchVersion, setMatchVersion] = useState(0);
   const [messageVersion, setMessageVersion] = useState(0);
-  const [connected, setConnected] = useState(false);
+  const connected = false;
   const friendsRequest = useRef(0);
   const inboxRequest = useRef(0);
   const readDuringRefresh = useRef(new Set<string>());
@@ -135,37 +133,36 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
         void refreshInbox();
       }
     };
-    const connection = (online: boolean) => {
-      if (!active) return;
-      setConnected(online);
-      if (online) {
-        setMatchVersion(n => n + 1);
-        setMessageVersion(n => n + 1);
-      }
+    // Matching and open conversations already refresh every 2–3 seconds.
+    // Only fetch other screens on changes, pausing the idle check for hidden tabs.
+    type Update = {friends:number;latest:number|null;unread:number;notice:number|null;post:number|null};
+    let prior:Update|undefined;
+    let waiting=false;
+    const check=async()=>{
+      if(document.hidden || waiting || !active) return;
+      waiting=true;
+      try {
+        const next=await communityApi<Update>(token,'/updates');
+        if(prior) {
+          if(prior.friends!==next.friends) signal('friends');
+          if(prior.latest!==next.latest || prior.unread!==next.unread) signal('message');
+          if(prior.notice!==next.notice || prior.post!==next.post) signal('community');
+        }
+        prior=next;
+      } catch { /* The next refresh retries transient errors. */ }
+      finally {waiting=false;}
     };
-    let stop: () => void;
-    if (standalone) {
-      const stream = new EventSource(apiBase + '/signals');
-      stream.onmessage = event => signal(event.data);
-      stream.onopen = () => connection(true);
-      stream.onerror = () => connection(false);
-      stop = () => stream.close();
-    } else {
-      const supabase = getSupabaseClient();
-      const channel = supabase.channel('community:' + userId)
-        .on('postgres_changes', {
-          event: '*', schema: 'public', table: 'wasd_signals', filter: 'user_id=eq.' + userId,
-        }, event => { if ('type' in event.new) signal(event.new.type); })
-        .subscribe(status => connection(status === 'SUBSCRIBED'));
-      stop = () => { void supabase.removeChannel(channel); };
-    }
+    void check();
+    const updates=setInterval(check,6500);
+    document.addEventListener('visibilitychange',check);
     return () => {
       active = false;
       clearInterval(presenceTimer);
       clearInterval(refreshTimer);
       clearTimeout(communityTimer);
       document.removeEventListener('visibilitychange', sync);
-      stop();
+      clearInterval(updates);
+      document.removeEventListener('visibilitychange',check);
     };
   }, [userId, token, refresh, refreshInbox, refreshHub]);
 

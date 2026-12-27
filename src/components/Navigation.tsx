@@ -23,7 +23,7 @@ export function Navigation() {
   const { user, page, go, open, notes, l, notify, errorText, member } = useHub();
   const { t, language, setLanguage } = useLanguage();
   const { theme, toggleTheme } = useTheme();
-  const { isSample, logout } = useUser();
+  const { logout } = useUser();
   const { friends, unread } = useCommunity();
   const [menu, setMenu] = useState(false);
   const area = useRef<HTMLDivElement>(null);
@@ -81,14 +81,14 @@ export function Navigation() {
         {user && <button className="tool bell" aria-label={l('通知','Notifications','通知')} onClick={() => open('notifications')}>
           <Bell size={20}/>{alerts > 0 && <i title={String(alerts)} aria-hidden="true"/>}
         </button>}
-        {!user && <button className="btn soft sign" onClick={() => open('auth')}>{t('auth.login')}</button>}
+        {!user && <button className="btn soft sign" onClick={() => open('auth')} aria-label={l('登录或注册','Sign in or register','登入或註冊')}>{t('auth.login')}<span className="sign-up-word"> / {t('auth.signup')}</span></button>}
         <div ref={area} className="account-menu">
           <button className="menu-toggle" aria-label={user?.name || l('菜单','Menu','選單')} aria-expanded={menu} onClick={() => setMenu(!menu)}>
             {user ? <><Portrait size={35} name={user.name} avatar={user.avatar} online /><ChevronDown size={14}/></> : <Menu size={20}/>}
           </button>
           {menu && <div className="flyout" onClick={() => setMenu(false)}>
             {user && <div className="fly-title"><b>{user.name}</b>
-              <small>{isSample ? l('体验账号','Sample account','體驗帳號') : 'LV. ' + user.level}</small></div>}
+              <small>{'LV. ' + user.level}</small></div>}
             <button onClick={() => visit('personal')}><CircleUserRound/>{t('auth.profile')}</button>
             {user && <button onClick={() => open('edit')}><SquarePen/>{t('personal.editProfile')}</button>}
             <button onClick={() => visit('bookmarks')}><Bookmark/>{l('我的收藏','Saved','我的收藏')}</button>
