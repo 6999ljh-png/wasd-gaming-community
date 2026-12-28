@@ -119,6 +119,12 @@
 .duo-player p.is-ready, .duo-shared p { color: #74e5c4; }
 .duo-hint { color: var(--duo-mute); font-size: 13px; margin: 0; }
 .duo-shared { border-radius: 12px; background: #51ccaf11; border: 1px solid #51ccaf46; padding: 14px; }
+/* Keep room actions under the same finger when a peer confirms. */
+.duo-team > .duo-section-label { min-height:32px; }
+.duo-confirm > .duo-shared { min-height:110px; display:flex; flex-direction:column; justify-content:center; }
+.duo-shared.duo-awaiting { background:#ffcf5e0a; border-color:#ffd36939; }
+.duo-shared.duo-awaiting p { color:#ffda86; }
+.duo-shared.duo-awaiting > span { color:#cbcddd; }
 .duo-shared p { font-weight: 600; gap: 6px; font-size: 15px; }
 .duo-shared > span, .duo-shared small { display: block; margin-top: 7px; font-size: 13px; color: #accfc9; }
 .duo-shared button { font-size: 15px; color: white; gap: 10px; margin-top: 4px; width: 100%; justify-content: space-between; }

@@ -1,3 +1,4 @@
+import { forgetPair, forgetPlayer } from './recent.mjs';
 import { signal } from './live.mjs';
 import { body, first, id, isId, iso, member, rate, requireThat, rows, run, stmt } from './db.mjs';
 
@@ -15,14 +16,15 @@ const requestsRead=`SELECT r.id,r.sender,r.recipient,r.created,p.id AS peer,p.na
 
 export async function socialInfo(db,uid) {
   const [prefs,requests,blocked]=await db.batch([
-    stmt(db,`SELECT show_presence,allow_requests,allow_invites FROM players WHERE id=?`,uid),
+    stmt(db,`SELECT show_presence,allow_requests,allow_invites,remember_teammates FROM players WHERE id=?`,uid),
     stmt(db,requestsRead,uid,uid,uid,Date.now()),
     stmt(db,`SELECT p.id,p.name,p.avatar FROM blocks b JOIN players p ON p.id=b.peer
       WHERE b.player=? ORDER BY b.created DESC`,uid)
   ]);
   const me=prefs.results[0];
   requireThat(me,401);
-  return {presence:!!me.show_presence,allowRequests:!!me.allow_requests,allowInvites:!!me.allow_invites,blocked:blocked.results,
+  return {presence:!!me.show_presence,allowRequests:!!me.allow_requests,allowInvites:!!me.allow_invites,
+    rememberTeammates:!!me.remember_teammates,blocked:blocked.results,
     requests:requests.results.map(r=>({id:r.id,userId:r.peer,name:r.name,avatar:r.avatar,
       incoming:r.recipient===uid,createdAt:iso(r.created)}))};
 }
@@ -93,8 +95,9 @@ export function mountSocial(app) {
   app.delete('/friends/:peer',async c=>{
     const uid=member(c),peer=c.req.param('peer');
     requireThat(isId(peer)&&uid!==peer);
-    const [removed,,left]=await c.env.DB.batch([
+    const [removed,,,left]=await c.env.DB.batch([
       stmt(c.env.DB,'DELETE FROM friends WHERE a=? AND b=?',...pair(uid,peer)),
+      forgetPair(c.env.DB,uid,peer,true),
       ...evict(c.env.DB,uid,peer,true)
     ]);
     if(removed.meta.changes)signal(c,'friends',uid,peer);
@@ -102,15 +105,24 @@ export function mountSocial(app) {
     return c.json({success:true});
   });
   app.put('/privacy',async c=>{
-    const uid=member(c),db=c.env.DB,{presence,allowRequests,allowInvites}=await body(c);
-    requireThat(typeof presence==='boolean'&&typeof allowRequests==='boolean'&&
-      (allowInvites===undefined||typeof allowInvites==='boolean'));
-    const commands=[stmt(db,`UPDATE players SET show_presence=?,allow_requests=?,allow_invites=COALESCE(?,allow_invites)
-      WHERE id=?`,+presence,+allowRequests,allowInvites===undefined?null:+allowInvites,uid)];
+    const uid=member(c),db=c.env.DB,{presence,allowRequests,allowInvites,rememberTeammates}=await body(c);
+    // Older clients send the original pair together. New clients only write
+    // the switch they changed so stale settings cannot undo another device's choice.
+    const prefs=[presence,allowRequests,allowInvites,rememberTeammates];
+    requireThat(prefs.some(x=>x!==undefined)&&prefs.every(x=>x===undefined||typeof x==='boolean'));
+    const commands=[stmt(db,`UPDATE players SET show_presence=COALESCE(?,show_presence),
+      allow_requests=COALESCE(?,allow_requests),allow_invites=COALESCE(?,allow_invites),
+      remember_teammates=COALESCE(?,remember_teammates) WHERE id=?`,...prefs.map(x=>x===undefined?null:+x),uid)];
     if(allowInvites===false)commands.push(stmt(db,'DELETE FROM duo_invites WHERE recipient=? RETURNING sender',uid));
-    const [,removed]=await db.batch(commands);
-    if(removed?.results.length)signal(c,'party',...removed.results.map(row=>row.sender));
-    signal(c,'friends',uid);
+    const affected=commands.length;
+    if(rememberTeammates===false)commands.push(
+      stmt(db,'SELECT player FROM recent_teammates WHERE peer=? ORDER BY paired_at DESC LIMIT 20',uid),
+      stmt(db,'UPDATE seats SET keep_recent=0 WHERE player=?',uid),
+      forgetPlayer(db,uid)
+    );
+    const result=await db.batch(commands);
+    if(allowInvites===false&&result[1].results.length)signal(c,'party',...result[1].results.map(row=>row.sender));
+    signal(c,'friends',uid,...(result[affected]?.results||[]).map(r=>r.player));
     return c.json({success:true});
   });
   app.post('/blocks',async c=>{
@@ -122,10 +134,11 @@ export function mountSocial(app) {
       stmt(db,'DELETE FROM friends WHERE a=? AND b=?',...pair(uid,peer)),
       stmt(db,'DELETE FROM friend_requests WHERE '+pairWhere,uid,peer,uid,peer),
       stmt(db,'DELETE FROM notices WHERE (actor=? AND recipient=?) OR (actor=? AND recipient=?)',peer,uid,uid,peer),
+      forgetPair(db,uid,peer),
       ...evict(db,uid,peer)
     ]);
     if(changes[0].meta.changes)signal(c,'friends',uid);
-    if(changes[1].meta.changes||changes[2].meta.changes)signal(c,'friends',peer);
+    if(changes[1].meta.changes||changes[2].meta.changes||changes[4].meta.changes)signal(c,'friends',peer);
     if(changes.at(-1).results.length)signal(c,'match',uid,peer);
     return c.json({success:true});
   });

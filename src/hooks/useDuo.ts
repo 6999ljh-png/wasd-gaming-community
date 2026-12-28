@@ -23,6 +23,7 @@ export interface Room extends Options {
   ticketId: string;
   matchId: string;
   privateRoom: boolean;
+  remembered: boolean;
   ready: boolean;
   readyUntil: string | null;
   opponent: {
@@ -144,7 +145,7 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
     setPending('resume');
     setNotice('');
     sync();
-  },[ended,userId,sync,userId]);
+  },[ended,userId,sync]);
 
   function join(options: Options) {
     if (ticket.current || closing.current) return;
@@ -211,10 +212,10 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
     });
   }
 
-  async function ready(gameTag: string) {
+  async function ready(gameTag: string, remember: boolean) {
     setPending('ready');
     try {
-      await update('ready', { gameTag });
+      await update('ready', { gameTag, remember });
     } catch {
       if (ticket.current) setNotice('duo.readyFailed');
       setPending(null);
@@ -222,7 +223,7 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
   }
 
   return {
-    match, pending, notice, disconnected, join, leave, ready, resume, ended,
+    match, pending, notice, disconnected, join, leave, ready, resume, ended, refresh:sync,
     send: (message: OutgoingMessage) => update('message', message),
   };
 }

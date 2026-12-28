@@ -1,20 +1,26 @@
 import { useEffect, useState } from 'react';
-import { MessageCircle, Search, Send, UserMinus, UserPlus, UserRoundCheck, ShieldCheck } from 'lucide-react';
+import { History, MessageCircle, Search, Send, UserMinus, UserPlus, UserRoundCheck, ShieldCheck } from 'lucide-react';
 import { useCommunity, type Friend } from '../contexts/CommunityContext';
 import { useHub } from '../contexts/HubContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { gameFor, gameTitle } from '../utils/games';
 import { Blank, Copy, Spinner } from './Surface';
 import { InviteButton } from './Party';
+import { RecentTeammates } from './RecentTeammates';
 import { SyncMode } from './SyncMode';
 import { Portrait } from './ui/portrait';
 
 export function FriendsPage() {
-  const { user, open, go, l, language, byId, run, busy, notify } = useHub();
+  const { user, open, go, l, language, byId, run, busy, notify, id } = useHub();
   const { friends, social, answer, remove, add, unread, openChat, loading, loadFailed, refresh } = useCommunity();
   const { t } = useLanguage();
   const [online,setOnline] = useState(false);
   const [query,setQuery] = useState('');
+  const recent=id==='recent';
+  function list(onlyOnline:boolean) {
+    if(recent)go('friends');
+    setOnline(onlyOnline);
+  }
   const [removed,setRemoved] = useState<Friend>();
   const search = query.trim().toLowerCase();
   const rows = friends.filter(f => (!online || f.status !== 'offline') && (f.name.toLowerCase().includes(search) || f.id.includes(search)));
@@ -29,7 +35,7 @@ export function FriendsPage() {
     <div className="page-title"><div><h1>{l('我的好友','Friends','我的好友')}</h1><SyncMode/></div>
       <button className="btn solid" onClick={() => open('add')}><UserPlus size={17}/>{t('friends.addFriend')}</button>
     </div>
-    {!!social.requests.length&&<section className="pane invitations">
+    {!recent&&!!social.requests.length&&<section className="pane invitations">
       <h2><UserRoundCheck size={19}/>{l('好友申请','Friend requests','好友申請')}<small>{social.requests.length}</small></h2>
       {[...social.requests].sort((a,b)=>+b.incoming-+a.incoming).map(r=>{
         const act=(action:'accept'|'decline'|'cancel')=>run(r.id,async()=>{
@@ -51,15 +57,20 @@ export function FriendsPage() {
         </div>;
       })}
     </section>}
-    <div className="friends-tools">
+    <div className="friends-tools friend-filters">
       <div className="chips">
-        <button aria-pressed={!online} onClick={() => setOnline(false)}>{l('全部','All')} · {friends.length}</button>
-        <button aria-pressed={online} onClick={() => setOnline(true)}>{t('friends.online')} · {friends.filter(f => f.status !== 'offline').length}</button>
+        <button aria-pressed={!recent&&!online} onClick={() => list(false)}>{l('全部','All')} · {friends.length}</button>
+        <button aria-pressed={!recent&&online} onClick={() => list(true)}>{t('friends.online')} · {friends.filter(f => f.status !== 'offline').length}</button>
+        <button className="recent-tab" aria-pressed={recent} onClick={()=>go('friends','recent')}>
+          <History size={15}/>{l('最近队友','Recent teammates','最近隊友')}
+        </button>
       </div>
-      <label className="search-input"><Search size={17}/><input type="search" value={query} onChange={e => setQuery(e.target.value)}
-        placeholder={l('搜索昵称或 ID','Search by name or ID','搜尋暱稱或 ID')}/></label>
-      <Copy label={l('复制我的 ID','Copy my ID','複製我的 ID')} text={user.id}/>
+      {!recent&&<><label className="search-input"><Search size={17}/><input type="search" value={query} onChange={e => setQuery(e.target.value)}
+        aria-label={l('搜索昵称或 ID','Search by name or ID','搜尋暱稱或 ID')}
+        placeholder={l('昵称或 ID','Name or ID','暱稱或 ID')}/></label>
+      <Copy label={l('复制我的 ID','Copy my ID','複製我的 ID')} text={user.id}/></>}
     </div>
+    {recent?<RecentTeammates/>:<>
     {removed && <div className="undo-row" role="status">
       {l('已删除好友 ','Removed ','已刪除好友 ')}{removed.name}
       <button className="text-link" disabled={busy.includes(removed.id)} onClick={() => run(removed.id,async () => {
@@ -84,6 +95,7 @@ export function FriendsPage() {
             onClick={() => run(friend.id,async () => { await remove(friend.id); setRemoved(friend); })}><UserMinus size={17}/></button>
         </div>;
       })}</div>}
+    </>}
     <button className="privacy-link" onClick={()=>go('privacy')}><ShieldCheck size={16}/>{l('隐私设置与黑名单','Privacy & blocked players','隱私設定與黑名單')}</button>
   </div>;
 }

@@ -1,0 +1,120 @@
+/* The same history is available under Friends and from duo setup. */
+.chips .recent-tab, .recent-summary, .recent-summary span, .recent-clear, .recent-filters, .recent-person,
+.recent-profile, .recent-details, .recent-tip, .duo-recent-entry, .recent-consent { display:flex; align-items:center; }
+.friend-filters .recent-tab { gap:6px; }
+.friend-filters .chips { min-width:0; }
+.friend-filters .chips button { min-height:36px; }
+.duo-recent-entry {
+  gap:6px; flex:none; margin-left:auto; color:#cec1ff; border-radius:10px; padding:8px 11px;
+  font-size:13px; font-weight:600; background:#9f7fff19; align-self:flex-start;
+}
+.duo-recent-entry:hover { background:#9f7fff32; }
+.duo-heading .duo-recent-entry+.duo-close { margin-left:0; }
+.recent-consent { width:fit-content; gap:8px; font-size:13px; line-height:1.5; color:#d4ccec; min-height:30px; cursor:pointer; }
+.recent-consent input[type=checkbox] { width:17px; height:17px; accent-color:#8458f5; cursor:pointer; flex:none; }
+.recent-consent input:focus-visible { outline:2px solid #c4b5fd; outline-offset:2px; }
+
+.recent-area { display:grid; gap:16px; min-width:0; margin-top:-6px; grid-template-columns:minmax(0,1fr); }
+.recent-toolbar { display:grid; gap:12px; align-items:center; grid-template-columns:minmax(0,1fr); }
+.recent-summary { justify-content:space-between; font-size:13px; color:var(--muted); gap:10px; }
+.recent-summary span, .recent-clear { gap:6px; line-height:1.6; }
+.recent-summary svg { color:var(--primary); }
+.recent-clear { min-height:34px; padding-inline:4px; color:var(--muted); }
+.recent-clear svg { color:inherit; }
+.recent-clear:hover, .recent-row .recent-forget:hover { color:var(--red); }
+.recent-filters { gap:12px; }
+.recent-filters .search-input { flex:1; min-width:0; max-width:380px; }
+.recent-games { display:flex; align-items:center; position:relative; max-width:44%; }
+.recent-games select {
+  border:1px solid var(--edge); color:var(--body); font-size:14px; padding:8px 32px 8px 12px;
+  border-radius:11px; background:var(--inset); height:44px; width:100%; appearance:none; text-overflow:ellipsis;
+}
+.recent-games svg { position:absolute; right:10px; pointer-events:none; color:var(--muted); }
+.recent-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; }
+.recent-grid .recent-row { padding:17px; display:flex; flex-direction:column; gap:15px; justify-content:space-between; }
+.recent-person { gap:8px; min-width:0; }
+.recent-profile { flex:1; min-width:0; gap:12px; text-align:left; }
+.recent-profile>span:last-child, .recent-game { min-width:0; flex:1; }
+.recent-profile strong, .recent-game strong {
+  display:block; font-weight:650; font-size:16px; color:var(--ink);
+  overflow:hidden; white-space:nowrap; text-overflow:ellipsis; line-height:1.45;
+}
+.recent-profile:hover strong { color:var(--primary); }
+.recent-profile time, .recent-game small { display:block; font-size:12px; color:var(--muted); margin-top:2px; }
+.recent-row .recent-dm { color:var(--primary); background:var(--tint); width:34px; height:34px; }
+.recent-row .recent-forget { color:var(--muted); width:32px; height:34px; margin-right:-5px; }
+.recent-details {
+  padding-top:13px; border-top:1px solid var(--line); gap:10px; min-width:0;
+}
+.recent-game strong { font-size:14px; }
+.recent-game small { line-height:1.45; }
+.recent-details .game-icon { flex:none; width:40px; height:40px; border-radius:10px; }
+.recent-details .friend-add, .recent-details .recent-again {
+  font-size:13px; border-radius:10px; padding:8px 13px; gap:6px; min-height:38px; white-space:nowrap;
+}
+.recent-details .friend-action { max-width:46%; }
+.recent-details .friend-add { background:var(--tint); color:var(--primary); border:1px solid color-mix(in srgb,var(--primary) 24%,transparent); }
+.recent-details .friend-add:hover { background:var(--purple); color:white; }
+.recent-details .friend-add:disabled { color:var(--good); background:transparent; border-color:var(--line); opacity:1; }
+.recent-details .community-error { color:var(--red); font-size:12px; padding-top:6px; }
+.recent-tip { gap:7px; justify-content:center; color:var(--muted); font-size:13px; text-align:center; line-height:1.6; }
+.recent-prompt strong { display:block; overflow-wrap:anywhere; margin-bottom:7px; color:var(--ink); }
+.recent-empty { text-align:center; display:flex; flex-direction:column; align-items:center; gap:13px; padding:42px 22px; }
+.recent-empty>div { background:var(--tint); padding:15px; color:var(--primary); border-radius:20px; }
+.recent-empty p { color:var(--muted); max-width:355px; line-height:1.7; }
+.recent-empty .btn { margin-top:6px; }
+
+html.light .page-title .sync-mode[data-live=true] { color:#047858; }
+html.light .recent-row .friend-add:disabled { color:#057653; }
+@media(min-width:875px) {
+  .recent-toolbar:has(.recent-filters) { grid-template-columns:minmax(0,1fr) minmax(310px,42%) auto; gap:18px; }
+  .recent-toolbar:has(.recent-filters) .recent-summary { display:contents; }
+  .recent-filters { grid-row:1; grid-column:2; justify-content:flex-end; }
+}
+@media(max-width:1110px) { .recent-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:850px) {
+  .friend-filters.friends-tools { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:12px 9px; }
+  .friend-filters.friends-tools .chips { grid-column:1/-1; gap:6px; }
+  .friend-filters.friends-tools .search-input { width:100%; order:0; }
+  .friend-filters.friends-tools .btn { min-height:44px; padding:7px 12px; font-size:13px; }
+}
+@media(max-width:735px) { .recent-grid { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:600px) {
+  .recent-area { gap:12px; margin-top:-10px; }
+  .recent-grid { gap:12px; }
+  .recent-grid .recent-row { padding:14px 16px; gap:13px; }
+  .recent-filters { gap:9px; }
+  .recent-games select { font-size:16px; }
+  .recent-tip { font-size:12px; align-items:flex-start; text-align:left; }
+  .recent-tip svg { margin-top:2px; }
+  .duo-heading .duo-recent-entry { padding:6px 8px; font-size:12px; gap:4px; }
+  .duo-idle .duo-heading:has(.duo-recent-entry) p {
+    position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap;
+  }
+  .duo-heading .duo-recent-entry, .duo-heading .duo-recent-entry+.duo-close { align-self:center; }
+  .recent-consent { font-size:12px; min-height:26px; }
+  .duo-confirm form:has(.recent-consent) { gap:6px; }
+  .duo-lobby:has(.recent-consent) .community-chat { height:clamp(188px,100dvh - 530px,335px); }
+}
+@media(max-width:374px) {
+  .friend-filters.friends-tools .chips { gap:2px; }
+  .friend-filters.friends-tools .chips button { font-size:12px; padding-inline:7px; }
+  .friend-filters.friends-tools .btn { padding-inline:8px; font-size:12px; }
+  .recent-summary { font-size:12px; gap:4px; }
+  .recent-grid .recent-row { padding:13px; }
+  .recent-details { gap:7px; }
+  .recent-details .game-icon { width:34px; height:34px; }
+  .recent-details .recent-again, .recent-details .friend-add { font-size:12px; padding:8px 10px; gap:5px; }
+  html:lang(en) .recent-details button svg, .duo-heading .duo-recent-entry span { display:none; }
+  .duo-heading .duo-recent-entry { padding:8px; }
+  .recent-game small { font-size:11px; }
+}
+
+.duo-section-label .recent-saved {
+  display:inline-flex; align-items:center; gap:5px; line-height:1.45; font-size:12px;
+  min-height:32px; padding:5px 7px; background:#9a76ff18; border-radius:9px; color:#cdbbff;
+}
+.duo-section-label .recent-saved:hover { background:#9a76ff2d; }
+@media(max-width:374px) {
+  .duo-section-label .recent-saved { font-size:11px; gap:3px; padding-inline:5px; }
+}

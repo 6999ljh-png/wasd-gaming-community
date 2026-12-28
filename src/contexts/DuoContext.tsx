@@ -18,7 +18,7 @@ function useDuoState() {
   const active=match.status!=='idle'||!!current||!!pending;
   const roomId=match.status==='found'?match.matchId:null;
   // Drafts live only in this mounted account and room, never in localStorage.
-  const drafts=useMemo(()=>({tag:'',message:''}),[roomId]);
+  const drafts=useMemo(()=>({tag:'',message:'',remember:true}),[roomId]);
   const previousInvite=useRef(outgoing);
   const [acceptedTicket,setAcceptedTicket]=useState<string>();
   const sentMessage=l('邀请已发送，等待好友接受','Invite sent. Waiting for your friend.','已送出邀請，等待好友接受');

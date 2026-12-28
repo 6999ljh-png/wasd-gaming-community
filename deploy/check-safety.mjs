@@ -98,8 +98,19 @@ export function localSafety() {
       const lobby=await request(headers,'/match/status?ticketId='+privateRoom.ticketId);
       assert.equal(lobby.opponent.id,id);
       assert.equal(lobby.privateRoom,true);
+      const ready={matchId:lobby.matchId,remember:true,gameTag:'local-only'};
+      await request(peer,'/match/ready',{...ready,ticketId:host.party.current.ticketId});
+      await mine('match');
+      assert.deepEqual((await request(headers,'/match/recent')).teammates,[]);
+      await request(headers,'/match/ready',{...ready,ticketId:privateRoom.ticketId});
+      await mine('friends');
       await request(headers,'/match/leave',{ticketId:privateRoom.ticketId});
       await mine('match');
+      const history=await request(headers,'/match/recent');
+      assert.equal(history.teammates.length,1);
+      assert.equal(history.teammates[0].peer,id);
+      assert.equal(history.teammates[0].region,'asia');
+      assert.equal(JSON.stringify(history).includes(ready.gameTag),false);
       const now=await request(peer,'/friends');
       assert.equal(now.friends[0].id,uid);
       assert.equal(now.requests.length,0);
@@ -127,6 +138,7 @@ export function localSafety() {
       await theirs('closed:4001');
       assert.equal((await request(peer,'/session')).id,null);
       assert.equal((await request(headers,'/posts')).posts.length,0);
+      assert.deepEqual((await request(headers,'/match/recent')).teammates,[]);
       await request(headers,'/admin/decision',{action:'unban',subject:id,reason:'测试结束'});
       const audit=await request(headers,'/admin/queue');
       assert.equal(audit.count,0);

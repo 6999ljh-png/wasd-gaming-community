@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, CheckCircle2, Clock3, Copy, LogOut, Mic, MicOff } from 'lucide-react';
+import { Check, CheckCircle2, ChevronRight, Clock3, Copy, History, LogOut, Mic, MicOff } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useUser } from '../contexts/UserContext';
 import { Portrait } from './ui/portrait';
@@ -7,12 +7,14 @@ import type { Room } from '../hooks/useDuo';
 import { PairDetails } from './MatchOptions';
 import { MatchChat, type OutgoingMessage } from './MatchChat';
 import { BlockButton,ReportButton } from './SafetyActions';
+import { useHub } from '../contexts/HubContext';
+import { useCommunity } from '../contexts/CommunityContext';
 import { useTeam } from '../contexts/DuoContext';
 import { AddFriendButton } from './AddFriendDialog';
 
 interface VirtualLobbyProps {
   room: Room;
-  onReady: (gameTag: string) => void;
+  onReady: (gameTag: string, remember: boolean) => void;
   onLeave: () => void;
   onSend: (message: OutgoingMessage) => Promise<void>;
   confirming: boolean;
@@ -82,9 +84,13 @@ function SharedTag({ tag }: { tag?: string }) {
 }
 
 export function VirtualLobby({ room, onReady, onSend, onLeave, confirming, leaving }: VirtualLobbyProps) {
-  const { t } = useLanguage();
+  const { t, l } = useLanguage();
   const { currentUser } = useUser();
+  const {social,loading,loadFailed}=useCommunity();
+  const {go}=useHub();
+  const canRemember=social.rememberTeammates&&!loading&&!loadFailed;
   const {drafts}=useTeam();
+  const [remember,setRemember]=useState(drafts.remember);
   const [tag, setTag] = useState(drafts.tag);
   useEffect(()=>{
     if(room.ready){drafts.tag='';setTag('');}
@@ -99,6 +105,10 @@ export function VirtualLobby({ room, onReady, onSend, onLeave, confirming, leavi
         <div className="duo-section-label">
           <h3>{t('duo.team')}</h3>
           {room.readyUntil && <Countdown deadline={room.readyUntil} />}
+          {bothReady&&room.remembered&&canRemember&&<button type="button" className="recent-saved"
+            onClick={()=>go('friends','recent')} disabled={leaving}>
+            <History size={14}/>{l('已加入最近队友','Saved to recent','已加入最近隊友')}<ChevronRight size={14}/>
+          </button>}
         </div>
         <div className="duo-players">
           <Player player={currentUser} ready={room.ready} mic={room.mic} self />
@@ -107,11 +117,19 @@ export function VirtualLobby({ room, onReady, onSend, onLeave, confirming, leavi
         <PairDetails room={room}/>
         <div className="duo-confirm" aria-live="polite">
           {bothReady ? <SharedTag tag={room.opponent.gameTag} />
-            : room.ready ? <p className="duo-hint">{t('duo.waitPeer')}</p>
-            : <form onSubmit={e => { e.preventDefault(); onReady(muted?'':tag.trim()); }}>
+            : room.ready ? <div className="duo-shared duo-awaiting">
+                <p><Clock3 size={16}/>{t('duo.selfReady')}</p>
+                <span>{t('duo.waitPeer')}</span>
+              </div>
+            : <form onSubmit={e => { e.preventDefault(); onReady(muted?'':tag.trim(),canRemember&&remember); }}>
               {!muted&&<><input aria-label={t('duo.tag')} placeholder={t('duo.tag')} value={tag}
                 autoComplete="off" onChange={e => {drafts.tag=e.target.value;setTag(e.target.value);}} maxLength={64} disabled={confirming || leaving} />
               <p className="duo-hint">{t('duo.privacy')}</p></>}
+              {canRemember&&<label className="recent-consent">
+                <input type="checkbox" checked={remember} disabled={confirming||leaving}
+                  onChange={e=>{drafts.remember=e.target.checked;setRemember(e.target.checked);}}/>
+                {l('双方勾选后，保存为最近队友 7 天','Save for 7 days if we both agree','雙方勾選後，儲存為最近隊友 7 天')}
+              </label>}
               <button type="submit" className="duo-primary" disabled={confirming || leaving}>
                 <Check size={17} />{t('duo.ready')}
               </button>

@@ -1,3 +1,4 @@
+import { mountRecent, rememberPair, recentWindow } from './recent.mjs';
 import { signal } from './live.mjs';
 import { clearStale, validateDuo } from './seats.mjs';
 import { body, clean, id, isId, iso, member, rate, requireThat, stmt } from './db.mjs';
@@ -26,6 +27,7 @@ const claim=`WITH me AS MATERIALIZED (
     AND player IN (SELECT player FROM me UNION ALL SELECT player FROM candidate) RETURNING player`;
 
 export function mountMatch(app) {
+  mountRecent(app);
   const handle = action => async c => {
     const db=c.env.DB, uid=member(c), now=Date.now();
     const input=action==='status'?c.req.query():await body(c);
@@ -73,12 +75,16 @@ export function mountMatch(app) {
     const updateIndex=commands.length;
     if (action==='ready') {
       const tag=clean(input.gameTag??'',64,true);
+      const {remember=false}=input;
+      requireThat(typeof remember==='boolean');
       requireThat(!tag||!c.get('muted'),423);
       commands.push(
-        sql(`UPDATE seats SET ready=1,tag=? WHERE player=? AND ticket=? AND room=? AND ready=0`,tag,uid,ticket,match),
-        sql(`UPDATE seats SET deadline=NULL WHERE room=? AND
-          (SELECT COUNT(*) FROM seats WHERE room=? AND ready=1)=2
-          AND EXISTS (SELECT 1 FROM seats WHERE player=? AND ticket=? AND room=?)`,match,match,uid,ticket,match)
+        sql(`UPDATE seats SET ready=1,tag=?,keep_recent=? AND
+          EXISTS(SELECT 1 FROM players WHERE id=seats.player AND remember_teammates=1)
+          WHERE player=? AND ticket=? AND room=? AND ready=0`,tag,+remember,uid,ticket,match),
+        sql(`UPDATE seats SET deadline=NULL WHERE changes()=1 AND room=? AND deadline IS NOT NULL
+          AND (SELECT COUNT(*) FROM seats WHERE room=? AND ready=1)=2`,match,match),
+        ...rememberPair(db,match,now)
       );
     }
     if(action==='message') {
@@ -98,9 +104,13 @@ export function mountMatch(app) {
       sql('UPDATE seats SET heartbeat=? WHERE player=? AND ticket=? AND heartbeat<=?',now,uid,ticket,now-6000),
       sql(`SELECT s.*, p.id AS peer,p.name,p.avatar,
           o.ready AS other_ready,o.mic AS other_mic,o.skill AS other_skill,o.region AS other_region,
-          CASE WHEN s.ready=1 AND o.ready=1 THEN o.tag END AS other_tag
+          CASE WHEN s.ready=1 AND o.ready=1 THEN o.tag END AS other_tag,
+          CASE WHEN s.ready=1 AND o.ready=1 AND s.keep_recent=1 AND o.keep_recent=1 THEN EXISTS(
+            SELECT 1 FROM recent_teammates r WHERE r.player=s.player AND r.peer=o.player
+              AND r.paired_at>=s.joined AND r.paired_at>?
+          ) ELSE 0 END AS recorded
         FROM seats s LEFT JOIN seats o ON o.room=s.room AND o.player<>s.player
-        LEFT JOIN players p ON o.player=p.id WHERE s.player=? AND s.ticket=?`,uid,ticket),
+        LEFT JOIN players p ON o.player=p.id WHERE s.player=? AND s.ticket=?`,now-recentWindow,uid,ticket),
       sql(`SELECT id,sender AS senderId,body AS text,created FROM room_messages
         WHERE room=(SELECT room FROM seats WHERE player=? AND ticket=?)
         ORDER BY created,rowid LIMIT 50`,uid,ticket)
@@ -121,10 +131,12 @@ export function mountMatch(app) {
     requireThat(current.peer,409);
     const changed=pairing!==-1?results[pairing].results.length:results[updateIndex].meta.changes;
     if(changed)signal(c,'match',current.peer);
+    if(action==='ready'&&results[updateIndex+2].meta.changes)signal(c,'friends',uid,current.peer);
     const opponent={id:current.peer,name:current.name,avatar:current.avatar,
       mic:!!current.other_mic,ready:!!current.other_ready,skill:current.other_skill,region:current.other_region};
     if(current.ready && current.other_ready) opponent.gameTag=current.other_tag;
-    return c.json({...settings,status:'found',privateRoom:!!current.invitation,matchId:current.room,opponent,ready:!!current.ready,
+    return c.json({...settings,status:'found',privateRoom:!!current.invitation,matchId:current.room,opponent,
+      ready:!!current.ready,remembered:!!current.recorded,
       readyUntil:current.deadline?iso(current.deadline):null,
       messages:results.at(-1).results.map(({created,...m})=>({...m,createdAt:iso(created)}))});
   };

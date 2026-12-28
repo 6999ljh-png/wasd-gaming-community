@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Check, Coffee, Headphones, Loader2, Mic, MicOff, Search, Swords, X, Zap, Minus, UsersRound } from 'lucide-react';
+import { Check, Coffee, Headphones, Loader2, Mic, MicOff, Search, Swords, X, Zap, Minus, UsersRound, History } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useUser } from '../contexts/UserContext';
 import { useTeam } from '../contexts/DuoContext';
@@ -128,7 +128,7 @@ function Waiting({ options, cancel, leaving }: {
 
 export function RandomMatchDialog() {
   const {t,l}=useLanguage();
-  const {close}=useHub();
+  const {close,go}=useHub();
   const {duo,current}=useTeam();
   const { match, notice, pending, disconnected, join, leave, ready, send } = duo;
   const ongoing=match.status!=='idle'||!!pending||!!current;
@@ -149,6 +149,10 @@ export function RandomMatchDialog() {
                 ? t('duo.game.' + match.game) + ' · ' + t('duo.' + match.mode)
                 : t('duo.desc')}</Dialog.Description>
             </div>
+            {!ongoing&&<button type="button" className="duo-recent-entry" onClick={()=>go('friends','recent')}
+              aria-label={l('最近队友','Recent teammates','最近隊友')} title={l('最近队友','Recent teammates','最近隊友')}>
+              <History size={17}/><span>{l('最近队友','Recent','最近隊友')}</span>
+            </button>}
             <Dialog.Close className="duo-close" disabled={leaving} aria-label={ongoing?fold:t('duo.close')} title={ongoing?fold:t('duo.close')}>
               {ongoing?<Minus size={19}/>:<X size={19}/>}
             </Dialog.Close>

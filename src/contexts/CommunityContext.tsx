@@ -21,7 +21,7 @@ export interface FriendRequest {
   id:string;userId:string;name:string;avatar:string;incoming:boolean;createdAt:string;
 }
 export type Blocked=Pick<Friend,'id'|'name'|'avatar'>;
-export type Prefs={presence:boolean;allowRequests:boolean;allowInvites:boolean};
+export type Prefs={presence:boolean;allowRequests:boolean;allowInvites:boolean;rememberTeammates:boolean};
 export interface Invitation extends Pick<Options,'game'|'mode'|'mic'|'region'> {
   id:string; peer:string; name:string; avatar:string; expires:number; outgoing:boolean;
 }
@@ -37,7 +37,7 @@ interface Community {
   refreshParty:()=>void;
   answer:(id:string,action:'accept'|'decline'|'cancel')=>Promise<void>;
   block:(peer:string,blocking:boolean)=>Promise<void>;
-  privacy:(next:Prefs)=>Promise<void>;
+  privacy:(next:Partial<Prefs>)=>Promise<void>;
   friends: Friend[];
   loading: boolean;
   loadFailed: boolean;
@@ -71,7 +71,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
 
 function AccountCommunity({ userId, token, children }: { userId?: string; token?: string; children: ReactNode }) {
   const { refresh: refreshHub, setCurrentUser } = useHub();
-  const [social,setSocial]=useState<Social>({requests:[],blocked:[],presence:true,allowRequests:true,allowInvites:true});
+  const [social,setSocial]=useState<Social>({requests:[],blocked:[],presence:true,allowRequests:true,allowInvites:true,rememberTeammates:false});
   const [party,setParty]=useState<Party>({now:0,current:null,invitations:[]});
   const checkRef=useRef<()=>void>(()=>{});
   const refreshParty=useCallback(()=>checkRef.current(),[]);
@@ -94,7 +94,8 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
       const data = await communityApi<Social&{ friends: Friend[] }>(token, '/friends');
       if (request !== friendsRequest.current) return;
       setFriends(data.friends);
-      setSocial({requests:data.requests||[],blocked:data.blocked||[],presence:data.presence??true,allowRequests:data.allowRequests??true,allowInvites:data.allowInvites??true});
+      setSocial({requests:data.requests||[],blocked:data.blocked||[],presence:data.presence??true,allowRequests:data.allowRequests??true,allowInvites:data.allowInvites??true,
+        rememberTeammates:data.rememberTeammates===true});
       setLoadFailed(false);
       openChat(id => data.friends.some(f => f.id === id) ? id : null);
     } catch {
@@ -154,7 +155,10 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
     const signal = (type: Topic) => {
       if (!active) return;
       if (type === 'match') setMatchVersion(n => n + 1);
-      if (type === 'friends') { void refresh(); void refreshInbox(); }
+      if (type === 'friends') {
+        void refresh(); void refreshInbox();
+        if(storedTicket(userId))setMatchVersion(n=>n+1);
+      }
       if (type === 'inbox') void refreshInbox();
       if (type === 'account'||type==='party') void check();
       if (type === 'community' && !communityTimer) {
@@ -281,6 +285,7 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
   const privacy:Community['privacy']=async next=>{
     if(!token)throw new CommunityError(401);
     await communityApi(token,'/privacy',next,'PUT');
+    if(next.rememberTeammates!==undefined)setMatchVersion(n=>n+1);
     refreshParty();
     await refresh();
   };

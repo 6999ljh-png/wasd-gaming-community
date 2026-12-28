@@ -72,7 +72,7 @@ export function InviteNotice({peer}:{peer?:string}){
 }
 
 export function InviteDialog(){
-  const {user,api,close,open,language,notify}=useHub();
+  const {user,api,close,open,go,language,notify}=useHub();
   const {friends,loading,loadFailed,refresh,refreshParty}=useCommunity();
   const {draft,active,outgoing,showInvites,showMatch,sentMessage,invitations}=useTeam();
   const {l,names}=useDuoLabels();
@@ -107,7 +107,9 @@ export function InviteDialog(){
         {active?l('返回双排','Return to duo','返回雙排'):l('查看已发邀请','View invitation','查看已發邀請')}</button>:
       incoming?<InviteNotice peer={peer}/>:!friends.length?<div className="party-empty"><UsersRound size={28}/><p>
         {l('互加好友后，就能邀请对方进入专属房间。','Become friends first to start a private duo.','互加好友後即可邀請對方進入專屬房間。')}</p>
-        <button className="btn solid" onClick={()=>open('add')}>{t('friends.addFriend')}</button></div>:
+        <button className="btn solid" onClick={()=>open('add')}>{t('friends.addFriend')}</button>
+        <button className="text-link" onClick={()=>go('friends','recent')}>{l('查看最近队友','View recent teammates','查看最近隊友')}<ArrowRight size={15}/></button>
+      </div>:
       <form onSubmit={send}>
         <fieldset disabled={busy} className="party-compose">
           {friend?<div className="party-target">

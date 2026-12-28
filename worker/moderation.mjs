@@ -1,3 +1,4 @@
+import { forgetPlayer } from './recent.mjs';
 import { signal } from './live.mjs';
 import { body,clean,first,id,isId,member,rate,requireThat,rows,run,stmt } from './db.mjs';
 import { passwordProof } from './sessions.mjs';
@@ -156,6 +157,7 @@ async function decide(c) {
     if(action==='mute') commands.push(stmt(db,"UPDATE seats SET tag='' WHERE player=?",subject));
     if(action==='ban') commands.push(
       ...evict(db,subject),
+      forgetPlayer(db,subject),
       stmt(db,'DELETE FROM sessions WHERE player=?',subject),
       stmt(db,'DELETE FROM friend_requests WHERE sender=? OR recipient=?',subject,subject),
       stmt(db,'DELETE FROM auth_tickets WHERE link_id IN (SELECT id FROM account_links WHERE player=?)',subject),

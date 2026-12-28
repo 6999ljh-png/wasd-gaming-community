@@ -121,7 +121,7 @@ button.friend-detail:hover strong { color: #cdb6ff; }
 .chat-line.self p { background: #7040cf; color: white; border-radius: 14px 14px 4px; }
 .chat-line time { font-variant-numeric: tabular-nums; font-size: 11px; color: #96a1c0; }
 .community-chat form { display: flex; flex-shrink: 0; gap: 8px; align-items: center; }
-.community-chat input, .duo-confirm input {
+.community-chat input, .duo-confirm input:not([type=checkbox]) {
   font-size: 14px;
   color: #fff;
   background: #090e20;
@@ -154,6 +154,6 @@ button.friend-detail:hover strong { color: #cdb6ff; }
   .community-nav .mask-linear-fade { mask-image: none; justify-content: safe center; gap: 0; }
   .community-nav > div > div:last-child { gap: 1px; }
   .community-nav > div > div:last-child > button { padding-inline: 6px; }
-  .community-chat input, .duo-confirm input { font-size: 16px; }
+  .community-chat input, .duo-confirm input:not([type=checkbox]) { font-size: 16px; }
   .friend-grid { gap: 10px; }
 }
