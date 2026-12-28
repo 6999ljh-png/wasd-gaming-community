@@ -1,3 +1,4 @@
+import {gameKey} from './game-key.mjs';
 import {compatible} from './feedback.mjs';
 import {body,clean,first,games,id,isId,member,rate,requireThat,rows,stmt} from './db.mjs';
 import {clearStale,regions,validateDuo} from './seats.mjs';
@@ -33,6 +34,25 @@ const roster=(db,room)=>stmt(db,'SELECT player FROM squad_members WHERE room=?',
 const notify=(c,items,...others)=>signal(c,'party',...others,...items.flatMap(i=>i.results.map(r=>r.player||r.sender||r.recipient)));
 const authorized=`EXISTS(SELECT 1 FROM sessions WHERE token_hash=? AND player=? AND expires>?)`;
 const auth=(c,uid,now)=>[c.get('token'),uid,now];
+
+const postId=value=>typeof value==='string'&&value.startsWith('post:')&&isId(value.slice(5));
+// A post is not a room credential. Every re-publication mints a separate
+// offer, and both preview and admission apply the live public lobby rules.
+const recruiting=`s.recruit_post IS NOT NULL AND s.recruit_offer IS NOT NULL
+  AND s.hidden=0 AND ${open} AND ${publicFit}`;
+const recruitArgs=(uid,now)=>[...openArgs(uid,now),uid,uid,now];
+export function recruitingPosts(uid,now){
+  return {sql:`t.id IN (SELECT s.recruit_post FROM squads s WHERE ${recruiting})`,args:recruitArgs(uid,now)};
+}
+export async function recruitmentCards(db,uid,posts){
+  const now=Date.now();
+  const matches=await rows(db,`SELECT s.recruit_post AS post,s.recruit_offer AS offer,
+      s.game,s.mode,s.region,s.capacity,s.require_mic AS requireMic,${roomSize} AS members
+    FROM squads s WHERE s.recruit_post IN (SELECT value FROM json_each(?))
+      AND ${recruiting}`,
+    now-grace,now,JSON.stringify(posts),...recruitArgs(uid,now));
+  return new Map(matches.map(({post,...card})=>[post,card]));
+}
 
 async function list(c) {
   const uid=member(c),db=c.env.DB,now=Date.now(),{game,capacity,mode,region}=c.req.query();
@@ -85,7 +105,11 @@ async function enter(c){
   } else {
     const {room,invite}=input;
     let clause,args;
-    if(invite!==undefined) {
+    if(input.offer!==undefined){
+      requireThat(isId(input.offer)&&room===undefined&&invite===undefined&&input.code===undefined);
+      clause=`s.recruit_offer=? AND s.recruit_post IS NOT NULL AND s.hidden=0 AND ${publicFit}`;
+      args=[input.offer,uid,uid,now];
+    }else if(invite!==undefined) {
       requireThat(isId(invite));
       clause=`EXISTS(SELECT 1 FROM squad_invites i JOIN players p ON p.id=i.recipient
         WHERE i.id=? AND i.room=s.id AND i.sender=s.owner AND i.recipient=? AND i.expires>? AND p.allow_invites=1)`;
@@ -106,6 +130,10 @@ async function enter(c){
   const membership=[uid,nonce];
   const result=await db.batch([
     ...commands,
+    // End recruitment on the first full roster. A later departure must
+    // not silently reopen an earlier campaign or revive saved links.
+    stmt(db,`UPDATE squads SET recruit_post=NULL,recruit_offer=NULL WHERE id IN (${accepted})
+      AND recruit_post IS NOT NULL AND capacity=(SELECT count(*) FROM squad_members WHERE room=squads.id)`,...membership),
     stmt(db,`UPDATE squads SET version=version+1 WHERE id IN (${accepted}) RETURNING id`,...membership),
     stmt(db,`UPDATE squad_members SET tag='',ready_for=0,keep_recent=0 WHERE room IN (${accepted}) RETURNING player`,...membership),
     stmt(db,`DELETE FROM duo_invites WHERE recipient=? AND EXISTS(${accepted}) RETURNING sender`,uid,...membership),
@@ -131,9 +159,11 @@ async function readRoom(c){
     stmt(db,`UPDATE squad_members SET heartbeat=? WHERE room=? AND player=? AND heartbeat<=?
       AND ${authorized}`,now,room,uid,now-12000,...auth(c,uid,now)),
     stmt(db,`SELECT s.id,s.owner,s.game,s.mode,s.capacity,s.region,s.require_mic AS requireMic,s.hidden,
-      s.version,s.expires,CASE WHEN s.owner=? THEN s.code END AS code
+      s.version,s.expires,CASE WHEN s.owner=m.player THEN s.code END AS code,
+      CASE WHEN s.owner=m.player THEN s.recruit_post END AS recruitment,
+      CASE WHEN s.owner=m.player AND s.recruit_post IS NOT NULL THEN s.recruit_offer END AS offer
       FROM squads s JOIN squad_members m ON m.room=s.id WHERE m.player=? AND s.id=? AND ${authorized}`,
-      uid,uid,room,...auth(c,uid,now)),
+      uid,room,...auth(c,uid,now)),
     stmt(db,`SELECT p.id,p.name,p.avatar,m.mic,m.ready_for=s.version AS ready,
         CASE WHEN (SELECT count(*) FROM squad_members z WHERE z.room=s.id AND z.ready_for=s.version)=s.capacity THEN m.tag END AS gameTag
       FROM squad_members m JOIN players p ON p.id=m.player JOIN squads s ON s.id=m.room
@@ -188,6 +218,21 @@ async function update(c) {
     commands.push(
       stmt(db,`DELETE FROM squad_members WHERE player=? AND room IN (${head}) RETURNING player`,uid,...params),
       stmt(db,`DELETE FROM squads WHERE id=? AND owner=? AND changes()>0`,room,uid));
+  } else if(action==='recruit'){
+    requireThat(postId(data.post));
+    requireThat(!c.get('muted'),423);
+    await rate(db,'squad-post/'+uid,8);
+    commands.push(stmt(db,`UPDATE squads SET recruit_post=?,recruit_offer=?
+      WHERE id IN (${host}) AND hidden=0 AND recruit_post IS NULL
+        AND NOT EXISTS(SELECT 1 FROM restrictions r WHERE r.player=squads.owner AND r.expires>?)
+        AND capacity>(SELECT count(*) FROM squad_members WHERE room=squads.id)
+        AND EXISTS(SELECT 1 FROM posts p WHERE p.id=? AND p.author=squads.owner
+          AND p.category='team' AND (${gameKey('p.game')})=squads.game) RETURNING id`,
+      data.post,id(),...ownerArgs,now,data.post));
+  } else if(action==='unlist'){
+    requireThat(isId(data.offer));
+    commands.push(stmt(db,`UPDATE squads SET recruit_post=NULL,recruit_offer=NULL
+      WHERE id IN (${host}) AND recruit_post IS NOT NULL AND recruit_offer=? RETURNING id`,...ownerArgs,data.offer));
   } else if(action==='withdraw'){
     requireThat(isId(peer)&&peer!==uid);
     commands.push(stmt(db,`DELETE FROM squad_invites WHERE recipient=? AND room IN (${host}) RETURNING recipient`,peer,...ownerArgs));
@@ -201,7 +246,7 @@ async function update(c) {
     );
     else commands.push(
       stmt(db,`UPDATE squads SET owner=?,owner_session=(SELECT joined_session FROM squad_members WHERE player=?),
-          code=? WHERE id IN (${host}) AND EXISTS(SELECT 1 FROM squad_members WHERE room=? AND player=?)
+          code=?,recruit_post=NULL,recruit_offer=NULL WHERE id IN (${host}) AND EXISTS(SELECT 1 FROM squad_members WHERE room=? AND player=?)
           AND NOT EXISTS(SELECT 1 FROM restrictions WHERE player=? AND expires>?) RETURNING id`,
         peer,peer,code(),...ownerArgs,room,peer,peer,now),
       stmt(db,'DELETE FROM squad_invites WHERE room=? AND changes()>0 RETURNING recipient',room)
@@ -209,7 +254,7 @@ async function update(c) {
   } else if(action==='privacy'||action==='rotate'||action==='reset'){
     requireThat(action!=='privacy'||typeof data.hidden==='boolean');
     if(action==='privacy'&&!data.hidden)requireThat(!c.get('muted'),423);
-    const change=action==='reset'?'version=version+1':action==='rotate'?'code=?':'code=?,hidden=?';
+    const change=action==='reset'?'version=version+1':action==='rotate'?'code=?':'code=?,hidden=?,recruit_post=NULL,recruit_offer=NULL';
     const args=action==='reset'?[]:action==='rotate'?[code()]:[code(),+data.hidden];
     commands.push(stmt(db,`UPDATE squads SET ${change} WHERE id IN (${host}) RETURNING id`,...args,...ownerArgs));
     if(action==='reset')commands.push(stmt(db,"UPDATE squad_members SET ready_for=0,keep_recent=0,tag='' WHERE room=? AND changes()>0",room));
@@ -249,6 +294,12 @@ async function invite(c) {
 
 export function mountSquads(app){
   app.get('/squads',list);
+  app.get('/squads/recruiting',async c=>{
+    const uid=member(c),post=c.req.query('post');
+    requireThat(postId(post));
+    const cards=await recruitmentCards(c.env.DB,uid,[post]);
+    return c.json({card:cards.get(post)||null});
+  });
   app.post('/squads/preview',preview);
   app.post('/squads/enter',enter);
   app.post('/squads/room',readRoom);

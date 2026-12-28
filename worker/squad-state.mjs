@@ -40,6 +40,8 @@ export const chatVisible=`NOT EXISTS (SELECT 1 FROM blocks b WHERE
 export function squadUpdates(db,uid,now){
   return [
     stmt(db,`SELECT s.id,s.game,s.capacity,s.version,
+      (s.owner=m.player AND s.hidden=0) AS canRecruit,
+      CASE WHEN s.owner=m.player THEN s.recruit_post END AS recruitment,
       (SELECT count(*) FROM squad_members x WHERE x.room=s.id AND x.heartbeat>?) AS members,
       (SELECT max(seq) FROM squad_messages x WHERE x.room=s.id AND x.seq>m.since_message AND ${chatVisible}) AS last
       FROM squads s JOIN squad_members m ON m.room=s.id WHERE m.player=? AND m.heartbeat>? AND ${fresh}`,

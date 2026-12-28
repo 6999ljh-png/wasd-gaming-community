@@ -13,7 +13,7 @@ export type Author = Pick<Player,'id'|'name'|'avatar'|'level'>;
 export type Post = {
   id: string; title: string; content: string; userId: string; author: Author | null; type: string;
   gameName: string; likes: number; dislikes: number; likedBy: string[]; dislikedBy: string[]; views: number;
-  images: string[]; videoUrl?: string; tags: string[]; createdAt: string; editedAt?:string; comments: number; art?: number;
+  recruitment?:{members:number;capacity:number}; images: string[]; videoUrl?: string; tags: string[]; createdAt: string; editedAt?:string; comments: number; art?: number;
 };
 export type PostPage = { posts:Post[]; next:string|null };
 export type Activity = {

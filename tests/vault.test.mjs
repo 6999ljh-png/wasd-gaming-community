@@ -58,7 +58,7 @@ test('a damaged or misbound archive, unknown application table or missing migrat
   assert.equal(store.size,1);
 });
 
-for(const count of [12,16])test(`a ${count}-migration database can be cloned and upgraded without changing its original history`,async()=>{
+for(const count of [12,16,20])test(`a ${count}-migration database can be cloned and upgraded without changing its original history`,async()=>{
   const {env}=await vaultFixture();
   env.DB=bindings({empty:true}).DB;
   await migrate(env.DB,plan.slice(0,count));
@@ -68,6 +68,13 @@ for(const count of [12,16])test(`a ${count}-migration database can be cloned and
   db.exec("INSERT INTO posts(id,author,category,game,title,content,images,tags,video,created) VALUES('b','a','team','CS2','双排','一起玩吧','[]','[]','',1)");
   db.exec("INSERT INTO comments(id,post,author,content,created) VALUES('c','b','a','收到',2)");
   db.exec("INSERT INTO seats(player,ticket,game,mode,mic,joined,heartbeat) VALUES('a','ticket','cs2','casual',1,1,1)");
+  if(count===20)db.exec(`
+    INSERT INTO players(id,login_key,password_hash,name,avatar,created,seen) VALUES('host','host','fixture','队长','',1,1);
+    INSERT INTO sessions(token_hash,player,expires) VALUES('login','host',9999999999999);
+    INSERT INTO squads(id,owner,owner_session,game,mode,region,capacity,require_mic,hidden,code,created,expires)
+      VALUES('current','host','login','cs2','casual','any',3,0,0,'TEST',1,9999999999999);
+    INSERT INTO squad_members(player,room,admission,joined_session,mic,joined,heartbeat)
+      VALUES('host','current','fixture','login',1,1,1);`);
   await archive(env,'release','2'.repeat(40));
   const {key}=await latestArchive(env);
   const target=bindings({empty:true});
@@ -80,6 +87,14 @@ for(const count of [12,16])test(`a ${count}-migration database can be cloned and
   // Run the same upgrade in place with a pre-existing queue ticket.
   assert.equal(await migrate(env.DB,plan),plan.length-count);
   assert.equal(db.prepare("SELECT count(*) AS n FROM seats WHERE ticket='ticket' AND style='any' AND language='any'").get().n,1);
+  if(count===20){
+    const room=db.prepare("SELECT * FROM squads WHERE id='current'").get();
+    assert.equal(room.code,'TEST');
+    assert.equal(room.recruit_post,null);
+    assert.equal(room.recruit_offer,null);
+    assert.equal(db.prepare("SELECT room FROM squad_members WHERE player='host'").get().room,'current');
+    assert.equal(target.DB.db.prepare('SELECT count(*) n FROM squads').get().n,0);
+  }
   for (const upgraded of [env.DB,target.DB]){
     assert.equal(await migrate(upgraded,plan),0);
     const check=upgraded.db;

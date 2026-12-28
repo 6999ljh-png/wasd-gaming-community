@@ -3,6 +3,7 @@ import { ExternalLink, Pencil, ThumbsDown, Trash2 } from 'lucide-react';
 import { type Post, useHub } from '../contexts/HubContext';
 import { timeAgo } from '../utils/games';
 import { Sprite } from './ui/portrait';
+import { Recruitment } from './Recruitment';
 import { PostEditor } from './PostEditor';
 import { Discussion } from './Discussion';
 import { Blank, Sheet, Spinner, Copy, Back } from './Surface';
@@ -75,6 +76,7 @@ export function PostDetail() {
             {l('编辑帖子','Edit post','編輯貼文')}</button>}
         </div>}
         <p className="story-copy">{post.content}</p>
+        {post.type==='team'&&user&&<Recruitment key={user.id} post={post}/>}
         {post.videoUrl?.startsWith('https://') && <a href={post.videoUrl} className="btn soft" target="_blank" rel="noopener noreferrer">
           <ExternalLink size={16}/>{l('查看视频','Watch video','觀看影片')}</a>}
         {typeof post.art === 'number' && <div className="article-scene"><Sprite sheet="stories" index={post.art}/></div>}

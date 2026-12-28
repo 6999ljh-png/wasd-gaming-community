@@ -1,3 +1,4 @@
+import {SquadRecruitTool} from './SquadRecruitTool';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {ArrowRight,Check,ChevronRight,Crown,Gamepad2,LockKeyhole,LogOut,MessageCircle,Mic,MicOff,MoreHorizontal,Plus,Radio,RefreshCw,Send,ShieldCheck,UserPlus,UsersRound,Zap} from 'lucide-react';
 import {useHub} from '../contexts/HubContext';
@@ -15,12 +16,12 @@ import {GameIcon,Portrait} from './ui/portrait';
 type Card={game:string;mode:string;capacity:number;region:Region;requireMic:number};
 type Listed=Card&{id:string;members:number};
 type Seat={id:string;name:string;avatar:string;ready:number;mic:number;gameTag?:string};
-type Room=Card&{id:string;version:number;code:string|null;owner:string;hidden:number;players:Seat[];invited:string[];
+type Room=Card&{id:string;version:number;recruitment:string|null;offer:string|null;code:string|null;owner:string;hidden:number;players:Seat[];invited:string[];
   messages:{id:string;senderId:string;text:string;seq:number;created:number}[]};
 type Target={item:Card;proof:Record<string,string>};
 type Run=(action:string,data?:object)=>Promise<boolean>;
 
-function Label({item}:{item:Card}){
+export function SquadLabel({item}:{item:Card}){
   const {t}=useLanguage();
   const {l,names}=useDuoLabels();
   return <div className="sq-label"><GameIcon game={gameFor(item.game)!}/><div>
@@ -157,7 +158,7 @@ function SquadList({onJoin,initial}:{onJoin:(id:string)=>void;initial:string}){
           <button className="btn soft" onClick={()=>configure('create')}><Plus size={16}/>{l('创建小队','Create squad','建立小隊')}</button>
         </div></Panel>}
     {teamInvites.map(i=><Panel key={i.id} className="sq-card sq-invite">
-      <div><b>{i.name}{l(' 邀你组队',' invited you',' 邀你組隊')}</b><Label item={i}/></div>
+      <div><b>{i.name}{l(' 邀你组队',' invited you',' 邀你組隊')}</b><SquadLabel item={i}/></div>
       <div className="sq-actions"><button className="btn soft" onClick={()=>void decline(i)}>{l('婉拒','Decline','婉拒')}</button>
         <button className="btn solid" disabled={anyBusy} onClick={()=>pick(i,{invite:i.id})}>{l('查看邀请','Review','查看邀請')}</button></div>
     </Panel>)}
@@ -182,7 +183,7 @@ function SquadList({onJoin,initial}:{onJoin:(id:string)=>void;initial:string}){
       <Panel className="sq-empty"><Gamepad2 size={32}/><strong>{l('暂无符合条件的小队','No matching squads yet','暫無符合條件的小隊')}</strong>
         <span>{l('可以换个筛选条件，或发起招募。','Try another filter or start a squad.','可以換個篩選條件，或發起招募。')}</span></Panel>:
       <div className="sq-cards">{rooms.map(r=><Panel key={r.id} className="sq-card">
-        <Label item={r}/><div className="sq-actions">
+        <SquadLabel item={r}/><div className="sq-actions">
           <div className="sq-spots">{[...Array(r.capacity)].map((_,i)=><i key={i} className={r.members>i?'filled':''}/>)}<b>{r.members}/{r.capacity}</b></div>
           <button className="btn soft" disabled={anyBusy} onClick={()=>pick(r,{room:r.id})}>{l('加入小队','Join squad','加入小隊')}<ChevronRight size={16}/></button>
         </div>
@@ -192,7 +193,7 @@ function SquadList({onJoin,initial}:{onJoin:(id:string)=>void;initial:string}){
       <form className="stack sq-form" onSubmit={enter}>
         {sheet==='code'?<label>{l('输入 12 位房间码','Enter 12-character code','輸入 12 位房間碼')}
           <input autoComplete="off" className="field" maxLength={18} required value={code} onChange={e=>edit(e.target.value)} placeholder="XXXX XXXX XXXX"/></label>:
-        sheet==='join'&&target?<Label item={target.item}/>:<>
+        sheet==='join'&&target?<SquadLabel item={target.item}/>:<>
           <label>{l('游戏','Game','遊戲')}<select className="field" value={game} onChange={e=>setGame(e.target.value)}>
             {games.map(g=><option key={g.id} value={g.id}>{gameTitle(g,language)}</option>)}</select></label>
           <div className="squad-tabs">{[3,4,5].map(n=><button type="button" key={n} aria-pressed={n===capacity} onClick={()=>setCapacity(n)}>
@@ -224,7 +225,7 @@ function SquadList({onJoin,initial}:{onJoin:(id:string)=>void;initial:string}){
 }
 
 function SquadRoom({roomId,clear}:{roomId:string;clear:()=>void}){
-  const {api,l,user,notify,go,errorText}=useHub();
+  const {api,l,user,notify,go,errorText,refresh}=useHub();
   const {squad,refreshParty,friends,connected,social,loading,loadFailed}=useCommunity();
   const canRemember=social.rememberTeammates&&!loading&&!loadFailed;
   const [agreeFor,agree]=useState<number>();
@@ -284,6 +285,11 @@ function SquadRoom({roomId,clear}:{roomId:string;clear:()=>void}){
     try{
       await api('/squads/'+(action==='invite'?'invite':'update'),{room:room.id,version:room.version,action,...data});
       if(action==='leave'){end.current();return true;}
+      if(action==='recruit'||action==='unlist'){
+        void refresh();
+        notify(action==='recruit'?l('已关联招募帖','Squad linked','已關聯招募貼文'):
+          l('入口已撤下，原帖保留','Link removed. Post kept.','入口已撤下，原貼文保留'));
+      }
       if(action==='invite')notify(l('小队邀请已发送','Squad invite sent','小隊邀請已送出'));
       if(action==='withdraw')notify(l('已撤回小队邀请','Squad invite withdrawn','已撤回小隊邀請'));
       if(action!=='message'&&action!=='invite'&&action!=='withdraw')show('');
@@ -314,7 +320,7 @@ function SquadRoom({roomId,clear}:{roomId:string;clear:()=>void}){
     {lost&&<button onClick={trigger} className="load-error" role="alert">{l('连接中断，点此重试','Connection lost. Retry','連線中斷，點此重試')}</button>}
     <div className="sq-room">
       <Panel className="sq-panel">
-        <div className="sq-bar"><Label item={room}/><span className="sq-badge">{room.hidden?<LockKeyhole size={14}/>:<Radio size={14}/>}
+        <div className="sq-bar"><SquadLabel item={room}/><span className="sq-badge">{room.hidden?<LockKeyhole size={14}/>:<Radio size={14}/>}
           {room.hidden?l('私密','Private','私密'):l('公开','Open','公開')}</span></div>
         <div className="sq-bar"><b>{l('队伍成员','Players','隊伍成員')} · {room.players.length}/{room.capacity}</b>
           {host&&!full&&<button className="text-link" onClick={()=>show('friends')}><UserPlus size={15}/>{invite}</button>}</div>
@@ -340,10 +346,11 @@ function SquadRoom({roomId,clear}:{roomId:string;clear:()=>void}){
             {!me.ready&&<Check size={16}/>}{me.ready?l('取消准备','Not ready','取消準備'):l('我准备好了','Ready up','我準備好了')}</button>
           {host&&ready&&<button className="btn solid" disabled={busy} onClick={()=>void run('reset')}>{l('再来一局','Play again','再來一局')}</button>}
         </div>
+        {!lost&&host&&!full&&!room.hidden&&<SquadRecruitTool room={room} busy={busy} run={run}/>}
         {!lost&&host&&room.code&&<div className="sq-code"><div><small>{l('房间码','Room code','房間碼')}</small><strong>{room.code.match(/.{4}/g)?.join(' ')}</strong></div>
           <Copy text={room.code} label={l('复制房间码','Copy code','複製房間碼')}/></div>}
       </Panel>
-      <SquadChat room={room} me={me.id} run={run} busy={busy}/>
+      <SquadChat key={room.version} room={room} me={me.id} run={run} busy={busy}/>
     </div>
     {panel&&<Sheet className="sq-sheet" onClose={()=>{if(!busy)show('');}} title={panel==='options'?options:panel==='friends'?invite:panel==='leave'?leave:panel==='kick'?remove:panel==='transfer'?transfer:other?.name||''}>
       <div className="stack sq-form">
@@ -381,18 +388,27 @@ function SquadRoom({roomId,clear}:{roomId:string;clear:()=>void}){
 
 function SquadChat({room,me,busy,run}:{room:Room;me:string;busy:boolean;run:Run}){
   const {l,user}=useHub();
-  const [text,edit]=useState('');
-  const log=useRef<HTMLDivElement>(null),ticket=useRef<{id:string;text:string}>();
+  const {squadDraft}=useTeam();
+  const [text,edit]=useState(()=>{
+    const saved=squadDraft.line;
+    return saved?.room===room.id&&saved.version===room.version?saved.text:'';
+  });
+  const log=useRef<HTMLDivElement>(null);
+  function typeLine(next:string){
+    squadDraft.line=next?{room:room.id,version:room.version,text:next}:undefined;
+    edit(next);
+  }
   const muted=!!user?.mutedUntil&&user.mutedUntil>Date.now();
   const last=room.messages.at(-1)?.id;
   useEffect(()=>{const el=log.current;if(el)el.scrollTop=el.scrollHeight;},[last]);
   async function submit(e:FormEvent){
     e.preventDefault();
     if(!text.trim()||busy||muted)return;
-    if(ticket.current?.text!==text)ticket.current={id:crypto.randomUUID(),text};
-    if(await run('message',ticket.current)){
-      edit(old=>old===text?'':old);ticket.current=undefined;
-    }
+    const line=squadDraft.line;
+    const retry=line?.room===room.id&&line.version===room.version&&line.text===text&&line.id;
+    const id=retry||crypto.randomUUID();
+    squadDraft.line={room:room.id,version:room.version,id,text};
+    if(await run('message',{id,text})&&squadDraft.line?.id===id)typeLine('');
   }
   return <Panel className="sq-panel sq-chat"><h2><MessageCircle size={17}/>{l('队伍聊天','Squad chat','隊伍聊天')}</h2>
     <div className="sq-log" ref={log} role="log">
@@ -402,7 +418,7 @@ function SquadChat({room,me,busy,run}:{room:Room;me:string;busy:boolean;run:Run}
           {m.senderId!==me&&<ReportButton compact kind="room" target={m.id} peer={m.senderId} room={room.id}/>}</small>
         <span>{m.text}</span></div>)}
     </div>
-    <form onSubmit={submit}><input className="field" value={text} disabled={muted} maxLength={500} onChange={e=>edit(e.target.value)}
+    <form onSubmit={submit}><input className="field" value={text} disabled={muted} maxLength={500} onChange={e=>typeLine(e.target.value)}
       placeholder={l('发给队伍','Message squad','傳給隊伍')}/>
       <button className="btn solid" disabled={busy||muted||!text.trim()} aria-label={l('发送','Send','傳送')}><Send size={17}/></button>
     </form>

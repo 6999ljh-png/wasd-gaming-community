@@ -149,6 +149,40 @@ try {
   });
   assert.equal((await db.prepare('SELECT count(*) AS n FROM squad_members').first()).n,0);
   assert.equal((await db.prepare('SELECT count(*) AS n FROM squads').first()).n,0);
+  // A separate wave discovers teams exclusively through public posts.
+  // The synthetic feed gives every odd-numbered player CS2 team posts.
+  const captains=players.filter(p=>p.n%4===1);
+  const theirPosts=p=>'/posts?category=team&author='+p.id;
+  await measure('attachPosts',captains,async p=>{
+    const {id}=await request(p,'/squads/enter',{action:'create',capacity:4,game:'cs2',mode:'casual',mic:true});
+    const {room}=await request(p,'/squads/room',{room:id});
+    const [post]=(await request(p,theirPosts(p))).posts;
+    p.article=post.id;p.group=id;
+    await request(p,'/squads/update',{action:'recruit',room:id,version:room.version,post:post.id});
+  });
+  const cardFor=p=>'/squads/recruiting?post='+encodeURIComponent(p.article);
+  await measure('joinFromPosts',players.filter(p=>!p.article),async p=>{
+    const captain=captains[Math.floor(p.n/4)];
+    const [post]=(await request(p,theirPosts(captain))).posts;
+    assert.equal(post.id,captain.article);
+    assert.equal(post.recruitment.capacity,4);
+    const {card}=await request(p,cardFor(captain));
+    assert.ok(card.members>=1&&card.members<4&&card.capacity===4);
+    assert.equal(card.code,undefined);
+    const {id}=await request(p,'/squads/enter',{action:'join',mic:false,offer:card.offer});
+    assert.equal(id,captain.group);
+  });
+  await measure('closedPosts',captains,async p=>{
+    const {room}=await request(p,'/squads/room',{room:p.group});
+    assert.equal(room.players.length,4);
+    assert.ok(room.players.every(x=>Math.floor(byId.get(x.id).n/4)===Math.floor(p.n/4)));
+    assert.equal(room.recruitment,null);
+    assert.equal((await request(p,cardFor(p))).card,null);
+    await request(p,'/squads/update',{action:'leave',room:p.group,version:room.version});
+  });
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM squad_members').first()).n,0);
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM squads').first()).n,0);
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM posts').first()).n,posts);
   await measure('growth',players,async p=>{
     const {day}=await request(p,'/growth');
     const result=await request(p,'/growth/claim',{action:'checkin',day});
@@ -157,7 +191,7 @@ try {
     const duplicate=await request(p,'/growth/claim',{action:'checkin',day});
     assert.equal(duplicate.granted,0);
   });
-  console.log(JSON.stringify({requests:total,rooms:rooms.size,squads:groups.size,remainingSeats:0,ok:true}));
+  console.log(JSON.stringify({requests:total,rooms:rooms.size,squads:groups.size,recruited:captains.length,remainingSeats:0,ok:true}));
 }finally{
   await mf.dispose();
 }

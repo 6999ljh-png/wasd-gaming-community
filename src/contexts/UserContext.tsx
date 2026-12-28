@@ -37,18 +37,33 @@ interface UserContextType {
   removeAccount:(password:string)=>Promise<void>;
 }
 
+// Only clear drafts for the session being closed. The same tab may have
+// returned from an identity provider with another account signed in.
+function clearTabData(uid:string){
+  try{
+    sessionStorage.removeItem('wasd-duo:'+uid);
+    const key='wasd-draft-'+uid;
+    sessionStorage.removeItem(key);
+    for(const name of Object.keys(sessionStorage)){
+      if(name.startsWith(key+'/squad/'))sessionStorage.removeItem(name);
+    }
+  }catch{ /* Storage may be disabled. */ }
+}
+
 const UserContext=createContext<UserContextType|undefined>(undefined);
 
 export function UserProvider({children}:{children:ReactNode}) {
   const [currentUser,setCurrentUser]=useState<UserData|null>(null);
   const [checking,setChecking]=useState(true);
   const [failed,setFailed]=useState(false);
-  const serial=useRef(0);
+  const serial=useRef(0),tabOwner=useRef('');
   const { t,l }=useLanguage();
   const restore=useCallback(async(data?:Session)=>{
     const request=++serial.current;
     const session=data??await communityApi<Session>('','/session');
     if (request!==serial.current) return;
+    if(tabOwner.current&&session.id!==tabOwner.current)clearTabData(tabOwner.current);
+    tabOwner.current=session.id||'';
     if(!session.id) {setCurrentUser(null);setFailed(false);return;}
     const profile=await communityApi<{user:UserData}>('','/auth/user');
     if (request!==serial.current) return;
@@ -90,12 +105,8 @@ export function UserProvider({children}:{children:ReactNode}) {
   },[currentUser?.id]);
   function drop() {
     ++serial.current;
-    if(currentUser) {
-      try {
-        sessionStorage.removeItem('wasd-duo:'+currentUser.id);
-        sessionStorage.removeItem('wasd-draft-'+currentUser.id);
-      } catch { /* The session has still been revoked. */ }
-    }
+    if(currentUser)clearTabData(currentUser.id);
+    tabOwner.current='';
     setCurrentUser(null);
     try { localStorage.setItem('wasd-account',''); } catch {}
   }

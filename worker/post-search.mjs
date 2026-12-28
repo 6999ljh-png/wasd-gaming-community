@@ -1,3 +1,5 @@
+import {gameKey} from './game-key.mjs';
+import {recruitmentCards,recruitingPosts} from './squads.mjs';
 import { clean, isId, member, requireThat, rows, stmt } from './db.mjs';
 import { visibleTo } from './social.mjs';
 
@@ -47,15 +49,21 @@ function search(input,filters,params) {
 // Reapply visibility and ownership on every page, including search and saves.
 export async function pageOfPosts(c,selection,format) {
   const db=c.env.DB,q=c.req.query(),uid=c.get('user')||'';
-  const {order='recent',category='all',tag,author,game,query,saved,following}=q;
+  const {order='recent',category='all',tag,author,game,query,saved,following,recruiting}=q;
   const limit=Number(q.limit??8),cursor=readCursor(q.cursor);
   requireThat(Number.isInteger(limit)&&limit>=1&&limit<=24);
   requireThat(['popular','recent','recommended'].includes(order)&&['all','team','discussion','guide','highlight'].includes(category));
   requireThat(saved===undefined||saved==='1');
   const recommended=order==='recommended';
   requireThat(following===undefined||following==='1');
-  if(recommended||following)member(c);
+  requireThat(recruiting===undefined||recruiting==='1'&&category==='team');
+  if(recommended||following||recruiting)member(c);
   const filters=[visibleTo('t.author')],params=[uid,uid];
+  if(recruiting){
+    // Restrict before sorting and pagination, including older posts.
+    const active=recruitingPosts(uid,Date.now());
+    filters.push(active.sql);params.push(...active.args);
+  }
   if(following){
     filters.push('EXISTS (SELECT 1 FROM follows f WHERE f.player=? AND f.author=t.author)');
     params.push(uid);
@@ -90,9 +98,7 @@ export async function pageOfPosts(c,selection,format) {
   ), `:'';
   const score=recommended?`t.created+3600000*(
       48*(t.author IN (SELECT author FROM favorites))
-      +24*((CASE lower(replace(t.game,' ','')) WHEN '英雄联盟' THEN 'lol' WHEN '无畏契约' THEN 'valorant'
-        WHEN 'apex英雄' THEN 'apex' WHEN '原神' THEN 'genshin' WHEN '守望先锋2' THEN 'ow2'
-        WHEN '我的世界' THEN 'minecraft' ELSE lower(replace(t.game,' ','')) END) IN (SELECT game FROM mine))
+      +24*((${gameKey('t.game')}) IN (SELECT game FROM mine))
       +min(12,${engagement}))`:order==='popular'?engagement:'0';
   const time=saved?'b.created':'t.created';
   if(recommended)params.unshift(uid,uid,uid);
@@ -109,5 +115,14 @@ export async function pageOfPosts(c,selection,format) {
   if(more)list.pop();
   const last=list.at(-1);
   const next=more?btoa(encodeURIComponent(JSON.stringify([last.score,last.stamp,last.id]))):null;
-  return c.json({posts:list.map(row=>format(row,uid)),next});
+  // One batched lookup per page, never one per card. Unauthenticated
+  // visitors only see the original post.
+  const team=uid?list.filter(p=>p.category==='team').map(p=>p.id):[];
+  const cards=team.length?await recruitmentCards(db,uid,team):new Map();
+  const posts=list.map(row=>{
+    const item=format(row,uid),card=cards.get(row.id);
+    if(card)item.recruitment={members:card.members,capacity:card.capacity};
+    return item;
+  });
+  return c.json({posts:recruiting?posts.filter(p=>p.recruitment):posts,next});
 }

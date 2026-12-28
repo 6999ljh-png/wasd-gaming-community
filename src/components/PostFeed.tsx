@@ -1,7 +1,7 @@
 import {People} from './Connections';
 import { usePostPages } from '../hooks/usePostPages';
-import { useLayoutEffect, useState, useRef } from 'react';
-import { UserRoundPlus,Bookmark, ChevronDown, Eye, MessageCircle, SquarePen, ThumbsUp, Video, ArrowDownWideNarrow } from 'lucide-react';
+import { useEffect, useLayoutEffect, useState, useRef } from 'react';
+import { Radio,RefreshCw,UserRoundPlus,Bookmark, ChevronDown, Eye, MessageCircle, SquarePen, ThumbsUp, Video, ArrowDownWideNarrow } from 'lucide-react';
 import { type Post, useHub } from '../contexts/HubContext';
 import { categories, type Category, categoryLabel, gameFor, gameTitle, timeAgo } from '../utils/games';
 import { GameIcon, Portrait, Sprite } from './ui/portrait';
@@ -43,7 +43,7 @@ export function PostActions({post, comments}: {post:Post; comments?:()=>void}) {
 }
 
 function FeedCard({post}: {post:Post}) {
-  const { go, language } = useHub();
+  const { go, language, l, user } = useHub();
   const view = () => go('post',post.id);
   const image = post.images?.[0];
   return <article className="pane post-card">
@@ -61,6 +61,9 @@ function FeedCard({post}: {post:Post}) {
       {post.videoUrl && <Video size={14}/>}
       {(post.tags || []).slice(0,3).map(tag => <button key={tag} onClick={() => go('tag',tag)}>#{tag}</button>)}
     </div>
+    {user&&post.recruitment&&<button className="recruit-badge" onClick={view}>
+      <i/>{l('小队招募中','Recruiting','小隊招募中')} · {post.recruitment.members}/{post.recruitment.capacity}
+    </button>}
     <PostActions post={post}/>
   </article>;
 }
@@ -68,7 +71,7 @@ function FeedCard({post}: {post:Post}) {
 export function PostFeed({ scope = '', filters = true, start = 'all', sortable = true }:{
   scope?: string; filters?: boolean; start?: Category; sortable?: boolean;
 }) {
-  const { language, open, l, page, id, bookmarks, errorText, user, refresh } = useHub();
+  const { language, open, go, l, page, id, bookmarks, errorText, user, refresh } = useHub();
   const saved = history.state?.feed;
   const [category,setCategory] = useState<Category>(filters && categories.includes(saved?.category) ? saved.category : start);
   const [order,setOrder] = useState(saved?.order === 'popular' ? 'popular' : 'recent');
@@ -76,21 +79,31 @@ export function PostFeed({ scope = '', filters = true, start = 'all', sortable =
   const [people,show]=useState(false);
   const canSwitch=page==='forum'&&filters&&!!user;
   const selected=canSwitch?source:'all';
+  const [onlyActive,toggle]=useState(saved?.recruiting===true);
+  const showActive=canSwitch&&category==='team';
+  const recruiting=showActive&&onlyActive;
   const query=new URLSearchParams(scope);
   if(selected==='following')query.set('following','1');
   if(selected==='recommended')query.set('order','recommended');
   if(category!=='all')query.set('category',category);
+  if(recruiting)query.set('recruiting','1');
   if(order==='popular'&&sortable&&selected!=='recommended')query.set('order',order);
   const feed=usePostPages(query.toString(),saved?.limit);
   const filtered=page==='bookmarks'?feed.items.filter(p=>bookmarks.includes(p.id)):feed.items;
+  const reload=feed.retry;
+  useEffect(()=>{
+    if(!recruiting||feed.busy)return;
+    const timer=window.setInterval(()=>{if(!document.hidden)reload();},15000);
+    return ()=>clearInterval(timer);
+  },[recruiting,feed.busy,reload]);
   const restore=useRef(history.state?.scroll);
   useLayoutEffect(() => {
     if(!feed.ready)return;
-    history.replaceState({...history.state,feed:{category,order,source:selected,limit:feed.items.length}},'');
+    history.replaceState({...history.state,feed:{category,order,source:selected,recruiting,limit:feed.items.length}},'');
     if(restore.current){
       window.scrollTo({top:restore.current,behavior:'instant'});restore.current=0;
     }
-  },[category,order,selected,feed.ready,feed.items.length]);
+  },[category,order,selected,recruiting,feed.ready,feed.items.length]);
   return <>
     {canSwitch&&<div className="feed-sources">
       <div><button aria-pressed={source==='all'} onClick={()=>choose('all')}>{l('广场','All posts','廣場')}</button>
@@ -110,10 +123,19 @@ export function PostFeed({ scope = '', filters = true, start = 'all', sortable =
           <option value="popular">{l('热门','Popular','熱門')}</option>
         </select></label>}
     </div>}
+    {showActive&&<div className="recruit-filter">
+      <button className="btn soft" aria-pressed={recruiting} onClick={()=>toggle(!onlyActive)}>
+        <Radio size={16}/>{l('只看招募中','Recruiting only','只看招募中')}</button>
+      {recruiting&&<button className="tool" onClick={reload} disabled={feed.busy} aria-label={l('刷新招募帖','Refresh recruiting posts','重新整理招募貼文')}>
+        <RefreshCw size={16}/></button>}
+    </div>}
     <div className="feed">
       {feed.error&&<div className="load-error" role="alert">{errorText}
         <button className="text-link" onClick={feed.retry}>{l('重试','Retry','重試')}</button></div>}
-      {!feed.ready ? feed.error?null:<Spinner/> : filtered.length===0&&selected==='following'?<Blank action={<button className="btn soft" onClick={()=>show(true)}>
+      {!feed.ready ? feed.error?null:<Spinner/> : !filtered.length&&recruiting?<Blank action={
+        <button className="btn soft" onClick={()=>go('squads')}>{l('前往组队大厅','Open squad lobby','前往組隊大廳')}</button>}>
+        {l('暂无符合条件的招募帖。','No matching teams are recruiting.','暫無符合條件的招募貼文。')}</Blank>:
+        filtered.length===0&&selected==='following'?<Blank action={<button className="btn soft" onClick={()=>show(true)}>
         <UserRoundPlus size={16}/>{l('发现玩家','Discover players','發現玩家')}</button>}>
         {l('关注的玩家还没有符合条件的帖子。','No matching posts from players you follow.','關注的玩家還沒有符合條件的貼文。')}</Blank>:
         filtered.length === 0 ? <Blank action={<button className="btn soft" onClick={() => open('submit',page === 'game' ? id : '')}>

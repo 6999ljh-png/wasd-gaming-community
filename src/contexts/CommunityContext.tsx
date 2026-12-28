@@ -30,7 +30,8 @@ export type Party = {
   current:null|{game:string;mode:Options['mode'];ticketId:string;paired:boolean;privateRoom:boolean;readyUntil:number|null};
   invitations:Invitation[];
 };
-export type SquadBrief={id:string;game:string;capacity:number;members:number;last:number|null;version:number};
+export type SquadBrief={id:string;game:string;capacity:number;members:number;last:number|null;version:number;
+  canRecruit?:number;recruitment?:string|null};
 export type TeamInvitation=Pick<Invitation,'game'|'mode'|'region'|'expires'|'name'|'avatar'|'id'>&{capacity:number;requireMic:number};
 type Social=Prefs&{requests:FriendRequest[];blocked:Blocked[]};
 interface Community {

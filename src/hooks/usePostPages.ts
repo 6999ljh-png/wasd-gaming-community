@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useRef,useState} from 'react';
 import {useHub,type PostPage} from '../contexts/HubContext';
 
 type Result=PostPage&{scope:string};
@@ -7,6 +7,7 @@ export function usePostPages(query:string|null,initial=8,debounce=0){
   const scope=(user?.id||'guest')+'/'+query;
   const [value,set]=useState<Result>(),[busy,wait]=useState(false),[error,fail]=useState(false);
   const [attempt,retry]=useState(0);
+  const reload=useCallback(()=>retry(n=>n+1),[]);
   const serial=useRef(0),depth=useRef({scope,n:Number.isSafeInteger(initial)?Math.max(8,initial):8});
   const result=value?.scope===scope?value:undefined;
   useEffect(()=>{
@@ -61,7 +62,18 @@ export function usePostPages(query:string|null,initial=8,debounce=0){
     }catch{if(request===serial.current)fail(true);}
     finally{if(request===serial.current)wait(false);}
   }
+  // A filtered page can be newer than the home feed. Overlay local votes
+  // and view increments only, never replace a freshly read team listing
+  // with the home snapshot (including a withdrawn or filled squad).
+  const original=new Map(front?.posts.map(post=>[post.id,post]));
   const updates=new Map(posts.map(post=>[post.id,post]));
-  const items=(result?.posts||[]).map(post=>updates.get(post.id)||post);
-  return {items,ready:!!result,busy,more,next:result?.next,error,retry:()=>retry(n=>n+1)};
+  const items=(result?.posts||[]).map(post=>{
+    const local=updates.get(post.id),base=original.get(post.id);
+    if(!local||local===base||local===post)return post;
+    const votes=(!base||local.likedBy!==base.likedBy||local.dislikedBy!==base.dislikedBy)
+      ?{likes:local.likes,dislikes:local.dislikes,likedBy:local.likedBy,dislikedBy:local.dislikedBy}:{};
+    const content=(local.editedAt||'')>(post.editedAt||'')?local:post;
+    return {...content,...votes,views:Math.max(post.views,local.views),recruitment:post.recruitment};
+  });
+  return {items,ready:!!result,busy,more,next:result?.next,error,retry:reload};
 }

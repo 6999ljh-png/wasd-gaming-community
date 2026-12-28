@@ -20,7 +20,14 @@ function useDuoState() {
   const active=match.status!=='idle'||!!current||!!pending;
   const roomId=match.status==='found'?match.matchId:null;
   // Drafts live only in this mounted account and room, never in localStorage.
-  const drafts=useMemo(()=>({tag:'',message:'',remember:true}),[roomId]);
+  const drafts=useMemo(()=>({tag:'',message:'',remember:true}),[user?.id,roomId]);
+  // Never carry unsent chat into another account, squad or lineup.
+  type PendingLine={room:string;version:number;text:string;id?:string};
+  const squadDraft=useMemo<{line?:PendingLine}>(()=>({}),[user?.id]);
+  useEffect(()=>{
+    const line=squadDraft.line;
+    if(line&&(!squad||line.room!==squad.id||line.version!==squad.version))delete squadDraft.line;
+  },[squadDraft,squad?.id,squad?.version]);
   const previousInvite=useRef(outgoing);
   const [acceptedTicket,setAcceptedTicket]=useState<string>();
   const sentMessage=l('邀请已发送，等待好友接受','Invite sent. Waiting for your friend.','已送出邀請，等待好友接受');
@@ -78,7 +85,7 @@ function useDuoState() {
     openChat(null);
     open('invite');
   }
-  return {duo,current,active,squad,recruit,recruitment,invitations,outgoing,invite,showInvites,showMatch,draft,drafts,sentMessage,acceptedTicket,priorityPeer};
+  return {duo,current,active,squad,recruit,recruitment,invitations,outgoing,invite,showInvites,showMatch,draft,drafts,squadDraft,sentMessage,acceptedTicket,priorityPeer};
 }
 const DuoContext=createContext<ReturnType<typeof useDuoState>|null>(null);
 

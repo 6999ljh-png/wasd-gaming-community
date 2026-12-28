@@ -2,7 +2,7 @@ import {contentProblem} from './ContentChecks';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ImagePlus, Link, Send, X } from 'lucide-react';
 import { useHub, type Post } from '../contexts/HubContext';
-import { categoryLabel, categories, gameFor } from '../utils/games';
+import { categoryLabel, categories, gameFor, gameTitle } from '../utils/games';
 import { useBotCheck } from './BotCheck';
 import { CommunityError } from '../utils/communityApi';
 import { Sheet, Spinner } from './Surface';
@@ -63,8 +63,11 @@ function readDraft(key:string, game:string, type:string): Draft {
 export function CreatePostDialog() {
   const { user, api, preferred, page, id, language, l, go, close, refresh, errorText } = useHub();
   const game = gameFor(preferred || (page === 'game' ? id : ''))?.id || '';
-  const scope = 'wasd-draft-' + user?.id;
-  const [draft,setDraft] = useState(() => readDraft(scope,game,page === 'forum' && id === 'team' ? 'team' : 'discussion'));
+  // A new squad post must never replace an unrelated unfinished draft.
+  const recruiting=page==='squads'&&!!game;
+  const scope = 'wasd-draft-'+user?.id+(recruiting?'/squad/'+game:'');
+  const inTeams=page==='forum'&&(history.state?.feed?.category??id)==='team';
+  const [draft,setDraft] = useState(() => readDraft(scope,game,recruiting||inTeams?'team':'discussion'));
   const [posting,setPosting] = useState(false);
   const [uploading,setUploading] = useState(false);
   const [error,setError] = useState('');
@@ -90,7 +93,7 @@ export function CreatePostDialog() {
         title:draft.title.trim(),content:draft.content.trim(),gameName:gameFor(draft.game)?.title || '',type:draft.type,
         images:draft.images,tags,videoUrl:draft.videoUrl.trim(),turnstile:bot.turnstile,
       });
-      sessionStorage.removeItem(scope);
+      try{sessionStorage.removeItem(scope);}catch{ /* The server has already published the post. */ }
       await refresh();
       go('post',post.id);
     } catch(err) {
@@ -105,12 +108,15 @@ export function CreatePostDialog() {
   }
   return <Sheet title={l('发布新帖','New post','發表新貼文')} onClose={() => { if (!busy) close(); }} className="write-sheet">
     <form className="stack" onSubmit={publish}>
-      <div className="form-cols">
+      {recruiting?<div className="recruit-context">
+        <b>{gameTitle(gameFor(game)!,language)} · {categoryLabel('team',language)}</b>
+        <p>{l('帖子将公开发布。发布后，可在帖子里确认关联本局小队。','Posts are public. After publishing, choose whether to attach this squad.','貼文將公開發佈。發佈後，可在貼文中確認關聯本局小隊。')}</p>
+      </div>:<div className="form-cols">
         <GamePicker game={draft.game} onChange={game => patch({game})} optional/>
         <label>{l('分类','Category','分類')}<select className="field" value={draft.type} onChange={e => patch({type:e.target.value})}>
           {categories.slice(1).map(key => <option value={key} key={key}>{categoryLabel(key,language)}</option>)}
         </select></label>
-      </div>
+      </div>}
       <label>{l('标题','Title','標題')}
         <input className="field" required maxLength={100} value={draft.title} onChange={e => patch({title:e.target.value})}
           placeholder={l('给帖子起个标题','Give your post a title','給貼文取個標題')}/></label>
