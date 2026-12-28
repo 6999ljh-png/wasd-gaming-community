@@ -1,5 +1,4 @@
-import { defineConfig } from 'vite';
-import react from '@vitejs/plugin-react-swc';
+import { defineConfig, type UserConfig } from 'vite';
 import path from 'node:path';
 import { notices } from './runtime/licenses';
 import { compilerOptions } from './tsconfig.json';
@@ -12,8 +11,15 @@ const aliases = Object.fromEntries(
     .map(key => [key, key.slice(0, key.lastIndexOf('@'))]),
 );
 
-export default defineConfig({
-  plugins: [react(), notices(), {
+// Fast Refresh needs the SWC native library only during development.
+// Production uses Vite's built-in JSX transform on both build providers.
+export default defineConfig(async ({ command }): Promise<UserConfig> => ({
+  esbuild: command === 'build' ? {
+    jsx: 'automatic',
+    jsxImportSource: 'react',
+    tsconfigRaw: { compilerOptions: { useDefineForClassFields: true } },
+  } : undefined,
+  plugins: [command === 'serve' ? (await import('@vitejs/plugin-react-swc')).default() : null, notices(), {
     name: 'wasd-build-revision',
     apply: 'build',
     transformIndexHtml() {
@@ -38,4 +44,4 @@ export default defineConfig({
   },
   preview: { open: false },
   server: { port: 3000 },
-});
+}));
