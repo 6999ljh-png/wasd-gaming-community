@@ -53,7 +53,7 @@ export function Navigation() {
   ];
   const search = l('搜索','Search','搜尋');
   const publish = l('发帖','Post','發文');
-  const active = ['security','privacy','admin'].includes(page) ? 'personal' : ['game','games','post','tag'].includes(page) ? 'forum' : page;
+  const active = page==='lobby'?'duo':['security','privacy','admin'].includes(page) ? 'personal' : ['game','games','post','tag'].includes(page) ? 'forum' : page;
   const visit = (target:Page) => {
     if (['friends','personal','bookmarks','library'].includes(target)) member(() => go(target));
     else go(target);

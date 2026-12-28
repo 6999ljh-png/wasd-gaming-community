@@ -154,7 +154,7 @@ async function decide(c) {
       ON CONFLICT(player,kind) DO UPDATE SET expires=excluded.expires`,subject,action,until));
     commands.push(stmt(db,`DELETE FROM duo_invites WHERE sender=? OR (recipient=? AND ?='ban') RETURNING sender,recipient`,
       subject,subject,action));
-    if(action==='mute') commands.push(stmt(db,"UPDATE seats SET tag='' WHERE player=?",subject));
+    if(action==='mute') commands.push(stmt(db,"UPDATE seats SET tag='',listing=NULL,listed_by=NULL WHERE player=?",subject));
     if(action==='ban') commands.push(
       ...evict(db,subject),
       forgetPlayer(db,subject),

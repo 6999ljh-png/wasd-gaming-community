@@ -43,7 +43,7 @@ function Clock({until}:{until:number}){
   return <time className="party-clock"><Clock3 size={13}/>{Math.floor(n/60)}:{String(n%60).padStart(2,'0')}</time>;
 }
 
-function Voice({mic,onChange}:{mic:boolean;onChange:(value:boolean)=>void}){
+export function Voice({mic,onChange}:{mic:boolean;onChange:(value:boolean)=>void}){
   const {l}=useLanguage();
   const Icon=mic?Mic:MicOff;
   return <button type="button" role="switch" className="party-voice" aria-checked={mic} onClick={()=>onChange(!mic)}>

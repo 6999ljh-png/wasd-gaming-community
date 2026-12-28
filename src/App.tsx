@@ -24,6 +24,7 @@ import { ShareProfileDialog } from './components/ShareProfileDialog';
 import { EditProfileDialog } from './components/EditProfileDialog';
 import { FriendChatDialog } from './components/FriendChatDialog';
 import { AddFriendDialog } from './components/AddFriendDialog';
+import { DuoBoard } from './components/DuoBoard';
 import { RandomMatchDialog } from './components/RandomMatchDialog';
 import { PrivacyPage } from './components/PrivacyPage';
 import { ModerationPage } from './components/ModerationPage';
@@ -46,6 +47,7 @@ function Content() {
   switch (page) {
     case 'player': case 'personal': return <PersonalPage key={id}/>;
     case 'friends': return <FriendsPage/>;
+    case 'lobby': return <DuoBoard key={id}/>;
     case 'privacy': return <PrivacyPage key={user?.id}/>;
     case 'admin': return <ModerationPage key={user?.id}/>;
     case 'security': return <SecurityPage key={user?.id}/>;

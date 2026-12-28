@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { BookOpen, Check, ChevronRight, Gamepad2, Library, Plus, Search, SquarePen, Trash2, Zap } from 'lucide-react';
+import { BookOpen, Check, ChevronRight, Gamepad2, UsersRound, Library, Plus, Search, SquarePen, Trash2, Zap } from 'lucide-react';
 import { useHub, type LibraryItem } from '../contexts/HubContext';
 import { games, gameFor, gameTitle, gameMatches } from '../utils/games';
 import { GameIcon } from './ui/portrait';
@@ -52,7 +52,10 @@ export function GamePage() {
   const saved = library.find(item => gameFor(item.gameId)?.id === game.id);
   return <div className="with-rail">
     <div className="main-column">
-      <button className="back-link" onClick={() => go('games')}><Gamepad2 size={17}/>{l('全部游戏','All games','所有遊戲')}<ChevronRight size={14}/></button>
+      <div className="board-game-links">
+        <button className="back-link" onClick={() => go('games')}><Gamepad2 size={17}/>{l('全部游戏','All games','所有遊戲')}<ChevronRight size={14}/></button>
+        <button className="text-link" onClick={()=>go('lobby',game.id)}><UsersRound size={16}/>{l('组队大厅','Duo lobby','組隊大廳')}</button>
+      </div>
       <Panel className="game-hero">
         <span className="cover"><GameIcon game={game}/></span>
         <div><small>{game.genre}</small><h1>{gameTitle(game,language)}</h1>

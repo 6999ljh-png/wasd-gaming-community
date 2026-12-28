@@ -1,6 +1,7 @@
 import { mountRecent, rememberPair, recentWindow } from './recent.mjs';
 import { signal } from './live.mjs';
-import { clearStale, validateDuo } from './seats.mjs';
+import { clearStale, validateSearch } from './seats.mjs';
+import { allowListing, mountBoard } from './board.mjs';
 import { body, clean, id, isId, iso, member, rate, requireThat, stmt } from './db.mjs';
 
 import { visibleTo } from './social.mjs';
@@ -23,11 +24,12 @@ const claim=`WITH me AS MATERIALIZED (
     ORDER BY CASE WHEN s.joined<=? THEN s.joined END IS NULL, CASE WHEN s.joined<=? THEN s.joined END,
       CASE WHEN me.skill=0 THEN 0 WHEN s.skill=0 THEN 4 ELSE abs(s.skill-me.skill) END,
       (s.region=me.region) DESC, (s.mic=me.mic) DESC, s.joined, s.player LIMIT 1
-  ) UPDATE seats SET room=?,deadline=? WHERE room IS NULL AND EXISTS(SELECT 1 FROM candidate)
+  ) UPDATE seats SET room=?,deadline=?,listing=NULL,listed_by=NULL WHERE room IS NULL AND EXISTS(SELECT 1 FROM candidate)
     AND player IN (SELECT player FROM me UNION ALL SELECT player FROM candidate) RETURNING player`;
 
 export function mountMatch(app) {
   mountRecent(app);
+  mountBoard(app);
   const handle = action => async c => {
     const db=c.env.DB, uid=member(c), now=Date.now();
     const input=action==='status'?c.req.query():await body(c);
@@ -57,15 +59,17 @@ export function mountMatch(app) {
     }
     let joined=-1;
     if(action==='join') {
-      const {game,mode,mic,region='any',skill=0,sameMic=false}=input;
-      validateDuo(input);
-      requireThat(Number.isInteger(skill)&&skill>=0&&skill<=4&&typeof sameMic==='boolean');
+      const {game,mode,mic,region='any',skill=0,sameMic=false,listed=false}=input;
+      validateSearch(input);
+      await allowListing(c,listed);
       joined=commands.length;
-      commands.push(sql(`INSERT OR IGNORE INTO seats(player,ticket,game,mode,mic,joined,heartbeat,region,skill,same_mic)
-        SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM closed_seats WHERE ticket=?)
-          AND NOT EXISTS(SELECT 1 FROM restrictions WHERE player=? AND kind='ban' AND expires>?)
-          AND NOT EXISTS(SELECT 1 FROM duo_invites WHERE sender=? AND expires>?)`,
-        uid,ticket,game,mode,+mic,now,now,region,skill,+sameMic,ticket,uid,now,uid,now));
+      commands.push(sql(`INSERT OR IGNORE INTO seats(player,ticket,game,mode,mic,joined,heartbeat,region,skill,same_mic,listing,listed_by)
+        SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM closed_seats WHERE ticket=?)
+          AND NOT EXISTS(SELECT 1 FROM restrictions WHERE player=? AND (kind='ban' OR ?=1) AND expires>?)
+          AND NOT EXISTS(SELECT 1 FROM duo_invites WHERE sender=? AND expires>?)
+          AND EXISTS(SELECT 1 FROM sessions WHERE token_hash=? AND player=? AND expires>?)`,
+        uid,ticket,game,mode,+mic,now,now,region,skill,+sameMic,listed?id():null,listed?c.get('token'):null,
+        ticket,uid,+listed,now,uid,now,c.get('token'),uid,now));
       // Choosing the public queue withdraws outstanding incoming requests.
       commands.push(sql(`DELETE FROM duo_invites WHERE recipient=? AND changes()>0 RETURNING sender`,uid));
     }
@@ -73,6 +77,18 @@ export function mountMatch(app) {
     if(pairing!==-1)commands.push(sql(claim,uid,ticket,uid,uid,now-12000,now-30000,now,now-60000,now-60000,id(),now+60000));
     if (action==='ready' || action==='message') requireThat(isId(match));
     const updateIndex=commands.length;
+    if(action==='listing'){
+      await allowListing(c,input.listed);
+      // Republishing after a withdrawal issues a fresh id. Retrying the same
+      // action on the original session keeps an existing card stable.
+      commands.push(input.listed
+        ? sql(`UPDATE seats SET listing=CASE WHEN listed_by=? AND listing IS NOT NULL THEN listing ELSE ? END,
+              listed_by=? WHERE player=? AND ticket=? AND room IS NULL
+              AND EXISTS(SELECT 1 FROM sessions WHERE token_hash=? AND player=? AND expires>?)
+              AND NOT EXISTS(SELECT 1 FROM restrictions WHERE player=? AND expires>?)`,
+            c.get('token'),id(),c.get('token'),uid,ticket,c.get('token'),uid,now,uid,now)
+        : sql('UPDATE seats SET listing=NULL,listed_by=NULL WHERE player=? AND ticket=? AND room IS NULL',uid,ticket));
+    }
     if (action==='ready') {
       const tag=clean(input.gameTag??'',64,true);
       const {remember=false}=input;
@@ -103,6 +119,9 @@ export function mountMatch(app) {
     commands.push(
       sql('UPDATE seats SET heartbeat=? WHERE player=? AND ticket=? AND heartbeat<=?',now,uid,ticket,now-6000),
       sql(`SELECT s.*, p.id AS peer,p.name,p.avatar,
+          CASE WHEN s.room IS NULL AND s.listing IS NOT NULL THEN EXISTS(
+            SELECT 1 FROM sessions WHERE token_hash=s.listed_by AND player=s.player AND expires>?
+          ) ELSE 0 END AS listed,
           o.ready AS other_ready,o.mic AS other_mic,o.skill AS other_skill,o.region AS other_region,
           CASE WHEN s.ready=1 AND o.ready=1 THEN o.tag END AS other_tag,
           CASE WHEN s.ready=1 AND o.ready=1 AND s.keep_recent=1 AND o.keep_recent=1 THEN EXISTS(
@@ -110,7 +129,7 @@ export function mountMatch(app) {
               AND r.paired_at>=s.joined AND r.paired_at>?
           ) ELSE 0 END AS recorded
         FROM seats s LEFT JOIN seats o ON o.room=s.room AND o.player<>s.player
-        LEFT JOIN players p ON o.player=p.id WHERE s.player=? AND s.ticket=?`,now-recentWindow,uid,ticket),
+        LEFT JOIN players p ON o.player=p.id WHERE s.player=? AND s.ticket=?`,now,now-recentWindow,uid,ticket),
       sql(`SELECT id,sender AS senderId,body AS text,created FROM room_messages
         WHERE room=(SELECT room FROM seats WHERE player=? AND ticket=?)
         ORDER BY created,rowid LIMIT 50`,uid,ticket)
@@ -124,10 +143,14 @@ export function mountMatch(app) {
       requireThat(action==='status',409);
       return c.json({status:'idle'});
     }
+    if(action==='listing'){
+      requireThat(!current.room&&!!current.listed===input.listed,409);
+      signal(c,'match',uid);
+    }
     if(action==='ready'||action==='message') requireThat(current.room===match,409);
     const settings={ticketId:ticket,game:current.game,mode:current.mode,mic:!!current.mic,serverTime:now,
       region:current.region,skill:current.skill,sameMic:!!current.same_mic};
-    if(!current.room) return c.json({...settings,status:'searching',startedAt:iso(current.joined)});
+    if(!current.room) return c.json({...settings,status:'searching',startedAt:iso(current.joined),listed:!!current.listed});
     requireThat(current.peer,409);
     const changed=pairing!==-1?results[pairing].results.length:results[updateIndex].meta.changes;
     if(changed)signal(c,'match',current.peer);
@@ -140,6 +163,6 @@ export function mountMatch(app) {
       readyUntil:current.deadline?iso(current.deadline):null,
       messages:results.at(-1).results.map(({created,...m})=>({...m,createdAt:iso(created)}))});
   };
-  for (const action of ['join','leave','ready','message']) app.post('/match/'+action, handle(action));
+  for (const action of ['join','leave','ready','message','listing']) app.post('/match/'+action, handle(action));
   app.get('/match/status',handle('status'));
 }

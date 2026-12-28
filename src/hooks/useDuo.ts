@@ -14,6 +14,7 @@ export interface Options extends Preferences {
 
 interface Waiting extends Options {
   status: 'searching';
+  listed: boolean;
   ticketId: string;
   startedAt: string;
 }
@@ -40,7 +41,7 @@ export interface Room extends Options {
 }
 
 type Match = { status: 'idle' } | Waiting | Room;
-type Pending = 'resume' | 'join' | 'ready' | 'leave' | null;
+type Pending = 'resume' | 'join' | 'ready' | 'leave' | 'listing' | null;
 
 export function useDuo(userId: string, token: string, onClose: () => void) {
   const { matchVersion, connected, refreshParty } = useCommunity();
@@ -147,7 +148,7 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
     sync();
   },[ended,userId,sync]);
 
-  function join(options: Options) {
+  function join(options: Options, listed = false) {
     if (ticket.current || closing.current) return;
     const ticketId = crypto.randomUUID();
     ticket.current = ticketId;
@@ -156,11 +157,12 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
     setNotice('');
     void enqueue(async () => {
       try {
-        receive(await communityApi<Match>(token, '/match/join', { ...options, ticketId }));
+        receive(await communityApi<Match>(token, '/match/join', { ...options, ticketId, listed }));
       } catch (err) {
         if (closing.current) return;
         if (err instanceof CommunityError) {
-          reset(err.status === 409 ? 'duo.busy' : 'match.joinQueueError');
+          reset(err.status === 409 ? 'duo.busy' : listed && err.status === 429 ? 'duo.boardLimit' :
+            listed && err.status === 423 ? 'duo.boardMuted' : 'match.joinQueueError');
         } else {
           // The response may have been lost after the server accepted the seat.
           setPending('resume');
@@ -175,6 +177,26 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
         if (gamePreferences) setCurrentUser(prev =>
           prev?.id === userId ? { ...prev, gamePreferences } : prev);
       });
+    });
+  }
+
+  function setListing(listed:boolean) {
+    if(match.status!=='searching'||pending||closing.current)return;
+    const {ticketId}=match;
+    setPending('listing');
+    void enqueue(async()=>{
+      if(ticket.current!==ticketId||closing.current)return;
+      try{
+        receive(await communityApi<Match>(token,'/match/listing',{ticketId,listed}));
+      }catch(error){
+        if(closing.current)return;
+        setPending(null);
+        const status=error instanceof CommunityError?error.status:0;
+        // A concurrent match wins. Refresh the same ticket rather than
+        // abandoning a room or accidentally starting a second search.
+        if(status===409||!status)sync();
+        if(status!==409)setNotice(status===429?'duo.boardLimit':status===423?'duo.boardMuted':'duo.boardFailed');
+      }
     });
   }
 
@@ -223,7 +245,7 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
   }
 
   return {
-    match, pending, notice, disconnected, join, leave, ready, resume, ended, refresh:sync,
+    match, pending, notice, disconnected, join, leave, ready, setListing, resume, ended, refresh:sync,
     send: (message: OutgoingMessage) => update('message', message),
   };
 }

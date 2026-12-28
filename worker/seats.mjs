@@ -1,8 +1,14 @@
 import { games, requireThat, stmt } from './db.mjs';
 
-const regions=['any','cn','asia','na','eu','oce'];
+export const regions=['any','cn','asia','na','eu','oce'];
 export function validateDuo({game,mode,mic,region='any'}) {
   requireThat(games.includes(game)&&['casual','competitive'].includes(mode)&&typeof mic==='boolean'&&regions.includes(region));
+}
+
+export function validateSearch(input) {
+  validateDuo(input);
+  const {skill=0,sameMic=false}=input;
+  requireThat(Number.isInteger(skill)&&skill>=0&&skill<=4&&typeof sameMic==='boolean');
 }
 
 // Public requests and private invitations share one set of seats. Expire both

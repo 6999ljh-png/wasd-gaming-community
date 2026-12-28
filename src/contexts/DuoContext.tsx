@@ -9,6 +9,8 @@ function useDuoState() {
   const { party, refreshParty, openChat, chatWith } = useCommunity();
   const duo=useDuo(user?.id||'',user?.accessToken||'',close);
   const [draft,setDraft]=useState<{peer:string; options:Options}>();
+  type Preset=Partial<Pick<Options,'game'|'mode'|'region'>>;
+  const [recruitment,setRecruitment]=useState<Preset>();
   const [priorityPeer,setPriorityPeer]=useState('');
   const [clock,setClock]=useState(Date.now);
   const invitations=party.invitations.filter(i=>i.expires>Math.max(clock,party.now));
@@ -46,6 +48,16 @@ function useDuoState() {
     }
   },[current,modal,match.status,pending,resume,outgoing,active,chatWith,toast,notify,sentMessage,l]);
 
+  // A board choice applies only to the setup opened by that button.
+  useEffect(()=>{
+    if(modal!=='match'||match.status!=='idle')setRecruitment(undefined);
+  },[modal,match.status]);
+  function recruit(preset:Preset) {
+    if(active)return showMatch(current?.ticketId);
+    if(outgoing)return showInvites(outgoing.peer);
+    setRecruitment(preset);
+    open('match',preset.game);
+  }
   function showMatch(ticketId?:string) {
     openChat(null);
     if(ticketId)resume(ticketId);
@@ -65,7 +77,7 @@ function useDuoState() {
     openChat(null);
     open('invite');
   }
-  return {duo,current,active,invitations,outgoing,invite,showInvites,showMatch,draft,drafts,sentMessage,acceptedTicket,priorityPeer};
+  return {duo,current,active,recruit,recruitment,invitations,outgoing,invite,showInvites,showMatch,draft,drafts,sentMessage,acceptedTicket,priorityPeer};
 }
 const DuoContext=createContext<ReturnType<typeof useDuoState>|null>(null);
 

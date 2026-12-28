@@ -6,7 +6,7 @@ import { useLanguage } from './LanguageContext';
 import { takeReturn } from '../utils/signIn';
 import { games } from '../utils/games';
 
-export type Page = 'home'|'forum'|'post'|'game'|'games'|'player'|'personal'|'friends'|'leaderboard'|'events'|'bookmarks'|'tag'|'library'|'security'|'privacy'|'admin';
+export type Page = 'home'|'lobby'|'forum'|'post'|'game'|'games'|'player'|'personal'|'friends'|'leaderboard'|'events'|'bookmarks'|'tag'|'library'|'security'|'privacy'|'admin';
 export type Modal = 'auth'|'signup'|'search'|'submit'|'edit'|'event'|'share'|'notifications'|'match'|'invite'|'party'|'add'|null;
 export type Player = Omit<UserData,'email'|'accessToken'> & { score: number };
 export type Author = Pick<Player,'id'|'name'|'avatar'|'level'>;

@@ -76,7 +76,7 @@ export function HomePage() {
           <p>{l('选好游戏，找个合拍的队友。','Pick your game and mode to meet a teammate.','選好遊戲，找個合拍的隊友。')}</p>
           <div className="hero-actions">
             <button className="btn solid" onClick={() => open('match')}><Zap size={18} fill="currentColor"/>{t('match.start')}</button>
-            <button className="btn glass" onClick={() => go('forum','team')}><UsersRound size={18}/>{l('组队大厅','Find a group','組隊大廳')}</button>
+            <button className="btn glass" onClick={() => go('lobby')}><UsersRound size={18}/>{l('组队大厅','Find a group','組隊大廳')}</button>
           </div>
         </div>
       </section>

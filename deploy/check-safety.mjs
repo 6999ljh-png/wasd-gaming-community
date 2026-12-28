@@ -85,6 +85,22 @@ export function localSafety() {
       await mine('match');
       await request(peer,'/match/leave',{ticketId,matchId});
       await mine('match');
+      // The board and the ordinary queue must compete for the same two
+      // seats on real D1. Only the owner gets the search ticket.
+      const search=await request(headers,'/match/join',{...join,listed:true,ticketId:crypto.randomUUID()});
+      await mine('party');
+      assert.equal(search.listed,true);
+      const {listings}=await request(peer,'/match/board?game=lol');
+      assert.equal(listings.length,1);
+      const listingId=listings[0].id;
+      assert.notEqual(listingId,search.ticketId);
+      assert.deepEqual(listings,[{id:listingId,...join,sameMic:false}]);
+      const guest=await request(peer,'/match/board/join',{...join,listingId});
+      await mine('match');
+      assert.equal((await request(headers,'/match/status?ticketId='+search.ticketId)).opponent.id,id);
+      assert.deepEqual((await request(peer,'/match/board')).listings,[]);
+      await request(peer,'/match/leave',guest);
+      await mine('match');
       const card=await request(peer,'/match/invite',{...join,peer:uid});
       await mine('party');
       const inbox=await request(headers,'/updates');

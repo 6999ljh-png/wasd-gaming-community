@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Check, Coffee, Headphones, Loader2, Mic, MicOff, Search, Swords, X, Zap, Minus, UsersRound, History } from 'lucide-react';
+import { Check, Coffee, Headphones, Loader2, Mic, MicOff, Search, Swords, X, Zap, Minus, UsersRound, History, Radio, ChevronRight } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useUser } from '../contexts/UserContext';
 import { useTeam } from '../contexts/DuoContext';
@@ -17,12 +17,36 @@ import { queueLink } from '../utils/runtime';
 import { Copy } from './Surface';
 import '../styles/duo.css';
 
-function Setup({ join, pending }: { join: (settings: Options) => void; pending: boolean }) {
+function BoardOption({listed,change,disabled,waiting=false}:{
+  listed:boolean;change:(on:boolean)=>void;disabled?:boolean;waiting?:boolean;
+}){
+  const {l,go}=useHub();
+  const label=l('在大厅匿名招募','List anonymously','在大廳匿名招募');
+  return <div className={'board-option'+(listed?' on':'')}>
+    <div>
+      <button type="button" role="switch" aria-checked={listed} aria-label={label}
+        onClick={()=>change(!listed)} disabled={disabled}>
+        <Radio size={17}/>{waiting&&listed?l('大厅招募中','Listed in lobby','大廳招募中'):label}<span/>
+      </button>
+      {!waiting&&<button type="button" className="board-view" onClick={()=>go('lobby')}>
+        {l('看大厅','Browse','看大廳')}<ChevronRight size={14}/>
+      </button>}
+    </div>
+    {(listed||waiting)&&<small>{waiting&&listed?
+      l('关闭只撤下招募，保留排队进度。','Switch off to unlist and keep your place.','關閉只撤下招募，保留排隊進度。'):
+      l('登录玩家可看到游戏、模式、区服、开麦和熟练度，直接加入双排。','Signed-in players see game, mode, server, voice and skill and can join you directly.',
+        '登入玩家可看到遊戲、模式、區服、開麥和熟練度，直接加入雙排。')}</small>}
+  </div>;
+}
+
+function Setup({ join, pending }: { join: (settings: Options,listed:boolean) => void; pending: boolean }) {
   const { t,l } = useLanguage();
-  const { invite,outgoing,showInvites }=useTeam();
+  const { invite,outgoing,showInvites,recruitment }=useTeam();
   const { preferred,user } = useHub();
   const uid=user?.id||'';
-  const [options, setOptions] = useState(() => loadOptions(preferred,uid));
+  const muted=!!user?.mutedUntil&&user.mutedUntil>Date.now();
+  const [options, setOptions] = useState(() => ({...loadOptions(preferred,uid),...recruitment}));
+  const [listed,setListed]=useState(!!recruitment&&!muted);
   const [query, setQuery] = useState('');
   const filtered = games.filter(game => gameMatches(game,query));
 
@@ -71,6 +95,7 @@ function Setup({ join, pending }: { join: (settings: Options) => void; pending: 
         {t('duo.mic')}<span />
       </button>
       <MatchOptions value={options} onChange={select}/>
+      {!outgoing&&!muted&&<BoardOption listed={listed} change={setListed}/>}
       {!outgoing&&<InviteNotice/>}
       {outgoing?<button type="button" className="duo-primary" onClick={()=>showInvites(outgoing.peer)}>
         <UsersRound size={18}/>{l('查看已发邀请','View sent invite','查看已發邀請')}
@@ -79,10 +104,10 @@ function Setup({ join, pending }: { join: (settings: Options) => void; pending: 
           disabled={!filtered.some(game=>game.id===options.game)}>
           <UsersRound size={18}/>{l('邀请好友','Invite friend','邀請好友')}
         </button>
-        <button type="button" className="duo-primary" onClick={() => { select({}); join(options); }}
+        <button type="button" className="duo-primary" onClick={() => { select({}); join(options,listed&&!muted); }}
           disabled={!filtered.some(game => game.id === options.game)}>
           {pending ? <Loader2 className="animate-spin" size={19} /> : <Zap size={18} fill="currentColor" />}
-          {t('match.start')}
+          {listed&&!muted?l('开始招募','List & search','開始招募'):t('match.start')}
         </button>
       </div>}
     </fieldset>
@@ -90,12 +115,14 @@ function Setup({ join, pending }: { join: (settings: Options) => void; pending: 
 }
 
 function Waiting({ options, cancel, leaving }: {
-  options: Options & { startedAt: string };
+  options: Options & { startedAt: string; listed:boolean };
   cancel: () => void;
   leaving: boolean;
 }) {
   const { currentUser } = useUser();
+  const { duo }=useTeam();
   const { t,l } = useLanguage();
+  const muted=!!currentUser?.mutedUntil&&currentUser.mutedUntil>Date.now();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const clock = setInterval(() => setNow(Date.now()), 1000);
@@ -113,6 +140,7 @@ function Waiting({ options, cancel, leaving }: {
         <SearchPreferences value={options} elapsed={elapsed}/>
         <time>{[Math.floor(elapsed / 60), elapsed % 60].map(n => String(n).padStart(2, '0')).join(':')}</time>
         <button type="button" className="duo-secondary" onClick={cancel} disabled={leaving}>{t('match.cancel')}</button>
+        {(!muted||options.listed)&&<BoardOption listed={!!options.listed} change={duo.setListing} waiting disabled={!!duo.pending}/>}
         <div className="queue-link">
           <Copy label={l('复制匹配链接','Copy queue link','複製配對連結')} text={queueLink(options.game,options.mode)}/>
           <small>{l('朋友点开后可加入同一公开队列。','Friends can join the same public queue.','朋友點開後可加入同一公開佇列。')}</small>
