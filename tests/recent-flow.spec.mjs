@@ -66,7 +66,10 @@ test('strangers become recent teammates only after both ready, then mutually add
     await dock(b).getByRole('button').click();
     await btn(b,'接受并进房').click();
     await expect(lobby(b)).toBeVisible();
-    await dock(a).getByRole('button').click();
+    // The guest can enter before the host receives acceptance. The dock
+    // still opens the pending invitation until its action changes.
+    await dock(a).getByRole('button',{name:/进入房间/}).click();
+    await expect(lobby(a)).toBeVisible();
     await expect(lobby(a)).not.toContainText('Former#01');
     await expect(a.locator('.duo-heading')).toContainText('好友双排');
     await btn(a,'准备').click();

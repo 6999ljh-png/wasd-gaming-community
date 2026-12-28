@@ -2,7 +2,7 @@
 // and an OIDC token scoped to the exact Cloudflare bundle and service.
 import { appendFile, readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { matchesFile } from './verify-file.mjs';
+import { verifyLiveFile } from './verify-file.mjs';
 import { waitForBuild, publishPrepared, matchesCandidate } from '../deploy/builds.mjs';
 import { checkHistory, migrations, validate } from '../deploy/migrations.mjs';
 import { audience, checkFiles, endpoint, repository, site, storage } from '../worker/release-format.mjs';
@@ -48,19 +48,13 @@ async function verify(files, release, marker) {
   }
   for (const [path, expected] of Object.entries(files)) {
     const url = site + (path === '/index.html' ? '/' : path) + '?verify=' + commit;
-    const response = await request(url, {headers:{
-      'Cache-Control':'no-cache, no-transform', 'Accept-Encoding':'identity',
-      'User-Agent':'WASD-Release-Check/1.0',
-    }});
-    const actual = Buffer.from(await response.arrayBuffer());
-    const original = Buffer.from(expected, 'base64');
-    const sameCommit = response.headers.get('x-wasd-commit') === commit;
-    if (!response.ok || !matchesFile(path, original, actual) || !sameCommit) {
-      const offset = actual.findIndex((byte, i) => original[i] !== byte);
-      const detail = {status:response.status, size:actual.length, expected:original.length, offset,
-        sameCommit, hasMarker:actual.includes(marker), edgeScript:actual.includes('/cdn-cgi/challenge-platform/')};
-      throw Error('Live file verification failed for ' + path + ' ' + JSON.stringify(detail));
-    }
+    await verifyLiveFile({
+      path, original:Buffer.from(expected, 'base64'), marker, commit, checkMain:assertMain,
+      read:attempt=>request(url + (attempt ? '&recheck=1' : ''), {headers:{
+        'Cache-Control':'no-cache, no-transform', 'Accept-Encoding':'identity',
+        'User-Agent':'WASD-Release-Check/1.0',
+      }}),
+    });
   }
   const result = await request(healthURL);
   if (!result.ok || result.headers.get('X-WASD-API-Commit') !== commit) throw Error('Unexpected live API revision');
