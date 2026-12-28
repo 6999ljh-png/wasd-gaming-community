@@ -7,6 +7,7 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { site, audience, repository, endpoint } from '../worker/release-format.mjs';
 import { migrate } from '../worker/managed-db.mjs';
 import { migrations, planOf, validate } from './migrations.mjs';
+import { localAuth } from './check-auth.mjs';
 import { buildsConfig, storageFor } from './builds.mjs';
 
 const {release,files}=JSON.parse(await readFile('dist/frontend.json','utf8'));
@@ -31,8 +32,8 @@ if (!process.argv.includes('--test-only')) {
   assert.equal(result.status,0);
 }
 
-// Run the real bundled code. Only the outbound GitHub signing key endpoint
-// is replaced, and only inside Miniflare. Both slots share isolated D1 and KV.
+// Run the real bundle with isolated GitHub keys, login providers, D1 and KV.
+const auth=await localAuth();
 const {publicKey,privateKey}=await generateKeyPair('RS256');
 const kid='isolated-key';
 const jwk={...await exportJWK(publicKey),kid,alg:'RS256',use:'sig'};
@@ -43,7 +44,7 @@ const instance=slot=>({
   assets:{directory:resolve('build'),binding:'ASSETS',run_worker_first:true,
     routerConfig:{has_user_worker:true},assetConfig:{html_handling:'none',not_found_handling:'none'}},
   outboundService:async request=>{
-    assert.equal(request.url,'https://token.actions.githubusercontent.com/.well-known/jwks');
+    if(request.url!=='https://token.actions.githubusercontent.com/.well-known/jwks') return auth.provider(request);
     return Response.json({keys:[jwk]});
   },
 });
@@ -110,9 +111,11 @@ try {
   assert.equal((await (await ask('/api/1/session',{headers})).json()).id,id);
   assert.equal(Buffer.from(await (await ask(url)).arrayBuffer()).toString('base64'),image.split(',')[1]);
   assert.equal(await migrate(db,plan),0);
-  const close=await ask('/api/1/account',{method:'DELETE',headers,body:JSON.stringify({confirm:id,password})});
+  const updated=await auth.verify(ask,headers,id,password);
+  headers.cookie=updated.cookie;
+  const close=await ask('/api/1/account',{method:'DELETE',headers,body:JSON.stringify({confirm:id,password:updated.password})});
   assert.equal(close.status,200);
   assert.equal((await ask(url)).status,404);
   assert.equal(await images.get(url),null);
-  console.log('Verified signed cutovers, private Workers, Static Assets, D1 migration, sessions, KV upload and deletion.');
+  console.log('Verified signed cutovers, private Workers, Static Assets, D1 migration, sessions, email, Steam, recovery, KV upload and deletion.');
 } finally {await mf.dispose()}

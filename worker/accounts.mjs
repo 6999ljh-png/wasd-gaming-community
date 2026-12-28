@@ -1,94 +1,86 @@
-import { setCookie, getCookie } from 'hono/cookie';
-import { body, bytes, clean, first, hash, hex, id, member, myProfile, rate, requireThat, run, stmt } from './db.mjs';
-
+import { getCookie } from 'hono/cookie';
+import { body, first, hash, member, myProfile, rate, requireThat, rows, run, stmt } from './db.mjs';
+import { checkLogin, flowCookie, forget, issue, loadSession, month, passwordProof, rotate, ticketCookie } from './sessions.mjs';
 import { collectImages } from './images.mjs';
 
-const cookie = '__Host-wasd';
-const month = 30 * 86400;
-const options = { httpOnly:true, secure:true, sameSite:'Lax', path:'/' };
-const random = () => hex(crypto.getRandomValues(new Uint8Array(32)));
-async function derive(password, salt) {
-  const key=await crypto.subtle.importKey('raw',bytes(password),'PBKDF2',false,['deriveBits']);
-  return crypto.subtle.deriveBits({ name:'PBKDF2', hash:'SHA-512', salt:bytes(salt), iterations:100000 },key,256);
-}
-async function matches(stored,password) {
-  const [salt,expected] = (stored || random()+'.'+random()).split('.');
-  const digest=await derive(password,salt);
-  return crypto.subtle.timingSafeEqual(bytes(hex(digest)), bytes(expected)) && !!stored;
-}
-async function load(c) {
-  const raw = getCookie(c,cookie);
-  const db=c.env.DB;
-  if (/^[a-f0-9]{64}$/.test(raw||'')) {
-    const token=await hash(raw);
-    c.set('token',token);
-    const stored=await first(db,'SELECT player FROM sessions WHERE token_hash=? AND expires>?',token,Date.now());
-    if(stored) {c.set('user',stored.player);return;}
-  }
-}
 export function mountAccounts(app) {
-  app.use('*',async(c,next)=>{await load(c);await next();});
+  app.use('*',async(c,next)=>{await loadSession(c);await next();});
   app.get('/session', c=>c.json({id:c.get('user')||null}));
   app.get('/auth/user',async c=>c.json({user:await myProfile(c.env.DB,member(c))}));
   app.post('/session/logout',async c=>{
-    const token=c.get('token');
-    if(token) await run(c.env.DB,'DELETE FROM sessions WHERE token_hash=?',token);
-    setCookie(c,cookie,'',{...options,maxAge:0});
+    const db=c.env.DB,token=c.get('token');
+    if(token) await run(db,'DELETE FROM sessions WHERE token_hash=?',token);
+    forget(c);
+    if (getCookie(c,ticketCookie)) {
+      await run(db,'DELETE FROM auth_tickets WHERE proof=?',await hash(getCookie(c,ticketCookie)));
+      forget(c,ticketCookie);
+    }
+    if (getCookie(c,flowCookie)) forget(c,flowCookie);
     return c.json({success:true});
   });
   const passwordAction=signup=>async c=>{
-    const db=c.env.DB, input=await body(c);
-    const login=clean(input.email,254).normalize('NFKC').toLowerCase();
-    const {password}=input;
-    requireThat((/^[a-z0-9_]{3,40}$/.test(login) ||
-      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(login)) &&
-      typeof password==='string' && password.length>=8 && password.length<=128);
-    const now=Date.now(), key=await hash('wasd:'+login);
-    const addr=c.req.header('X-WASD-Client') || 'unknown';
-    await rate(db,'auth/'+addr,addr==='unknown'?150:30);
-    await rate(db,'account/'+key,12,300000);
-    let uid;
-    if (signup) {
-      const name=clean(input.name,24);
-      const salt=random(), encoded=salt+'.'+hex(await derive(password,salt));
-      uid=id();
-      const inserted=await first(db,`INSERT INTO players(id,login_key,password_hash,name,avatar,created,seen)
-        VALUES(?,?,?,?,?,?,?)
-        ON CONFLICT(login_key) DO NOTHING RETURNING id`,
-        uid,key,encoded,name,'wasd:'+parseInt(uid[0],16)%9,now,now);
-      requireThat(inserted,409);
-    } else {
-      const user=await first(db,'SELECT id,password_hash FROM players WHERE login_key=?',key);
-      requireThat(await matches(user?.password_hash,password),401);
-      uid=user.id;
-    }
-    const token=random();
-    await db.batch([
-      stmt(db,'DELETE FROM limits WHERE expires<?',now),
-      stmt(db,'DELETE FROM sessions WHERE token_hash=? OR expires<=?',c.get('token')||'',now),
-      stmt(db,'INSERT INTO sessions(token_hash,player,expires) VALUES (?,?,?)',await hash(token),uid,now+month*1000)
-    ]);
+    const input=await body(c);
+    const {uid,encoded,insert}=await checkLogin(c,input,signup);
+    const result=await issue(c,{uid,encoded,remember:input.remember!==false},insert?[insert]:[]);
     if(!signup) await collectImages(c.env);
-    setCookie(c,cookie,token,{...options,maxAge:month});
-    return c.json({id:uid});
+    return c.json(result);
   };
   app.post('/session/signup',passwordAction(true));
   app.post('/session/login',passwordAction(false));
-  app.delete('/account',async c=>{
-    const uid=member(c), db=c.env.DB, data=await body(c);
-    requireThat(data.confirm===uid);
-    const player=await first(db,'SELECT password_hash FROM players WHERE id=?',uid);
-    requireThat(player?.password_hash,403);
-    await rate(db,'delete/'+uid,6);
-    requireThat(typeof data.password==='string' && data.password.length<=128 && await matches(player.password_hash,data.password),403);
-    await db.batch([
-      stmt(db,'INSERT OR IGNORE INTO image_cleanup(path,due) SELECT path,0 FROM uploads WHERE player=?',uid),
-      stmt(db,'DELETE FROM seats WHERE room=(SELECT room FROM seats WHERE player=?)',uid),
-      stmt(db,`DELETE FROM notices WHERE target IN (SELECT id FROM posts WHERE author=? UNION ALL SELECT id FROM events WHERE host=?)`,uid,uid),
-      stmt(db,'DELETE FROM players WHERE id=?',uid)
+
+  app.get('/security',async c=>{
+    const db=c.env.DB,uid=member(c),token=c.get('token'),now=Date.now();
+    // Pre-upgrade sessions have no public ID. Never expose a cookie or its hash.
+    await run(db,'UPDATE sessions SET public_id=lower(hex(randomblob(16))) WHERE player=? AND public_id IS NULL',uid);
+    const [links,devices]=await Promise.all([
+      rows(db,'SELECT provider,label,linked FROM account_links WHERE player=? ORDER BY provider',uid),
+      rows(db,`SELECT public_id AS id, device, started, expires, token_hash=? AS current
+        FROM sessions WHERE player=? AND expires>? ORDER BY current DESC, started DESC`,token,uid,now)
     ]);
+    return c.json({links,sessions:devices.map(d=>({...d,current:!!d.current,device:d.device||'Web',
+      started:d.started??d.expires-month*1000}))});
+  });
+
+  app.post('/security/revoke',async c=>{
+    const db=c.env.DB,uid=member(c),token=c.get('token'),{id}=await body(c);
+    await rate(db,'revoke/'+uid,30);
+    if(id==='others') {
+      await run(db,'DELETE FROM sessions WHERE player=? AND token_hash<>?',uid,token);
+    } else {
+      requireThat(typeof id==='string' && /^[a-f0-9-]{32,36}$/.test(id));
+      const target=await first(db,'SELECT token_hash FROM sessions WHERE player=? AND public_id=?',uid,id);
+      requireThat(target,404);
+      requireThat(target.token_hash!==token);
+      await run(db,'DELETE FROM sessions WHERE player=? AND public_id=? AND token_hash<>?',uid,id,token);
+    }
+    return c.json({success:true});
+  });
+
+  app.post('/security/password',async c=>{
+    const uid=member(c),{currentPassword,password}=await body(c);
+    const previous=await passwordProof(c,currentPassword);
+    requireThat(password!==currentPassword);
+    await rotate(c,{uid,previous,password,remember:c.get('remember')});
+    return c.json({success:true});
+  });
+
+  app.delete('/account',async c=>{
+    const uid=member(c),db=c.env.DB,data=await body(c);
+    requireThat(data.confirm===uid);
+    const password=await passwordProof(c,data.password,'delete');
+    // Recheck the password snapshot and current device inside the deletion
+    // transaction. A session revoked while PBKDF2 ran must not remove any data.
+    const guarded=(query,...args)=>stmt(db,query+` AND EXISTS (SELECT 1 FROM players p JOIN sessions s ON p.id=s.player
+      WHERE p.id=? AND p.password_hash=? AND s.token_hash=? AND s.expires>?)`,...args,uid,password,c.get('token'),Date.now());
+    const results=await db.batch([
+      guarded('INSERT OR IGNORE INTO image_cleanup(path,due) SELECT path,0 FROM uploads WHERE player=?',uid),
+      guarded('DELETE FROM seats WHERE room=(SELECT room FROM seats WHERE player=?)',uid),
+      guarded('DELETE FROM notices WHERE target IN (SELECT id FROM posts WHERE author=? UNION ALL SELECT id FROM events WHERE host=?)',uid,uid),
+      guarded('DELETE FROM players WHERE id=?',uid)
+    ]);
+    requireThat(results.at(-1).meta.changes,409);
     await collectImages(c.env);
-    setCookie(c,cookie,'',{...options,maxAge:0});
+    forget(c);
     return c.json({success:true});
   });
 }

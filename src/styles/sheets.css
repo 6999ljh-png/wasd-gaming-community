@@ -30,9 +30,6 @@ select.field { padding-right:6px; }
 .hub-sheet .form-error, .form-error, .stack .form-error { color:var(--red); font-size:13px; margin-top:6px; }
 .stack > .btn { min-height:44px; }
 .auth-sheet { width:min(415px,100vw - 28px); }
-.auth-cover { background:linear-gradient(90deg,#110b30b0,transparent 76%),url('/art/duo.webp') center/cover; height:125px; border-radius:13px; margin-bottom:19px; display:flex; align-items:center; padding-inline:18px; color:white; }
-.auth-cover .wordmark { font-size:25px; }
-.auth-cover .wordmark svg { width:37px; }
 .write-sheet, .search-sheet { width:min(620px,100vw - 28px); }
 .file-picker { position:relative; overflow:hidden; }
 .file-picker input { position:absolute; inset:0; cursor:inherit; width:100%; height:100%; opacity:0; }
@@ -89,9 +86,6 @@ select.field { padding-right:6px; }
   .share-sheet .btn { padding-inline:10px; font-size:13px; }
   .image-view { padding:13px; }
   .search-sheet { top:12px; translate:-50% 0; }
-  .auth-cover { height:100px; }
-  .auth-cover .wordmark { font-size:20px; }
-  .auth-cover .wordmark svg { width:31px; }
 }
 
 .auth-sheet a.text-link { justify-content:center; text-align:center; }

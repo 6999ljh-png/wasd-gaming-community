@@ -26,7 +26,7 @@ interface Session {
 interface UserContextType {
   currentUser: UserData | null;
   setCurrentUser: Dispatch<SetStateAction<UserData|null>>;
-  login: (action:'signup'|'login',data:object)=>Promise<void>;
+  login: (action:'signup'|'login'|'finish'|'reset',data:object)=>Promise<void>;
   logout: ()=>Promise<void>;
   removeAccount:(password:string)=>Promise<void>;
 }
@@ -43,7 +43,7 @@ export function UserProvider({children}:{children:ReactNode}) {
     const request=++serial.current;
     const session=data??await communityApi<Session>('','/session');
     if (request!==serial.current) return;
-    if(!session.id) {setCurrentUser(null);return;}
+    if(!session.id) {setCurrentUser(null);setFailed(false);return;}
     const profile=await communityApi<{user:UserData}>('','/auth/user');
     if (request!==serial.current) return;
     if(session.id!==profile.user.id) throw Error('Login changed');
@@ -65,11 +65,22 @@ export function UserProvider({children}:{children:ReactNode}) {
       window.removeEventListener('wasd-expired',recheck);
     };
   },[restore]);
-  async function login(action:'signup'|'login',data:object) {
+  async function login(action:'signup'|'login'|'finish'|'reset',data:object) {
     const session=await communityApi<Session>('','/session/'+action,data);
     await restore(session);
     try { localStorage.setItem('wasd-account',session.id||''); } catch {}
   }
+  useEffect(()=>{
+    if(!currentUser) return;
+    const check=()=>{
+      if(document.hidden) return;
+      void communityApi<Session>('','/session').then(data=>{
+        if(data.id!==currentUser.id) window.dispatchEvent(new Event('wasd-expired'));
+      }).catch(()=>{ /* Keep the current view while offline. */ });
+    };
+    document.addEventListener('visibilitychange',check);
+    return ()=>document.removeEventListener('visibilitychange',check);
+  },[currentUser?.id]);
   function drop() {
     ++serial.current;
     if(currentUser) {

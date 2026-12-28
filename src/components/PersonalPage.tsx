@@ -1,4 +1,4 @@
-import { BookOpen, Bookmark, Gamepad2, Library, MessageCircle, Share2, SquarePen, ThumbsUp, Users } from 'lucide-react';
+import { BookOpen, Bookmark, Gamepad2, Library, MessageCircle, Share2, ShieldCheck, ChevronRight, SquarePen, ThumbsUp, Users } from 'lucide-react';
 import { useHub } from '../contexts/HubContext';
 import { useCommunity } from '../contexts/CommunityContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -49,6 +49,9 @@ export function PersonalPage() {
         })}</div>
       </div>
     </Panel>
+    {own && <button className="pane security-entry" onClick={()=>go('security')}>
+      <ShieldCheck size={21}/>{l('账号安全中心','Account security','帳號安全中心')}<ChevronRight size={18}/>
+    </button>}
     <div className="with-rail profile-columns">
       <div className="main-column">
         <h2><BookOpen/>{own ? l('我的帖子','My posts','我的貼文') : l('最近发帖','Recent posts','近期發文')}</h2>

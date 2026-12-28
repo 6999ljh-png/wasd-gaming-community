@@ -1,0 +1,88 @@
+/* Account forms */
+.auth-sheet { background:linear-gradient(155deg,var(--tint),transparent 25%),var(--surface); }
+.auth-sheet > header { align-items:center; }
+.auth-sheet > header h2 { display:flex; align-items:center; gap:10px; }
+.auth-sheet > header h2::before { content:""; background:linear-gradient(var(--primary),var(--purple)); width:4px; height:19px; border-radius:4px; }
+.auth-sheet .auth-invite { margin:0 0 15px; color:var(--primary); }
+.auth-sheet .stack { gap:15px; }
+.auth-sheet .password-field { display:grid; gap:7px; }
+.password-field > div { position:relative; }
+.password-field input.field { padding-right:46px; }
+.password-field .tool { position:absolute; right:5px; top:50%; translate:0 -50%; }
+.auth-sheet .auth-options { font-size:13px; margin-block:-4px; }
+.auth-sheet .stack label.stay-signed { flex-direction:row; align-items:center; min-height:32px; font-size:13px; color:var(--muted); font-weight:500; cursor:pointer; }
+.stay-signed input { margin:0; width:16px; height:16px; accent-color:var(--purple); }
+.auth-sheet .text-link { min-height:30px; font-size:13px; }
+.auth-sheet .stack small { font-weight:400; font-size:12px; }
+.auth-divider { display:flex; align-items:center; gap:12px; font-size:12px; color:var(--muted); }
+.auth-divider::before,.auth-divider::after { content:""; flex:1; height:1px; background:var(--line); }
+.provider-actions,.account-switch { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.provider-button { min-width:0; min-height:44px; padding-inline:5px; }
+.provider-button.email svg:first-child { color:var(--primary); }
+.provider-button.steam svg:first-child { color:#65aaf7; }
+html.light .provider-button.steam svg:first-child { color:#1663b6; }
+.auth-join,.auth-back { display:flex; align-items:center; justify-content:center; gap:5px; color:var(--muted); font-size:13px; }
+.auth-sheet .recover .provider-button { padding-inline:14px; justify-content:flex-start; }
+.recover .provider-button svg:last-child { margin-left:auto; color:var(--muted); }
+.account-switch { background:var(--inset); border-radius:12px; padding:4px; gap:4px; }
+.account-switch button { padding:9px 4px; border-radius:9px; font-size:13px; font-weight:600; color:var(--muted); }
+.account-switch button[aria-pressed=true] { background:var(--tint); color:var(--primary); }
+.verified-account { display:flex; align-items:center; gap:8px; background:color-mix(in srgb,var(--good) 9%,transparent); color:var(--good); border-radius:10px; padding:12px; font-size:14px; font-weight:600; overflow-wrap:anywhere; }
+.auth-sheet .stack .form-error { margin:0; }
+
+/* Account security */
+.security-entry { display:flex; width:100%; align-items:center; padding:15px 20px; font-size:15px; font-weight:600; gap:10px; text-align:left; }
+.security-entry svg:first-child { color:var(--primary); }
+.security-entry svg:last-child { margin-left:auto; color:var(--muted); }
+.security-entry:hover { border-color:var(--primary); background:var(--raised); }
+.security-page { display:grid; gap:20px; max-width:764px; margin:0 auto; grid-template-columns:minmax(0,1fr); }
+.security-page .back-link { justify-self:start; }
+.security-title,.security-row,.devices-heading,.security-detail strong { display:flex; align-items:center; gap:15px; }
+.security-title p { font-size:14px; margin-top:5px; color:var(--muted); }
+.shield-badge,.security-icon { display:grid; place-items:center; flex-shrink:0; color:var(--primary); background:var(--tint); }
+.shield-badge { width:58px; height:58px; border:1px solid color-mix(in srgb,var(--primary) 20%,transparent); border-radius:17px; }
+.security-page .security-panel { padding:21px 24px 6px; }
+.security-panel h2 { font-size:17px; gap:8px; }
+.security-panel h2 small { color:var(--muted); font-size:13px; font-weight:500; }
+.security-panel > h2,.devices-heading { margin-bottom:5px; }
+.security-row { padding-block:18px; }
+.security-row + .security-row { border-top:1px solid var(--line); }
+.security-icon { height:40px; width:40px; border-radius:12px; color:var(--body); background:var(--raised); }
+.security-icon.email { color:var(--primary); background:var(--tint); }
+.security-icon.steam { color:#68aff9; background:#599cfe1c; }
+.security-detail { flex:1; min-width:0; overflow-wrap:anywhere; display:grid; gap:3px; }
+.security-detail strong { color:var(--ink); font-size:15px; font-weight:640; flex-wrap:wrap; gap:6px; }
+.security-detail strong svg { color:var(--good); }
+.security-detail em { font-weight:600; font-size:11px; font-style:normal; color:var(--good); background:color-mix(in srgb,var(--good) 11%,transparent); padding:2px 7px; border-radius:6px; }
+.security-detail span { font-size:13px; color:var(--muted); }
+.security-detail small { font-size:12px; color:var(--faint); }
+.security-row .btn { padding:9px 14px; min-height:37px; min-width:65px; font-size:13px; }
+.devices-heading { justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.devices-heading .text-link { font-size:13px; }
+
+@media (max-width:640px) {
+  .auth-sheet .stack { gap:13px; }
+  .security-title { gap:12px; }
+  .security-title h1 { font-size:22px; }
+  .security-title p { font-size:13px; }
+  .shield-badge { width:48px; height:48px; }
+  .security-page { gap:16px; }
+  .security-page .security-panel { padding:16px 15px 3px; }
+  .security-row { gap:10px; padding-block:15px; }
+  .security-icon { height:33px; width:33px; border-radius:10px; }
+  .security-row .btn { min-width:54px; padding-inline:10px; }
+  .security-panel h2 { font-size:16px; }
+  .security-detail strong { font-size:14px; }
+  .security-detail span,.security-detail small { font-size:12px; }
+  .security-page .back-link { padding-block:4px; }
+  .security-detail small { line-height:1.45; }
+}
+@media (max-width:380px) {
+  .auth-sheet { padding:17px; }
+  .provider-actions { gap:7px; }
+  .provider-actions .btn { gap:5px; font-size:13px; }
+  .security-row { gap:8px; }
+  .security-panel .devices-heading h2 > svg { display:none; }
+  .security-detail span { font-size:12px; }
+  .security-panel .security-icon { width:28px; height:30px; }
+}

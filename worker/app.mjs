@@ -6,6 +6,7 @@ import { mountMatch } from './match.mjs';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { bodyLimit } from 'hono/body-limit';
+import { mountAuth } from './auth.mjs';
 import { mountAccounts } from './accounts.mjs';
 import { first, profile, profileQuery, rate, requireThat, rows } from './db.mjs';
 
@@ -20,8 +21,13 @@ root.onError((error,c)=>{
 root.notFound(c=>c.json({error:404},404));
 app.use('*',async(c,next)=>{
   const origin=c.req.header('origin');
-  requireThat(!origin || origin===new URL(c.req.url).origin,403);
-  requireThat(c.req.header('sec-fetch-site')!=='cross-site',403);
+  // Only top-level provider returns can cross origins. Each return needs a
+  // browser-bound state plus a server-verified assertion from the provider.
+  const callback=c.req.method==='GET' && /^\/api\/1\/auth\/(email|steam)\/callback$/.test(c.req.path);
+  if (!callback) {
+    requireThat(!origin || origin===new URL(c.req.url).origin,403);
+    requireThat(c.req.header('sec-fetch-site')!=='cross-site',403);
+  }
   if(!['HEAD','GET'].includes(c.req.method)) {
     requireThat(!!origin || c.req.header('sec-fetch-site')==='same-origin',403);
     if(c.req.method!=='DELETE') requireThat(/^application\/json\b/i.test(c.req.header('content-type')||''),415);
@@ -48,6 +54,7 @@ app.use('*',async(c,next)=>{
   }
   await next();
 });
+mountAuth(app);
 app.get('/leaderboard',async c=>{
   const leaderboard=(await rows(c.env.DB,profileQuery+' ORDER BY p.created DESC LIMIT 2000')).map(profile);
   return c.json({leaderboard:leaderboard.sort((a,b)=>b.score-a.score)});

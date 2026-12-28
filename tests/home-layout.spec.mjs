@@ -88,3 +88,28 @@ test('long English navigation labels leave the menu inside the header', async ({
     await expect(page.locator('main h1')).toHaveText(name);
   }
 });
+
+test('mobile sign in, recovery and registration fit narrow displays and keep external login optional',async({page})=>{
+  await page.setViewportSize({width:375,height:667});
+  await page.goto('https://wasd.test/');
+  await page.locator('button.sign').click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog.locator('input[autocomplete=username]')).toBeVisible({timeout:2500});
+  await expect(dialog.getByRole('button',{name:'Steam 登录'})).toBeVisible();
+  await expect(dialog.getByRole('button',{name:'邮箱验证码'})).toBeVisible();
+  await expect(dialog.getByRole('checkbox')).toBeChecked();
+  const fits=async()=> {
+    for(const width of [320,375,430]){
+      await page.setViewportSize({width,height:667});
+      expect(await dialog.evaluate(d=>d.scrollWidth-d.clientWidth)).toBeLessThanOrEqual(1);
+    }
+  };
+  await fits();
+  await dialog.getByRole('button',{name:'忘记密码？'}).click();
+  await expect(dialog.getByRole('heading',{name:'找回密码'})).toBeVisible();
+  await fits();
+  await dialog.getByRole('button',{name:'返回登录'}).click();
+  await dialog.getByRole('button',{name:'注册账号'}).click();
+  await expect(dialog.locator('[autocomplete=new-password]')).toHaveCount(2);
+  await fits();
+});

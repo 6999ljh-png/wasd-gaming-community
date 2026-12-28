@@ -2,10 +2,11 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { communityApi } from '../utils/communityApi';
 import { useUser, type UserData } from './UserContext';
 import { useLanguage } from './LanguageContext';
+import { takeReturn } from '../utils/signIn';
 import { sessionKey } from '../hooks/useDuo';
 import { games } from '../utils/games';
 
-export type Page = 'home'|'forum'|'post'|'game'|'games'|'player'|'personal'|'friends'|'leaderboard'|'events'|'bookmarks'|'tag'|'library';
+export type Page = 'home'|'forum'|'post'|'game'|'games'|'player'|'personal'|'friends'|'leaderboard'|'events'|'bookmarks'|'tag'|'library'|'security';
 export type Modal = 'auth'|'signup'|'search'|'submit'|'edit'|'event'|'share'|'notifications'|'match'|'add'|null;
 export type Player = Omit<UserData,'email'|'accessToken'> & { score: number };
 export type Author = Pick<Player,'id'|'name'|'avatar'|'level'>;
@@ -35,6 +36,7 @@ const Context = createContext<ReturnType<typeof useHubState> | null>(null);
 function useHubState() {
   const { currentUser, setCurrentUser } = useUser();
   const { l, language } = useLanguage();
+  const [authResult,setAuthResult]=useState(takeReturn);
   const [path, setPath] = useState(route);
   const [modal,setModal] = useState<Modal>(null);
   const [posts,setPosts] = useState<Post[]>([]);
@@ -119,15 +121,20 @@ function useHubState() {
     const game = games.find(g => g.id === query.get('game'));
     setModal(null);
     if (!userId) {
-      if (game) setModal('auth');
+      if (game || authResult) setModal('auth');
       return;
     }
+    if (authResult==='done') {
+      try {localStorage.setItem('wasd-account',userId);} catch {}
+    }
+    if (authResult) setAuthResult('');
     if (game) history.replaceState(history.state, '', location.pathname + location.hash);
     if (afterLogin.current) {
       const next = afterLogin.current;
       afterLogin.current = null;
       next();
-    } else if (sessionStorage.getItem(sessionKey(userId))) setModal('match');
+    } else if (path.page==='security') return;
+    else if (sessionStorage.getItem(sessionKey(userId))) setModal('match');
     else if (game) {
       setPreferred(game.id);
       localStorage.setItem('randomMatch_lastMode', query.get('mode') === 'competitive' ? 'competitive' : 'casual');
@@ -152,6 +159,7 @@ function useHubState() {
     setPath(route());
   }
   function close() {
+    setAuthResult('');
     afterLogin.current = null;
     if (location.search) history.replaceState(history.state, '', location.pathname + location.hash);
     setModal(null);
@@ -212,7 +220,7 @@ function useHubState() {
     });
   }
   const byId = useMemo(() => new Map(players.map(p => [p.id,p])),[players]);
-  return { ...path, modal, open, close, go, notify, toast, api, member, busy, run, errorText, preferred,
+  return { ...path, authResult, modal, open, close, go, notify, toast, api, member, busy, run, errorText, preferred,
     loading, failed, refresh, posts, setPosts, players, byId, events, bookmarks, bookmark, vote, setGame,
     library, notes, setNotes, user:currentUser, setCurrentUser, language, l };
 }

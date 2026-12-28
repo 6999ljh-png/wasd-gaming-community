@@ -23,22 +23,25 @@ import { EditProfileDialog } from './components/EditProfileDialog';
 import { FriendChatDialog } from './components/FriendChatDialog';
 import { AddFriendDialog } from './components/AddFriendDialog';
 import { RandomMatchDialog } from './components/RandomMatchDialog';
+import { SecurityPage } from './components/SecurityPage';
 import { AuthDialog } from './components/AuthDialog';
 import { Blank } from './components/Surface';
 import './styles/community.css';
 import './styles/hub.css';
 import './styles/sections.css';
 import './styles/sheets.css';
+import './styles/account.css';
 
 function Content() {
   const { page, id, user, open, l } = useHub();
-  if (['personal','friends','library','bookmarks'].includes(page) && !user) {
+  if (['personal','security','friends','library','bookmarks'].includes(page) && !user) {
     return <Blank action={<button className="btn solid" onClick={() => open('auth')}>{l('登录 / 注册','Sign in / join','登入 / 註冊')}</button>}>
       {l('登录后查看此页面。','Sign in to see this page.','登入後檢視此頁。')}</Blank>;
   }
   switch (page) {
     case 'player': case 'personal': return <PersonalPage key={id}/>;
     case 'friends': return <FriendsPage/>;
+    case 'security': return <SecurityPage key={user?.id}/>;
     case 'leaderboard': return <LeaderboardPage/>;
     case 'games': return <GamesPage/>;
     case 'game': return <GamePage key={id}/>;
@@ -53,7 +56,7 @@ function Content() {
 function Dialogs() {
   const { modal, close, user } = useHub();
   switch (modal) {
-    case 'auth': case 'signup': return <AuthDialog key={modal}/>;
+    case 'auth': case 'signup': return user?null:<AuthDialog key={modal}/>;
     case 'search': return <SearchDialog/>;
     case 'submit': return <CreatePostDialog/>;
     case 'edit': return <EditProfileDialog/>;
