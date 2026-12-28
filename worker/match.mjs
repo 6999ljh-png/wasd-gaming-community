@@ -1,3 +1,4 @@
+import { signal } from './live.mjs';
 import { body, clean, games, id, isId, iso, member, rate, requireThat, stmt } from './db.mjs';
 
 import { visibleTo } from './social.mjs';
@@ -8,6 +9,26 @@ const expired = `WITH dead AS MATERIALIZED (
     SELECT player,room FROM seats WHERE heartbeat<=? OR deadline<=?
   ) SELECT player FROM dead UNION SELECT player FROM seats
     WHERE room IN (SELECT room FROM dead WHERE room IS NOT NULL)`;
+
+const regions=['any','cn','asia','na','eu','oce'];
+// The caller's stored ticket owns the conditions. A heartbeat also retries
+// matching when both players have waited long enough to widen the skill range.
+// Explicit server and voice constraints and blocks are never relaxed.
+const claim=`WITH me AS MATERIALIZED (
+    SELECT * FROM seats WHERE player=? AND ticket=? AND room IS NULL
+  ), candidate AS MATERIALIZED (
+    SELECT s.player FROM me JOIN seats s ON s.game=me.game AND s.mode=me.mode AND s.room IS NULL
+    WHERE s.player<>me.player AND ${visibleTo('s.player')}
+      AND (s.region=me.region OR s.region='any' OR me.region='any')
+      AND (s.mic=me.mic OR (s.same_mic=0 AND me.same_mic=0))
+      AND (s.skill=0 OR me.skill=0 OR s.skill=me.skill OR
+        (abs(s.skill-me.skill)=1 AND max(s.joined,me.joined)<=?) OR max(s.joined,me.joined)<=?)
+      AND NOT EXISTS(SELECT 1 FROM restrictions WHERE player=s.player AND kind='ban' AND expires>?)
+    ORDER BY CASE WHEN s.joined<=? THEN s.joined END IS NULL, CASE WHEN s.joined<=? THEN s.joined END,
+      CASE WHEN me.skill=0 THEN 0 WHEN s.skill=0 THEN 4 ELSE abs(s.skill-me.skill) END,
+      (s.region=me.region) DESC, (s.mic=me.mic) DESC, s.joined, s.player LIMIT 1
+  ) UPDATE seats SET room=?,deadline=? WHERE room IS NULL AND EXISTS(SELECT 1 FROM candidate)
+    AND player IN (SELECT player FROM me UNION ALL SELECT player FROM candidate) RETURNING player`;
 
 export function mountMatch(app) {
   const handle = action => async c => {
@@ -35,31 +56,26 @@ export function mountMatch(app) {
         sql(`INSERT OR IGNORE INTO closed_seats(ticket,expires)
           SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM seats WHERE ticket=? AND player<>?)`,
           ticket,now+120000,ticket,uid),
-        sql('DELETE FROM seats WHERE '+selector,uid,ticket,uid,ticket)
+        sql('DELETE FROM seats WHERE '+selector+' RETURNING player',uid,ticket,uid,ticket)
       );
-      await db.batch(commands);
+      const changes=await db.batch(commands);
+      const left=changes.at(-1).results;
+      if(left.length)signal(c,'match',...left.map(row=>row.player));
       return c.json({status:'idle'});
     }
     if(action==='join') {
-      const {game,mode,mic}=input;
-      requireThat(games.includes(game) && ['casual','competitive'].includes(mode) && typeof mic==='boolean');
-      commands.push(
-        sql(`INSERT OR IGNORE INTO seats(player,ticket,game,mode,mic,joined,heartbeat)
-          SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM closed_seats WHERE ticket=?)`,
-          uid,ticket,game,mode,Number(mic),now,now,ticket),
-        sql(`WITH pair AS MATERIALIZED (
-          SELECT player FROM seats WHERE player=? AND ticket=? AND room IS NULL AND game=? AND mode=?
-          UNION ALL SELECT player FROM (
-            SELECT player FROM seats WHERE player<>? AND game=? AND mode=? AND room IS NULL
-            AND ${visibleTo('seats.player')}
-            ORDER BY joined,player LIMIT 1
-          )
-        ) UPDATE seats SET room=?,deadline=? WHERE player IN (SELECT player FROM pair)
-          AND (SELECT count(*) FROM pair)=2 AND room IS NULL`,
-          uid,ticket,game,mode,uid,game,mode,uid,uid,id(),now+60000)
-      );
+      const {game,mode,mic,region='any',skill=0,sameMic=false}=input;
+      requireThat(games.includes(game)&&['casual','competitive'].includes(mode)&&typeof mic==='boolean');
+      requireThat(regions.includes(region)&&Number.isInteger(skill)&&skill>=0&&skill<=4&&typeof sameMic==='boolean');
+      commands.push(sql(`INSERT OR IGNORE INTO seats(player,ticket,game,mode,mic,joined,heartbeat,region,skill,same_mic)
+        SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM closed_seats WHERE ticket=?)
+          AND NOT EXISTS(SELECT 1 FROM restrictions WHERE player=? AND kind='ban' AND expires>?)`,
+        uid,ticket,game,mode,+mic,now,now,region,skill,+sameMic,ticket,uid,now));
     }
+    const pairing=action==='join'||action==='status'?commands.length:-1;
+    if(pairing!==-1)commands.push(sql(claim,uid,ticket,uid,uid,now-12000,now-30000,now,now-60000,now-60000,id(),now+60000));
     if (action==='ready' || action==='message') requireThat(isId(match));
+    const updateIndex=commands.length;
     if (action==='ready') {
       const tag=clean(input.gameTag??'',64,true);
       requireThat(!tag||!c.get('muted'),423);
@@ -86,7 +102,7 @@ export function mountMatch(app) {
     commands.push(
       sql('UPDATE seats SET heartbeat=? WHERE player=? AND ticket=? AND heartbeat<=?',now,uid,ticket,now-6000),
       sql(`SELECT s.*, p.id AS peer,p.name,p.avatar,
-          o.ready AS other_ready,o.mic AS other_mic,
+          o.ready AS other_ready,o.mic AS other_mic,o.skill AS other_skill,o.region AS other_region,
           CASE WHEN s.ready=1 AND o.ready=1 THEN o.tag END AS other_tag
         FROM seats s LEFT JOIN seats o ON o.room=s.room AND o.player<>s.player
         LEFT JOIN players p ON o.player=p.id WHERE s.player=? AND s.ticket=?`,uid,ticket),
@@ -101,11 +117,14 @@ export function mountMatch(app) {
       return c.json({status:'idle'});
     }
     if(action==='ready'||action==='message') requireThat(current.room===match,409);
-    const settings={ticketId:ticket,game:current.game,mode:current.mode,mic:!!current.mic};
+    const settings={ticketId:ticket,game:current.game,mode:current.mode,mic:!!current.mic,
+      region:current.region,skill:current.skill,sameMic:!!current.same_mic};
     if(!current.room) return c.json({...settings,status:'searching',startedAt:iso(current.joined)});
     requireThat(current.peer,409);
+    const changed=pairing!==-1?results[pairing].results.length:results[updateIndex].meta.changes;
+    if(changed)signal(c,'match',current.peer);
     const opponent={id:current.peer,name:current.name,avatar:current.avatar,
-      mic:!!current.other_mic,ready:!!current.other_ready};
+      mic:!!current.other_mic,ready:!!current.other_ready,skill:current.other_skill,region:current.other_region};
     if(current.ready && current.other_ready) opponent.gameTag=current.other_tag;
     return c.json({...settings,status:'found',matchId:current.room,opponent,ready:!!current.ready,
       readyUntil:current.deadline?iso(current.deadline):null,

@@ -1,7 +1,7 @@
 import { getCookie,setCookie } from 'hono/cookie';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { body,first,hash,member,rate,requireThat,stmt } from './db.mjs';
-import { forget,options,random } from './sessions.mjs';
+import { confirmationCookie,forget,options,random } from './sessions.mjs';
 
 const googleKeys=createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 const cookie='__Host-wasd-google';
@@ -17,8 +17,10 @@ export async function googleClient(env) {
 }
 
 export async function googleOptions(c) {
-  const {purpose}=await body(c);
+  const {purpose:goal,action}=await body(c);
+  const confirming=goal==='confirm',purpose=confirming?'link':goal;
   requireThat(['login','link','reset'].includes(purpose));
+  if(confirming)requireThat(['setup','delete','passkey-add','passkey-remove'].includes(action)&&c.get('hasPassword')===false,403);
   if(purpose==='link') member(c);
   else requireThat(!c.get('user'),409);
   const clientId=await googleClient(c.env);
@@ -29,8 +31,8 @@ export async function googleOptions(c) {
   await db.batch([
     stmt(db,'DELETE FROM limits WHERE expires<=?',now),
     stmt(db,'DELETE FROM google_proofs WHERE expires<=?',now),
-    stmt(db,`INSERT INTO google_proofs(proof,purpose,session,issued,expires) VALUES(?,?,?,?,?)`,
-      await proofOf(secret,state),purpose,c.get('token')||null,now,now+lifetime*1000)
+    stmt(db,`INSERT INTO google_proofs(proof,purpose,session,issued,expires,approval) VALUES(?,?,?,?,?,?)`,
+      await proofOf(secret,state),purpose,c.get('token')||null,now,now+lifetime*1000,confirming?action:null)
   ]);
   setCookie(c,cookie,secret,{...options,maxAge:lifetime});
   return c.json({enabled:true,clientId,state,nonce:await nonceOf(secret,state)});
@@ -44,7 +46,7 @@ export async function verifyGoogle(c) {
   const secret=getCookie(c,cookie);
   requireThat(valid(secret),410);
   const proof=await first(c.env.DB,`DELETE FROM google_proofs WHERE proof=? AND subject IS NULL AND expires>?
-    RETURNING purpose,session,issued`,await proofOf(secret,state),Date.now());
+    RETURNING purpose,session,issued,approval`,await proofOf(secret,state),Date.now());
   requireThat(proof && proof.session===(c.get('token')||null),410);
   forget(c,cookie);
   const audience=await googleClient(c.env);
@@ -63,6 +65,21 @@ export async function verifyGoogle(c) {
   // Never merge by email. An address may change or be reassigned.
   const subject=await hash('wasd-identity:google:'+sub);
   const label=email.slice(0,1).toLowerCase()+'•••@'+email.split('@')[1].toLowerCase();
-  return {flow:{provider:'google',purpose:proof.purpose,remember:remember===false?0:1,
+  return {flow:{provider:'google',purpose:proof.purpose,approval:proof.approval,remember:remember===false?0:1,
     session:proof.session,started:proof.issued},identity:{subject,label}};
+}
+
+// An approval is restricted to the verified Google link, the requesting
+// device and one specific operation. The browser cannot read the proof.
+export async function confirmGoogle(c,flow,identity) {
+  const uid=member(c),now=Date.now(),expires=now+180000,raw=random();
+  requireThat(flow.purpose==='link'&&flow.approval&&flow.session===c.get('token'),403);
+  const saved=await first(c.env.DB,`INSERT OR REPLACE INTO account_confirmations(proof,session,identity,action,expires)
+    SELECT ?,s.token_hash,l.id,?,? FROM google_links l JOIN players p ON p.id=l.player
+    JOIN sessions s ON s.player=p.id WHERE l.subject=? AND p.id=? AND l.linked<=? AND p.password_enabled=0
+      AND p.credentials_changed<=? AND s.token_hash=? AND s.expires>? RETURNING expires`,
+    await hash(raw),flow.approval,expires,identity.subject,uid,flow.started,flow.started,flow.session,now);
+  requireThat(saved,403);
+  setCookie(c,confirmationCookie,raw,{...options,maxAge:180});
+  return c.json({result:'confirmed',expires});
 }

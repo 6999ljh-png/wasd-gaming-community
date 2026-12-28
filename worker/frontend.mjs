@@ -1,11 +1,11 @@
-import { contentType } from './release-format.mjs';
+import { contentType, site } from './release-format.mjs';
 
 const csp = [
   "default-src 'self'", "frame-ancestors 'none'", "base-uri 'none'",
   "form-action 'self'", "object-src 'none'", "img-src 'self' blob: data:",
   "script-src 'self' https://accounts.google.com/gsi/client https://challenges.cloudflare.com",
   "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style",
-  "connect-src 'self' https://accounts.google.com/gsi/ https://challenges.cloudflare.com",
+  `connect-src 'self' wss://${new URL(site).host} https://accounts.google.com/gsi/ https://challenges.cloudflare.com`,
   "frame-src 'self' https://accounts.google.com/gsi/ https://challenges.cloudflare.com",
 ].join('; ');
 

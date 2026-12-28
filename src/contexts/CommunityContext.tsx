@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { openLive, type Topic } from '../utils/live';
 import { communityApi, CommunityError } from '../utils/communityApi';
 import { useUser } from './UserContext';
 import { useHub } from './HubContext';
@@ -66,7 +67,7 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
   const [chatId, openChat] = useState<string | null>(null);
   const [matchVersion, setMatchVersion] = useState(0);
   const [messageVersion, setMessageVersion] = useState(0);
-  const connected = false;
+  const [connected, setConnected] = useState(false);
   const friendsRequest = useRef(0);
   const inboxRequest = useRef(0);
   const readDuringRefresh = useRef(new Set<string>());
@@ -115,7 +116,7 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
 
   useEffect(() => {
     if (!token || !userId) return;
-    let active = true;
+    let active = true, live = false, lastUpdate = 0;
     const heartbeat = () => {
       if (!document.hidden) void communityApi(token, '/users/status', {}).catch(() => {});
     };
@@ -127,13 +128,20 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
     heartbeat();
     sync();
     const presenceTimer = setInterval(heartbeat, 60_000);
-    const refreshTimer = setInterval(sync, 20_000);
+    const refreshTimer = setInterval(() => {
+      // Refresh presence even on a stable connection. Keep the original
+      // HTTP refresh for clients without a working live channel.
+      if (live) { if (!document.hidden) void refresh(); }
+      else sync();
+    }, 20_000);
     document.addEventListener('visibilitychange', sync);
     let communityTimer: ReturnType<typeof setTimeout> | undefined;
-    const signal = (type: string) => {
+    const signal = (type: Topic) => {
       if (!active) return;
       if (type === 'match') setMatchVersion(n => n + 1);
-      if (type === 'friends') void refresh();
+      if (type === 'friends') { void refresh(); void refreshInbox(); }
+      if (type === 'inbox') void refreshInbox();
+      if (type === 'account') void check();
       if (type === 'community' && !communityTimer) {
         communityTimer = setTimeout(() => {
           communityTimer = undefined;
@@ -145,9 +153,7 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
         void refreshInbox();
       }
     };
-    // Matching and open conversations already refresh every 2–3 seconds.
-    // Only fetch other screens on changes, pausing the idle check for hidden tabs.
-    type Update = {mutedUntil:number;friends:number;requests:number;latest:number|null;unread:number;notice:number|null;post:number|null};
+    type Update = {slot?:string;mutedUntil:number;friends:number;requests:number;latest:number|null;unread:number;notice:number|null;post:number|null};
     let prior:Update|undefined;
     let waiting=false;
     const check=async()=>{
@@ -156,6 +162,8 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
       try {
         const next=await communityApi<Update>(token,'/updates');
         if(!active)return;
+        lastUpdate=Date.now();
+        channel.follow(next.slot);
         if(prior?.mutedUntil!==next.mutedUntil) {
           setCurrentUser(prev=>prev?.id===userId&&prev.mutedUntil!==next.mutedUntil?{...prev,mutedUntil:next.mutedUntil}:prev);
         }
@@ -168,11 +176,38 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
       } catch { /* The next refresh retries transient errors. */ }
       finally {waiting=false;}
     };
+    // Merge bursts from a room, multiple tabs and the user's own writes.
+    // Never rely on the stream for delivery or keep credentials in JS.
+    const pending = new Set<Topic>();
+    let flush:number|undefined;
+    const channel=openLive(topic=>{
+      pending.add(topic);
+      if(flush!==undefined) return;
+      flush=window.setTimeout(()=>{
+        flush=undefined;
+        if(pending.has('message')||pending.has('friends'))pending.delete('inbox');
+        pending.forEach(signal);
+        pending.clear();
+      },100);
+    },online=>{
+      if(!active)return;
+      live=online;
+      setConnected(online);
+      if(online) {
+        sync();
+        setMatchVersion(n=>n+1);
+      }
+      if(!document.hidden)void check();
+    });
     void check();
-    const updates=setInterval(check,6500);
+    const updates=setInterval(()=>{
+      if(!live||Date.now()-lastUpdate>=24500)void check();
+    },6500);
     document.addEventListener('visibilitychange',check);
     return () => {
       active = false;
+      channel.close();
+      window.clearTimeout(flush);
       clearInterval(presenceTimer);
       clearInterval(refreshTimer);
       clearTimeout(communityTimer);

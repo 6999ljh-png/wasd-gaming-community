@@ -1,3 +1,4 @@
+import { signal } from './live.mjs';
 import { body, first, id, isId, iso, member, rate, requireThat, rows, run, stmt } from './db.mjs';
 
 export const pair=(a,b)=>a<b?[a,b]:[b,a];
@@ -35,7 +36,7 @@ export function evict(db,uid,peer) {
   return [
     stmt(db,`INSERT OR IGNORE INTO closed_seats(ticket,expires) SELECT ticket,? FROM seats WHERE ${seat}`,
       now+120000,uid,peer||uid),
-    stmt(db,'DELETE FROM seats WHERE '+seat,uid,peer||uid)
+    stmt(db,'DELETE FROM seats WHERE '+seat+' RETURNING player',uid,peer||uid)
   ];
 }
 
@@ -58,54 +59,68 @@ export function mountSocial(app) {
     ]);
     const ticket=saved.results[0]||existing.results[0];
     requireThat(ticket,409);
+    if(saved.results.length)signal(c,'friends',uid,peer);
     return c.json({requestId:ticket.id,status:'pending'});
   });
   app.post('/friends/requests/:id',async c=>{
     const uid=member(c),db=c.env.DB,key=c.req.param('id'),{action}=await body(c),now=Date.now();
     requireThat(isId(key)&&['accept','decline','cancel'].includes(action));
+    let peer;
     if(action==='accept') {
       const [accepted]=await db.batch([
         stmt(db,`INSERT OR IGNORE INTO friends(a,b,created)
           SELECT min(sender,recipient),max(sender,recipient),? FROM friend_requests r
           WHERE id=? AND recipient=? AND ${pending} AND ${visibleTo('r.sender')}
           AND NOT EXISTS(SELECT 1 FROM restrictions WHERE player=r.sender AND kind='ban' AND expires>?)
-          RETURNING a`,now,key,uid,now,uid,uid,now),
+          RETURNING a,b`,now,key,uid,now,uid,uid,now),
         stmt(db,'DELETE FROM friend_requests WHERE id=? AND recipient=? AND changes()>0',key,uid)
       ]);
       requireThat(accepted.results.length,409);
+      const {a,b}=accepted.results[0];
+      peer=a===uid?b:a;
     } else {
       const result=action==='cancel'?
-        await run(db,'DELETE FROM friend_requests WHERE id=? AND sender=? AND '+pending,key,uid,now):
-        await run(db,'UPDATE friend_requests SET declined=1,expires=? WHERE id=? AND recipient=? AND '+pending,now+day,key,uid,now);
-      requireThat(result.meta.changes,409);
+        await first(db,'DELETE FROM friend_requests WHERE id=? AND sender=? AND '+pending+' RETURNING recipient AS peer',key,uid,now):
+        await first(db,'UPDATE friend_requests SET declined=1,expires=? WHERE id=? AND recipient=? AND '+pending+' RETURNING sender AS peer',now+day,key,uid,now);
+      requireThat(result,409);
+      peer=result.peer;
     }
+    signal(c,'friends',uid,peer);
     return c.json({success:true});
   });
   app.delete('/friends/:peer',async c=>{
-    await run(c.env.DB,'DELETE FROM friends WHERE a=? AND b=?',...pair(member(c),c.req.param('peer')));
+    const uid=member(c),peer=c.req.param('peer');
+    const removed=await run(c.env.DB,'DELETE FROM friends WHERE a=? AND b=?',...pair(uid,peer));
+    if(removed.meta.changes)signal(c,'friends',uid,peer);
     return c.json({success:true});
   });
   app.put('/privacy',async c=>{
     const uid=member(c),{presence,allowRequests}=await body(c);
     requireThat(typeof presence==='boolean'&&typeof allowRequests==='boolean');
     await run(c.env.DB,'UPDATE players SET show_presence=?,allow_requests=? WHERE id=?',+presence,+allowRequests,uid);
+    signal(c,'friends',uid);
     return c.json({success:true});
   });
   app.post('/blocks',async c=>{
     const uid=member(c),db=c.env.DB,{peer}=await body(c);
     requireThat(isId(peer)&&peer!==uid);
     requireThat(await first(db,'SELECT 1 FROM players WHERE id=?',peer),404);
-    await db.batch([
+    const changes=await db.batch([
       stmt(db,'INSERT OR IGNORE INTO blocks(player,peer,created) VALUES(?,?,?)',uid,peer,Date.now()),
       stmt(db,'DELETE FROM friends WHERE a=? AND b=?',...pair(uid,peer)),
       stmt(db,'DELETE FROM friend_requests WHERE '+pairWhere,uid,peer,uid,peer),
       stmt(db,'DELETE FROM notices WHERE (actor=? AND recipient=?) OR (actor=? AND recipient=?)',peer,uid,uid,peer),
       ...evict(db,uid,peer)
     ]);
+    if(changes[0].meta.changes)signal(c,'friends',uid);
+    if(changes[1].meta.changes||changes[2].meta.changes)signal(c,'friends',peer);
+    if(changes.at(-1).results.length)signal(c,'match',uid,peer);
     return c.json({success:true});
   });
   app.delete('/blocks/:peer',async c=>{
-    await run(c.env.DB,'DELETE FROM blocks WHERE player=? AND peer=?',member(c),c.req.param('peer'));
+    const uid=member(c);
+    await run(c.env.DB,'DELETE FROM blocks WHERE player=? AND peer=?',uid,c.req.param('peer'));
+    signal(c,'friends',uid);
     return c.json({success:true});
   });
 }

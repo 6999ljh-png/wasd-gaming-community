@@ -3,12 +3,13 @@ import { ArrowRight, Check, KeyRound, Laptop, MonitorSmartphone, ShieldCheck, Sm
 import { useHub } from '../contexts/HubContext';
 import { CommunityError, communityApi } from '../utils/communityApi';
 import { returnMessage, startVerification, type Provider } from '../utils/signIn';
-import { GoogleSignIn } from './GoogleSignIn';
+import { Passkeys, type KeyItem } from './Passkeys';
+import { ConfirmGoogle, GoogleSignIn } from './GoogleSignIn';
 import { PasswordField, ProviderIcon, Verified, usePending } from './AccountFields';
 import { Back, Panel, Sheet, Spinner } from './Surface';
 
 type Session={id:string;device:string;current:boolean;started:number;expires:number};
-type Security={canModerate:boolean;google:boolean;links:{provider:Provider;label:string;linked:number}[];sessions:Session[]};
+type Security={keys:KeyItem[];hasPassword:boolean;canModerate:boolean;google:boolean;links:{provider:Provider;label:string;linked:number}[];sessions:Session[]};
 type Action={type:'password'|'confirm'}|{type:'link'|'unlink';provider:Provider}|{type:'revoke';id:string;device?:string};
 
 export function SecurityPage() {
@@ -21,8 +22,8 @@ export function SecurityPage() {
     try {
       const security=await communityApi<Security>('','/security');
       setData(security);
-      setCurrentUser(prev=>prev&&prev.id===uid&&prev.canModerate!==security.canModerate?
-        {...prev,canModerate:security.canModerate}:prev);
+      setCurrentUser(prev=>prev&&prev.id===uid&&(prev.canModerate!==security.canModerate||prev.hasPassword!==security.hasPassword)?
+        {...prev,canModerate:security.canModerate,hasPassword:security.hasPassword}:prev);
     }
     catch {report(errorText);}
   },[errorText,uid,setCurrentUser]);
@@ -33,13 +34,14 @@ export function SecurityPage() {
     return ()=>document.removeEventListener('visibilitychange',check);
   },[load]);
   const date=(value:number)=>new Date(value).toLocaleString(language,{year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+  const external=data?.hasPassword===false;
   const others=!!data?.sessions.some(row=>!row.current);
   return <div className="security-page">
     <Back fallback={()=>go('personal')}/>
     <div className="security-title">
       <div className="shield-badge"><ShieldCheck size={28}/></div>
       <div><h1>{l('账号安全中心','Account security','帳號安全中心')}</h1>
-        <p>{data?.links.length?l('已开启密码找回','Account recovery enabled','已開啟密碼找回'):
+        <p>{external?l('使用 Google 登录，可随时添加其他方式。','You sign in with Google. Add another option anytime.','使用 Google 登入，可隨時新增其他方式。'):data?.links.length?l('已开启密码找回','Account recovery enabled','已開啟密碼找回'):
           l('绑定一种登录方式，即可找回密码。','Link a sign-in method to enable recovery.','綁定一種登入方式，即可找回密碼。')}</p></div>
     </div>
     {problem&&<div role="alert" className="load-error">{problem}<button className="text-link" onClick={()=>{report('');void load();}}>
@@ -50,6 +52,7 @@ export function SecurityPage() {
         <h2>{l('登录与找回','Sign-in and recovery','登入與找回')}</h2>
         {(['email','google','steam'] as const).map(provider=>{
           const link=data.links.find(r=>r.provider===provider);
+          if(external&&!link)return null;
           if(provider==='google'&&!data.google&&!link) return null;
           return <div key={provider} className="security-row">
             <div className={'security-icon '+provider}><ProviderIcon provider={provider}/></div>
@@ -59,18 +62,19 @@ export function SecurityPage() {
               <span>{link?link.label:provider==='email'?l('未绑定 · 支持 Gmail','Not linked · Gmail supported','未綁定 · 支援 Gmail'):l('未绑定','Not linked','未綁定')}</span>
               {link&&<small>{l('绑定于','Linked','綁定於')} {date(link.linked)}</small>}
             </div>
-            <button className={'btn '+(link?'soft':'solid')} onClick={()=>setAction({type:link?'unlink':'link',provider})}>
-              {link?l('解绑','Unlink','解綁'):l('绑定','Link','綁定')}</button>
+            {!external&&<button className={'btn '+(link?'soft':'solid')} onClick={()=>setAction({type:link?'unlink':'link',provider})}>
+              {link?l('解绑','Unlink','解綁'):l('绑定','Link','綁定')}</button>}
           </div>;
         })}
         <div className="security-row">
           <div className="security-icon"><KeyRound size={19}/></div>
           <div className="security-detail"><strong>{l('账号密码','Password','帳號密碼')}</strong>
-            <span>{l('修改后将退出其他设备','Changing signs out other devices','修改後將登出其他裝置')}</span></div>
-          <button className="btn soft" onClick={()=>setAction({type:'password'})}>{l('修改密码','Change','修改密碼')}</button>
+            <span>{external?l('可选，设置后可绑定邮箱、Steam 或解绑 Google。','Optional. Set a password to link email or Steam, or unlink Google.','選填，設定後可綁定信箱、Steam 或解除 Google 綁定。'):l('修改后将退出其他设备','Changing signs out other devices','修改後將登出其他裝置')}</span></div>
+          <button className="btn soft" onClick={()=>setAction({type:'password'})}>{external?l('设置密码','Set up','設定密碼'):l('修改密码','Change','修改密碼')}</button>
         </div>
       </Panel>
 
+      <Passkeys items={data.keys||[]} hasPassword={!external} refresh={load}/>
       <div className="safety-entries">
         <button className="pane security-entry" onClick={()=>go('privacy')}>
           <ShieldCheck size={20}/>{l('隐私与安全','Privacy & safety','隱私與安全')}<ArrowRight size={16}/>
@@ -97,16 +101,19 @@ export function SecurityPage() {
         </div>)}
       </Panel>
     </>}
-    {action&&<SecurityDialog action={action} lastLink={data?.links.length===1} close={()=>setAction(null)} done={message=>{
+    {action&&<SecurityDialog setup={external&&action.type==='password'} action={action} lastLink={data?.links.length===1} close={()=>setAction(null)} done={message=>{
       setAction(null);report('');notify(message);void load();
     }}/>}
   </div>;
 }
 
-function SecurityDialog({action,lastLink,close,done}:{
+function SecurityDialog({action,setup,lastLink,close,done}:{
+  setup:boolean;
   action:Action;lastLink:boolean;close:()=>void;done:(message:string)=>void;
 }) {
   const {l,errorText}=useHub();
+  const [username,setUsername]=useState('');
+  const [approved,approve]=useState(false);
   const [password,setPassword]=useState('');
   const [next,setNext]=useState('');
   const [confirm,setConfirm]=useState('');
@@ -118,7 +125,7 @@ function SecurityDialog({action,lastLink,close,done}:{
   const provider='provider' in action?action.provider:proof?.provider;
   const label=provider==='steam'?'Steam':provider==='google'?'Google':l('邮箱','email','信箱');
   const others=revoke && action.id==='others';
-  const title=changing?l('修改密码','Change password','修改密碼'):
+  const title=setup?l('设置账号密码','Set up password sign-in','設定帳號密碼'):changing?l('修改密码','Change password','修改密碼'):
     revoke?(others?l('退出其他设备','Sign out other devices','登出其他裝置'):l('退出设备','Sign out device','登出裝置')):
     proving?l('确认绑定','Confirm link','確認綁定'):
     unlink?l('解绑','Unlink ','解綁')+label:l('绑定','Link ','綁定')+label;
@@ -129,7 +136,7 @@ function SecurityDialog({action,lastLink,close,done}:{
   }
   async function submit(e:FormEvent) {
     e.preventDefault();
-    if(busy||binding&&provider==='google')return;
+    if(busy||binding&&provider==='google'||setup&&!approved)return;
     if(changing && next!==confirm) return setError(l('两次输入的密码不一致。','Passwords do not match.','兩次輸入的密碼不一致。'));
     if(changing && next===password) return setError(l('新密码需与旧密码不同。','Choose a different password.','新密碼需與舊密碼不同。'));
     setError('');
@@ -143,8 +150,8 @@ function SecurityDialog({action,lastLink,close,done}:{
         await communityApi('','/security/revoke',{id:action.id});
         done(l('已退出所选设备','Devices signed out','已登出所選裝置'));
       } else if(changing) {
-        await communityApi('','/security/password',{currentPassword:password,password:next});
-        done(l('密码已修改，其他设备已退出','Password changed. Other devices signed out.','密碼已修改，其他裝置已登出'));
+        await communityApi('','/security/password',{currentPassword:password,password:next,username:setup?username.trim():undefined});
+        done(setup?l('账号密码已设置，其他设备已退出','Password sign-in ready. Other devices signed out.','帳號密碼已設定，已登出其他裝置。'):l('密码已修改，其他设备已退出','Password changed. Other devices signed out.','密碼已修改，其他裝置已登出'));
       } else if(unlink) {
         await communityApi('','/security/unlink',{provider,password});
         done(l('已解绑，其他设备已退出','Unlinked. Other devices signed out.','已解綁，其他裝置已登出'));
@@ -155,7 +162,9 @@ function SecurityDialog({action,lastLink,close,done}:{
     } catch(err) {
       setBusy(false);
       const status=err instanceof CommunityError?err.status:0;
-      setError(status===403?l('当前密码有误。','Incorrect current password.','目前密碼有誤。'):
+      if(status===403)approve(false);
+      setError(setup&&status===409?l('登录名已被使用，请换一个。','This username is taken. Choose another.','登入名稱已被使用，請更換。'):
+        setup&&status===403?l('请重新确认 Google 身份。','Verify your Google account again.','請重新確認 Google 帳號。'):status===403?l('当前密码有误。','Incorrect current password.','目前密碼有誤。'):
         status===409?returnMessage('conflict',l):status===410?returnMessage('expired',l):
         status===429?l('操作过于频繁，请稍后再试。','Please wait before trying again.','操作過於頻繁，請稍後再試。'):errorText);
     }
@@ -178,13 +187,19 @@ function SecurityDialog({action,lastLink,close,done}:{
       {revoke&&<p>{others?l('仅保留当前设备的登录状态。','Only this device will remain signed in.','僅保留目前裝置的登入狀態。'):
         l('此设备需要重新登录。','This device must sign in again.','此裝置需要重新登入。')} {action.device}</p>}
       {changing&&<p>{l('修改后，其他设备需要重新登录。','Other devices will need to sign in again.','修改後，其他裝置需要重新登入。')}</p>}
-      {(changing||unlink||proving&&proof?.purpose==='link')&&<PasswordField label={l('当前 WASD 密码','Current WASD password','目前 WASD 密碼')} value={password} onChange={setPassword}/>}
+      {setup&&<label>{l('WASD 登录名','WASD username','WASD 登入名稱')}
+        <input className="field" autoComplete="username" autoCapitalize="off" required minLength={3} maxLength={40}
+          pattern="[A-Za-z0-9_]{3,40}" value={username} onChange={e=>setUsername(e.target.value)} placeholder="player_2026"/>
+        <small>{l('3–40 位英文字母、数字或下划线','3–40 letters, numbers or underscores','3–40 位英文字母、數字或底線')}</small>
+      </label>}
+      {((changing&&!setup)||unlink||proving&&proof?.purpose==='link')&&<PasswordField label={l('当前 WASD 密码','Current WASD password','目前 WASD 密碼')} value={password} onChange={setPassword}/>}
       {changing&&<>
         <PasswordField label={l('新密码','New password','新密碼')} value={next} onChange={setNext} fresh/>
         <PasswordField label={l('确认新密码','Confirm new password','確認新密碼')} value={confirm} onChange={setConfirm} fresh/>
       </>}
-      {error&&<p className="form-error" role="alert">{error}</p>}
-      {!(binding&&provider==='google')&&<button className={'btn '+(unlink||revoke?'danger':'solid')} disabled={busy||proving&&(expired||proof?.purpose!=='link')}>
+      {setup&&<ConfirmGoogle action="setup" busy={busy} setBusy={setBusy} approved={approved} onChange={approve}/>}
+      {error&&<p role="alert" className="form-error">{error}</p>}
+      {!(binding&&provider==='google')&&<button className={'btn '+(unlink||revoke?'danger':'solid')} disabled={busy||setup&&!approved||proving&&(expired||proof?.purpose!=='link')}>
         {busy&&<Spinner/>}{binding?<>{l('前往验证','Continue','前往驗證')}<ArrowRight size={17}/></>:title}
       </button>}
       <button type="button" className="text-link" disabled={busy} onClick={cancel}>{l('取消','Cancel','取消')}</button>

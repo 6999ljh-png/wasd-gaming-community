@@ -1,3 +1,4 @@
+import { signal } from './live.mjs';
 import { body,clean,first,id,isId,member,rate,requireThat,rows,run,stmt } from './db.mjs';
 import { passwordProof } from './sessions.mjs';
 import { collectImages,deletePost } from './images.mjs';
@@ -161,10 +162,16 @@ async function decide(c) {
   }
   if(action==='unmute'||action==='unban')commands.push(
     stmt(db,'DELETE FROM restrictions WHERE player=? AND kind=?',subject,action.slice(2)));
-  try {await db.batch(commands);}
+  let results;
+  try {results=await db.batch(commands);}
   catch(error) {
     requireThat(!/NOT NULL constraint failed: moderation_actions.moderator|FOREIGN KEY constraint failed/i.test(error.message),409);
     throw error;
+  }
+  if(changesUser)signal(c,'account',subject);
+  if(action==='ban'){
+    const seats=results.flatMap(r=>r.results).map(r=>r.player).filter(Boolean);
+    if(seats.length)signal(c,'match',...seats);
   }
   if(ticket?.kind==='post'&&(remove||action==='remove'))await collectImages(c.env);
   return c.json({success:true});

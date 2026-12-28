@@ -42,6 +42,7 @@ const jwk={...await exportJWK(publicKey),kid,alg:'RS256',use:'sig'};
 const common={modules:true,compatibilityDate:config.compatibility_date,d1Databases:{DB:dbId}};
 const instance=slot=>({
   ...common,name:slot,scriptPath:'dist/api.mjs',kvNamespaces:{IMAGES:kvId},
+  durableObjects:{SIGNALS:{className:'PlayerSignals',useSQLite:true}},
   bindings:{...safety.bindings,WASD_SLOT:slot,WASD_RELEASE:JSON.stringify(release)},
   assets:{directory:resolve('build'),binding:'ASSETS',run_worker_first:true,
     routerConfig:{has_user_worker:true},assetConfig:{html_handling:'none',not_found_handling:'none'}},
@@ -128,5 +129,5 @@ try {
   assert.equal(close.status,200);
   assert.equal((await ask(url)).status,404);
   assert.equal(await images.get(url),null);
-  console.log('Verified signed cutovers, private Workers, Static Assets, D1 migration, sessions, Gmail, Google, Steam, recovery, KV, challenges, friend requests, reports and moderation.');
+  console.log('Verified signed cutovers, private Workers, Static Assets, D1 migration, sessions, Gmail, Google, Steam, recovery, KV, challenges, real-time friend requests, messaging, matching, session revocation, reports and moderation.');
 } finally {await mf.dispose()}

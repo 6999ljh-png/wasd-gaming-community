@@ -24,7 +24,8 @@ async function fits(page) {
 }
 // Same Hono handlers as the release, real session cookies minted in an
 // isolated SQLite fixture. No live accounts, emails or external services.
-async function attach(page,env,actor,route) {
+async function attach(page,env,actor,route,channel=ws=>ws.close()) {
+  await page.routeWebSocket('**/*',channel);
   // WebKit omits cookies on requests fulfilled by the in-memory route.
   // Keep the session the local Worker issued, including after signup.
   let cookie=actor.cookie();
@@ -244,4 +245,117 @@ test('a posting challenge preserves the draft and publishes exactly once after c
     expect(completed).toEqual(['post.1']);
     expect((await a.ask('/posts')).posts.filter(p=>p.title==='挑战示例')).toHaveLength(1);
   });
+});
+
+test('the phone remembers preferences per game and matches a compatible partner',async({page})=>{
+  const env=bindings(),a=await visitor(env).signup('冬青'),b=await visitor(env).signup('暮色');
+  await attach(page,env,a,'home');
+  await page.locator('.match-hot').click();
+  const dialog=page.getByRole('dialog');
+  await buttonForGame('CS2');
+  async function buttonForGame(name){await dialog.locator('.duo-games button').filter({hasText:name}).click();}
+  const region=dialog.getByLabel('游戏区服'),skill=dialog.getByLabel('我的熟练度');
+  const voice=dialog.getByRole('checkbox');
+  await region.selectOption('asia');
+  await skill.selectOption('3');
+  await voice.check();
+  await buttonForGame('英雄联盟');
+  await expect(region).toHaveValue('any');
+  await expect(voice).not.toBeChecked();
+  await buttonForGame('CS2');
+  await expect(region).toHaveValue('asia');
+  await expect(skill).toHaveValue('3');
+  await expect(voice).toBeChecked();
+  await fits(page);await shoot(page,'match-prefs');
+  const start=btn(dialog,'开始匹配');
+  await page.setViewportSize({width:320,height:640});
+  await start.scrollIntoViewIfNeeded();
+  await expect(start).toBeInViewport({ratio:1});
+  await expect(voice).toBeInViewport({ratio:1});
+  expect((await voice.boundingBox()).y+17).toBeLessThan((await start.boundingBox()).y);
+  await shoot(page,'match-small');
+  await page.setViewportSize({width:390,height:796});
+  await start.click();
+  await expect(dialog.getByText('优先同水平队友')).toBeVisible();
+  await shoot(page,'match-waiting');
+  const peer=await b.ask('/match/join',{game:'cs2',mode:'casual',mic:true,region:'asia',skill:3,ticketId:uuid()});
+  expect(peer.opponent.id).toBe(a.id);
+  await expect(dialog.getByText('水平相近')).toBeVisible();
+  await expect(dialog.getByText('都可开麦')).toBeVisible();
+  await fits(page);await shoot(page,'match-room');
+});
+
+test('live refresh, service switch and polling after a lost connection',async({page})=>{
+  const env=bindings(),a=await visitor(env).signup('星河'),b=await visitor(env).signup('夏日橘子汽水');
+  env.WASD_SLOT='a';
+  const sockets=[];
+  await attach(page,env,a,'friends',socket=>{
+    sockets.push(socket);
+    socket.onMessage(data=>{if(data==='ping')socket.send('pong');});
+  });
+  const mode=page.locator('.sync-mode').first();
+  await expect(mode).toHaveText('定时刷新');
+  await expect.poll(()=>sockets.length).toBe(1);
+  const live=sockets[0];
+  expect(live.url()).toBe(root.replace('https:','wss:')+'/api/1/live');
+  live.send('ready:a');
+  await expect(mode).toHaveText('实时同步');
+  const firstRequest=await b.ask('/friends/add',{friendId:a.id});
+  live.send('friends');
+  const accept=btn(page,'同意');
+  await expect(accept).toBeVisible({timeout:2400});
+  await fits(page);await shoot(page,'live-friends');
+  await accept.click();
+  await expect(page.locator('.message-friend')).toBeVisible();
+  await b.ask('/messages/send',{id:uuid(),recipientId:a.id,content:'来玩一局吗'});
+  live.send('message');
+  await expect(page.locator('.message-friend .bubble')).toHaveText('1',{timeout:2400});
+  await page.locator('.message-friend').click();
+  await expect(page.getByText('来玩一局吗')).toBeVisible();
+  await b.ask('/messages/send',{id:uuid(),recipientId:a.id,content:'我上线了'});
+  live.send('message');
+  await expect(page.getByText('我上线了')).toBeVisible({timeout:2400});
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.friend-chat-dialog')).toHaveCount(0);
+  env.WASD_SLOT='b';
+  live.send('account');
+  await expect.poll(()=>sockets.length).toBe(2);
+  sockets[1].send('ready:b');
+  await expect(mode).toHaveText('实时同步');
+  await sockets[1].close();
+  await expect(mode).toHaveText('定时刷新');
+  const c=await visitor(env).signup('晚风');
+  const secondRequest=await c.ask('/friends/add',{friendId:a.id});
+  expect(secondRequest.requestId).not.toEqual(firstRequest.requestId);
+  await expect(accept).toBeVisible({timeout:10000});
+  await expect(page.getByText('晚风')).toBeVisible();
+});
+
+test('a duo link carries only game and mode, preferences stay with their account on shared phones',async({page})=>{
+  const env=bindings(),a=await visitor(env).signup('冬青'),b=await visitor(env).signup('暮色');
+  await attach(page,env,a,'home');
+  await page.locator('.match-hot').click();
+  const dialog=page.getByRole('dialog');
+  await dialog.locator('.duo-games button').filter({hasText:'CS2'}).click();
+  await dialog.getByLabel('游戏区服').selectOption('eu');
+  await dialog.getByLabel('我的熟练度').selectOption('4');
+  await dialog.getByRole('checkbox').check();
+  await page.goto('about:blank');
+  await page.unrouteAll({behavior:'wait'});
+  await attach(page,env,b,'home');
+  await page.goto(root+'/?game=cs2&mode=competitive');
+  await expect(dialog.locator('.duo-games [aria-pressed=true]')).toContainText('CS2');
+  await expect(dialog.locator('.duo-modes [aria-pressed=true]')).toHaveText('竞技排位');
+  await expect(dialog.getByLabel('游戏区服')).toHaveValue('any');
+  await expect(dialog.getByLabel('我的熟练度')).toHaveValue('0');
+  await expect(dialog.getByRole('checkbox')).not.toBeChecked();
+  await page.goto('about:blank');
+  await page.unrouteAll({behavior:'wait'});
+  await attach(page,env,a,'home');
+  await page.locator('.match-hot').click();
+  await expect(dialog.locator('.duo-games [aria-pressed=true]')).toContainText('CS2');
+  await expect(dialog.locator('.duo-modes [aria-pressed=true]')).toHaveText('休闲娱乐');
+  await expect(dialog.getByLabel('游戏区服')).toHaveValue('eu');
+  await expect(dialog.getByLabel('我的熟练度')).toHaveValue('4');
+  await expect(dialog.getByRole('checkbox')).toBeChecked();
 });

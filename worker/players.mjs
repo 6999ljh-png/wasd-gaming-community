@@ -1,3 +1,4 @@
+import { signal } from './live.mjs';
 import { body, clean, games, first, isId, iso, member, myProfile, ownMedia, preferences,
   rate, requireThat, rows, run, stmt } from './db.mjs';
 
@@ -92,6 +93,7 @@ export function mountPlayers(app) {
     ]);
     const row=result[1].results[0];
     requireThat(row,403);
+    if(result[0].meta.changes)signal(c,'message',uid,peer);
     return c.json({message:format(row)});
   });
   app.get('/messages/:peer',async c=>{
@@ -106,6 +108,7 @@ export function mountPlayers(app) {
         allowed+' ORDER BY created DESC,rowid DESC LIMIT 100',uid,peer,peer,uid,...keys)
     ]);
     requireThat(result[0].results.length,403);
+    if(result[1].meta.changes)signal(c,'inbox',uid);
     return c.json({messages:result[2].results.reverse().map(format)});
   });
   app.get('/updates',async c=>{
@@ -117,6 +120,6 @@ export function mountPlayers(app) {
       (SELECT count(*) FROM messages WHERE recipient=? AND seen=0 AND sender IN (SELECT peer FROM contacts)) AS unread,
       (SELECT max(created) FROM notices WHERE recipient=?) AS notice,
       (SELECT max(created) FROM posts) AS post`,uid,uid,uid,uid,Date.now(),uid,uid,uid);
-    return c.json({...updates,mutedUntil:c.get('muted')||0});
+    return c.json({...updates,slot:c.env.WASD_SLOT,mutedUntil:c.get('muted')||0});
   });
 }

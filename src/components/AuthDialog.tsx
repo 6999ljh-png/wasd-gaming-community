@@ -8,6 +8,7 @@ import { returnMessage, startVerification, type RedirectProvider } from '../util
 import { gameFor, gameTitle } from '../utils/games';
 import { Sheet, Spinner } from './Surface';
 import { useBotCheck } from './BotCheck';
+import { PasskeyLogin } from './Passkeys';
 import { GoogleSignIn } from './GoogleSignIn';
 import { PasswordField, ProviderIcon, Verified, usePending } from './AccountFields';
 
@@ -20,7 +21,7 @@ export function AuthDialog() {
   const invite=gameFor(params.get('game')||'');
   const [step,change]=useState<Step>(authResult==='finish'||authResult==='reset'?authResult:
     authResult==='unbound'?'recover':modal==='signup'?'signup':'login');
-  const [create,setCreate]=useState(false);
+  const [choice,setCreate]=useState<boolean>();
   const [email,setEmail]=useState('');
   const [name,setName]=useState('');
   const [password,setPassword]=useState('');
@@ -29,14 +30,19 @@ export function AuthDialog() {
   const [error,setError]=useState(returnMessage(authResult,l));
   const [pending,setPending]=useState(false);
   const finish=step==='finish',reset=step==='reset',recover=step==='recover',proofStep=finish||reset;
-  const signup=step==='signup'||(finish && create);
-  const bot=useBotCheck(recover||reset?null:signup?'signup':'login');
   const {proof,expired}=usePending(proofStep);
-  const title=reset?l('设置新密码','Choose a new password','設定新密碼'):
+  const create=choice??(finish&&proof?.provider==='google');
+  const quick=finish&&create&&proof?.provider==='google';
+  const initial=reset&&proof?.needsUsername;
+  const signup=step==='signup'||(finish && create);
+  const bot=useBotCheck(recover||reset||(finish&&(!proof||expired||proof.purpose!=='finish'))?null:signup?'signup':'login');
+  const title=quick?l('欢迎加入 WASD','Welcome to WASD','歡迎加入 WASD'):
+    initial?l('设置账号密码','Set up password sign-in','設定帳號密碼'):reset?l('设置新密码','Choose a new password','設定新密碼'):
     recover?l('找回密码','Recover password','找回密碼'):
     finish?l('关联 WASD 账号','Link your WASD account','關聯 WASD 帳號'):
     signup?l('注册 WASD','Join WASD','註冊 WASD'):l('登录 WASD','Sign in to WASD','登入 WASD');
-  const action=reset?l('重设密码并登录','Reset password and sign in','重設密碼並登入'):
+  const action=quick?l('创建账号并进入','Create account and continue','建立帳號並進入'):
+    initial?l('设置并登录','Save and sign in','設定並登入'):reset?l('重设密码并登录','Reset password and sign in','重設密碼並登入'):
     finish?(create?l('注册并绑定','Create and link','註冊並綁定'):l('绑定并登录','Link and sign in','綁定並登入')):
     signup?t('auth.signup'):t('auth.login');
   function clearPasswords() {setPassword('');setConfirm('');setError('');}
@@ -53,7 +59,7 @@ export function AuthDialog() {
     setError(status===428?l('请完成安全验证后重试。','Complete the security check and retry.','請完成安全驗證後重試。'):
       status===423?l('账号已被暂时停用。','This account is temporarily suspended.','帳號已被暫時停用。'):
       status===503?l('服务暂时不可用，请稍后重试。','Service unavailable. Try again soon.','服務暫時不可用，請稍後重試。'):
-      status===409?(signup?l('账号已注册，请换个登录名或使用已有账号。','This username is taken. Choose another or use your existing account.','帳號已註冊，請更換登入名稱或使用已有帳號。'):
+      status===409?(signup||initial?l('账号已注册，请换个登录名或使用已有账号。','This username is taken. Choose another or use your existing account.','帳號已註冊，請更換登入名稱或使用已有帳號。'):
       l('账号或绑定状态已变化，请重新登录。','Account or link changed. Please sign in again.','帳號或綁定狀態已變更，請重新登入。')):
       status===410?returnMessage('expired',l):
       status===429?l('操作太频繁，请稍后再试。','Too many attempts. Try again shortly.','操作太頻繁，請稍後再試。'):
@@ -72,14 +78,16 @@ export function AuthDialog() {
   async function submit(e:FormEvent) {
     e.preventDefault();
     if(pending || recover || bot.pending) return;
-    if((signup||reset)&&password!==confirm) {
+    if(!quick&&(signup||reset)&&password!==confirm) {
       setError(l('两次输入的密码不一致。','Passwords do not match.','兩次輸入的密碼不一致。'));
       return;
     }
     setPending(true);
     setError('');
     try {
-      await login(step,reset?{password}:{email:email.trim(),name:name.trim(),password,remember,create,turnstile:bot.turnstile});
+      await login(step,quick?{quick:true,create:true,name:name.trim(),turnstile:bot.turnstile}:
+        reset?{password,username:initial?email.trim():undefined}:
+        {email:email.trim(),name:name.trim(),password,remember,create,turnstile:bot.turnstile});
     } catch(err) {bot.onFailure(err);failure(err);}
   }
   const back=<button type="button" className="text-link auth-back" disabled={pending} onClick={()=>jump('login')}>
@@ -114,23 +122,23 @@ export function AuthDialog() {
     </div>:<form className="stack" onSubmit={submit}>
       {proofStep&&proof&&<Verified proof={proof}/>}
       {finish&&<>
-        <p>{l('首次使用此方式登录。绑定已有账号可保留好友、帖子和游戏记录。','First time here? Link your existing account to keep your friends, posts and games.','首次使用此方式登入。綁定已有帳號可保留好友、貼文和遊戲紀錄。')}</p>
+        <p>{quick?l('选个昵称就能开始，以后用 Google 登录。已有 WASD 账号？请切换到「已有账号」保留原资料。','Choose a nickname and sign in with Google next time. Select Existing account to keep your profile.','選個暱稱就能開始。已有帳號請切換至「已有帳號」保留原資料。'):l('首次使用此方式登录。绑定已有账号可保留好友、帖子和游戏记录。','First time here? Link your existing account to keep your friends, posts and games.','首次使用此方式登入。綁定已有帳號可保留好友、貼文和遊戲紀錄。')}</p>
         <div className="account-switch">
           <button type="button" aria-pressed={!create} disabled={pending} onClick={()=>{clearPasswords();setCreate(false);}}>{l('已有账号','Existing account','已有帳號')}</button>
           <button type="button" aria-pressed={create} disabled={pending} onClick={()=>{clearPasswords();setCreate(true);}}>{l('新建账号','New account','新增帳號')}</button>
         </div>
       </>}
-      {reset&&<p>{l('重设后，所有设备的旧登录都会失效。','Resetting signs out all previous sessions.','重設後，所有裝置的舊登入都會失效。')}</p>}
+      {reset&&<p>{l('通过找回功能设置密码会退出所有旧设备，并移除已有通行密钥。','Recovery signs out all devices and removes existing passkeys.','透過找回功能設定密碼會登出所有舊裝置，並移除既有通行金鑰。')}</p>}
       {signup&&<label>{l('玩家昵称','Public nickname','玩家暱稱')}
         <input className="field" required maxLength={24} value={name} onChange={e=>setName(e.target.value)} autoComplete="nickname"
           placeholder={l('队友会看到这个名字','What teammates will see','隊友會看到這個名字')}/></label>}
-      {!reset&&<label>{l('WASD 账号','WASD username','WASD 帳號')}
-        <input className="field" required minLength={3} maxLength={signup?40:254} value={email} autoCapitalize="off" spellCheck={false}
-          autoComplete="username" pattern={signup?'[A-Za-z0-9_]{3,40}':undefined} onChange={e=>setEmail(e.target.value)}
-          placeholder={signup?l('如 player_2026','e.g. player_2026','如 player_2026'):l('输入登录名','Enter your username','輸入登入名稱')}/>
-        {signup&&<small>{l('3–40 位英文字母、数字或下划线','3–40 letters, numbers or underscores','3–40 位英文字母、數字或底線')}</small>}</label>}
-      <PasswordField key={step+String(create)} label={reset?l('新密码','New password','新密碼'):t('auth.password')} value={password} onChange={setPassword} fresh={signup||reset}/>
-      {(signup||reset)&&<PasswordField label={l('确认密码','Confirm password','確認密碼')} value={confirm} onChange={setConfirm} fresh/>}
+      {!quick&&(!reset||initial)&&<label>{l('WASD 账号','WASD username','WASD 帳號')}
+        <input className="field" required minLength={3} maxLength={signup||initial?40:254} value={email} autoCapitalize="off" spellCheck={false}
+          autoComplete="username" pattern={signup||initial?'[A-Za-z0-9_]{3,40}':undefined} onChange={e=>setEmail(e.target.value)}
+          placeholder={signup||initial?l('如 player_2026','e.g. player_2026','如 player_2026'):l('输入登录名','Enter your username','輸入登入名稱')}/>
+        {(signup||initial)&&<small>{l('3–40 位英文字母、数字或下划线','3–40 letters, numbers or underscores','3–40 位英文字母、數字或底線')}</small>}</label>}
+      {!quick&&<PasswordField key={step+String(create)} label={reset?l('新密码','New password','新密碼'):t('auth.password')} value={password} onChange={setPassword} fresh={signup||reset}/>}
+      {!quick&&(signup||reset)&&<PasswordField label={l('确认密码','Confirm password','確認密碼')} value={confirm} onChange={setConfirm} fresh/>}
       {!proofStep&&<div className="between auth-options">
         <label className="stay-signed"><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/>{l('记住我 30 天','Remember me for 30 days','記住我 30 天')}</label>
         {!signup&&<button type="button" className="text-link" disabled={pending} onClick={()=>jump('recover')}>{l('忘记密码？','Forgot password?','忘記密碼？')}</button>}
@@ -142,6 +150,7 @@ export function AuthDialog() {
       {step==='login'?<>
         <div className="auth-divider">{l('其他登录方式','Other ways to sign in','其他登入方式')}</div>
         {google}
+        <PasskeyLogin remember={remember} busy={pending} setBusy={setPending} onError={setError}/>
         <div className="provider-actions">{providers}</div>
         <div className="auth-join">{l('还没有账号？','New to WASD?','還沒有帳號？')}
           <button type="button" className="text-link" disabled={pending} onClick={()=>jump('signup')}>{l('注册账号','Create account','註冊帳號')}</button>

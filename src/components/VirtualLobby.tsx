@@ -4,6 +4,7 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { useUser } from '../contexts/UserContext';
 import { Portrait } from './ui/portrait';
 import type { Room } from '../hooks/useDuo';
+import { PairDetails } from './MatchOptions';
 import { MatchChat, type OutgoingMessage } from './MatchChat';
 import { BlockButton,ReportButton } from './SafetyActions';
 import { AddFriendButton } from './AddFriendDialog';
@@ -98,6 +99,7 @@ export function VirtualLobby({ room, onReady, onSend, onLeave, confirming, leavi
           <Player player={currentUser} ready={room.ready} mic={room.mic} self />
           <Player player={room.opponent} ready={room.opponent.ready} mic={room.opponent.mic} />
         </div>
+        <PairDetails room={room}/>
         <div className="duo-confirm" aria-live="polite">
           {bothReady ? <SharedTag tag={room.opponent.gameTag} />
             : room.ready ? <p className="duo-hint">{t('duo.waitPeer')}</p>

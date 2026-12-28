@@ -7,6 +7,7 @@ export type Pending = {
   label: string;
   purpose: 'finish'|'link'|'reset';
   expires: number;
+  needsUsername?: boolean;
 };
 type Localize=(cn:string,en:string,tw?:string)=>string;
 const returnKey='wasd-auth-back';

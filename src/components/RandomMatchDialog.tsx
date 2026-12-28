@@ -5,6 +5,8 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { useUser } from '../contexts/UserContext';
 import { useDuo, type Options } from '../hooks/useDuo';
 import { MatchingForumFeed } from './MatchingForumFeed';
+import { loadOptions,readPrefs,rememberPrefs } from '../utils/duoPrefs';
+import { MatchOptions,SearchPreferences } from './MatchOptions';
 import { VirtualLobby } from './VirtualLobby';
 import { GameIcon, Portrait } from './ui/portrait';
 import { useHub } from '../contexts/HubContext';
@@ -15,28 +17,18 @@ import '../styles/duo.css';
 
 export { sessionKey } from '../hooks/useDuo';
 
-function loadOptions(preferred:string): Options {
-  const last = preferred || localStorage.getItem('randomMatch_lastGame');
-  return {
-    game: games.find(game => game.id === last)?.id ?? 'lol',
-    mode: localStorage.getItem('randomMatch_lastMode') === 'competitive' ? 'competitive' : 'casual',
-    mic: localStorage.getItem('randomMatch_micPref') !== 'false',
-  };
-}
-
 function Setup({ join, pending }: { join: (settings: Options) => void; pending: boolean }) {
   const { t } = useLanguage();
-  const { preferred } = useHub();
-  const [options, setOptions] = useState(() => loadOptions(preferred));
+  const { preferred,user } = useHub();
+  const uid=user?.id||'';
+  const [options, setOptions] = useState(() => loadOptions(preferred,uid));
   const [query, setQuery] = useState('');
   const filtered = games.filter(game => gameMatches(game,query));
 
   function select(changes: Partial<Options>) {
-    const next = { ...options, ...changes };
+    const next = { ...options, ...(changes.game?readPrefs(uid,changes.game):{}), ...changes };
+    rememberPrefs(uid,next);
     setOptions(next);
-    localStorage.setItem('randomMatch_lastGame', next.game);
-    localStorage.setItem('randomMatch_lastMode', next.mode);
-    localStorage.setItem('randomMatch_micPref', String(next.mic));
   }
 
   return (
@@ -77,6 +69,7 @@ function Setup({ join, pending }: { join: (settings: Options) => void; pending: 
         {options.mic ? <Mic size={17} /> : <MicOff size={17} />}
         {t('duo.mic')}<span />
       </button>
+      <MatchOptions value={options} onChange={select}/>
       <button type="button" className="duo-primary" onClick={() => { select({}); join(options); }}
         disabled={!filtered.some(game => game.id === options.game)}>
         {pending ? <Loader2 className="animate-spin" size={19} /> : <Zap size={18} fill="currentColor" />}
@@ -107,6 +100,7 @@ function Waiting({ options, cancel, leaving }: {
         </div>
         <h3>{t('match.searching')}</h3>
         <p>{t('duo.game.' + options.game)} · {t('duo.' + options.mode)}</p>
+        <SearchPreferences value={options} elapsed={elapsed}/>
         <time>{[Math.floor(elapsed / 60), elapsed % 60].map(n => String(n).padStart(2, '0')).join(':')}</time>
         <button type="button" className="duo-secondary" onClick={cancel} disabled={leaving}>{t('match.cancel')}</button>
         <div className="queue-link">

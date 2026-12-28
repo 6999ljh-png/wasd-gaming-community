@@ -17,6 +17,8 @@ export function buildsConfig({slot,db,kv,release},expected=storage) {
     observability:{enabled:true,head_sampling_rate:0.05,
       logs:{enabled:true,invocation_logs:false},traces:{enabled:true,head_sampling_rate:0.01}},
     d1_databases:[{binding:'DB',database_name:'wasd-1096243462-data',database_id:db}],
+    durable_objects:{bindings:[{name:'SIGNALS',class_name:'PlayerSignals'}]},
+    migrations:[{tag:'v1-player-signals',new_sqlite_classes:['PlayerSignals']}],
     kv_namespaces:[{binding:'IMAGES',id:kv}],
     vars:{WASD_TURNSTILE:'1',WASD_SLOT:slot,WASD_RELEASE:JSON.stringify(release)},
   };

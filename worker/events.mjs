@@ -1,3 +1,4 @@
+import { signal } from './live.mjs';
 import { author, body, clean, first, id, iso, member, rate, requireThat, rows, stmt } from './db.mjs';
 import { visibleTo } from './social.mjs';
 const read=`SELECT e.*,p.name,p.avatar,e.host AS author,
@@ -41,14 +42,14 @@ export function mountEvents(app) {
       const eligible=active+`AND ${visibleTo('e.host')} AND (SELECT COUNT(*) FROM participants WHERE event=e.id)<e.capacity
         AND NOT EXISTS(SELECT 1 FROM participants WHERE event=e.id AND player=?)`;
       commands=[
-        stmt(db,note+`SELECT host,?,id,'join',title,? FROM events e WHERE `+eligible,uid,now,key,uid,now,uid,uid,uid),
+        stmt(db,note+`SELECT host,?,id,'join',title,? FROM events e WHERE `+eligible+' RETURNING recipient',uid,now,key,uid,now,uid,uid,uid),
         stmt(db,`INSERT INTO participants(event,player) SELECT id,? FROM events e WHERE `+eligible+
           ' RETURNING player',uid,key,uid,now,uid,uid,uid),
       ];
     } else if(action==='leave') {
       commands=[
         stmt(db,note+`SELECT host,?,id,'leave',title,? FROM events e WHERE `+active+
-          'AND EXISTS(SELECT 1 FROM participants WHERE event=e.id AND player=?)',uid,now,key,uid,now,uid),
+          'AND EXISTS(SELECT 1 FROM participants WHERE event=e.id AND player=?) RETURNING recipient',uid,now,key,uid,now,uid),
         stmt(db,`DELETE FROM participants WHERE player=? AND event IN (SELECT id FROM events e WHERE `+
           active+') RETURNING player',uid,key,uid,now),
       ];
@@ -64,6 +65,8 @@ export function mountEvents(app) {
     } else return c.json({error:404},404);
     const saved=await db.batch(commands);
     requireThat(saved[1].results.length,409);
+    // Avoid fan-out to as many as 127 participants. Cancellations use the regular refresh.
+    if(action!=='cancel'&&saved[0].results.length)signal(c,'community',saved[0].results[0].recipient);
     return c.json({success:true});
   });
 }

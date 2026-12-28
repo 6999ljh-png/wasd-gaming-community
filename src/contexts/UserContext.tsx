@@ -19,6 +19,7 @@ export interface UserData {
   gamePreferences?: string[];  // Array of preference IDs
   accessToken?: string;
   canModerate?: boolean;
+  hasPassword?: boolean;
   mutedUntil?: number;
 }
 
@@ -28,7 +29,7 @@ interface Session {
 interface UserContextType {
   currentUser: UserData | null;
   setCurrentUser: Dispatch<SetStateAction<UserData|null>>;
-  login: (action:'signup'|'login'|'finish'|'reset',data:object)=>Promise<void>;
+  login: (action:'signup'|'login'|'finish'|'reset'|'passkey',data:object)=>Promise<void>;
   logout: ()=>Promise<void>;
   removeAccount:(password:string)=>Promise<void>;
 }
@@ -67,7 +68,7 @@ export function UserProvider({children}:{children:ReactNode}) {
       window.removeEventListener('wasd-expired',recheck);
     };
   },[restore]);
-  async function login(action:'signup'|'login'|'finish'|'reset',data:object) {
+  async function login(action:'signup'|'login'|'finish'|'reset'|'passkey',data:object) {
     const session=await communityApi<Session>('','/session/'+action,data);
     await restore(session);
     try { localStorage.setItem('wasd-account',session.id||''); } catch {}

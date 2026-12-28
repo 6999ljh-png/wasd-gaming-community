@@ -320,8 +320,8 @@ function localGoogle(t,env) {
     assert.equal(String(url),'https://www.googleapis.com/oauth2/v3/certs');
     return Response.json({keys:[publicKey]});
   });
-  const prepare=async(agent,purpose='login',claims={})=>{
-    const {clientId,nonce,state}=await agent.ask('/auth/google/options',{purpose});
+  const prepare=async(agent,purpose='login',claims={},action)=>{
+    const {clientId,nonce,state}=await agent.ask('/auth/google/options',{purpose,action});
     assert.equal(clientId,googleId);
     assert(nonce&&state&&nonce!==state);
     const now=Math.floor(Date.now()/1000);
@@ -418,4 +418,96 @@ test('an expired, revoked or cross-account Google challenge cannot finish a link
   await b.ask('/session/signup',{...credentials,email:'another_player'});
   await b.ask('/auth/google/verify',switched,410);
   assert.deepEqual((await b.ask('/security')).links,[]);
+});
+
+async function confirmGoogleAction(g,agent,action,claims={},status=200) {
+  const input=await g.prepare(agent,'confirm',claims,action);
+  return agent.ask('/auth/google/verify',input,status);
+}
+test('Google quick signup requires its own proof, uses a separate account and does not guess identity by email',async t=>{
+  const env=bindings(),a=visitor(env),b=visitor(env),g=localGoogle(t,env);
+  const local=await a.ask('/session/signup',{...credentials,email:'player@gmail.com'});
+  const create={create:true,quick:true,name:'青团'};
+  await b.ask('/session/finish',create,410);
+  assert.equal(await g.complete(b,'login'),'finish');
+  await b.ask('/session/finish',{...create,email:'player@gmail.com'},400);
+  env.WASD_TURNSTILE='1';
+  env.TURNSTILE_SECRET='local';
+  await b.ask('/session/finish',create,428);
+  delete env.TURNSTILE_SECRET;delete env.WASD_TURNSTILE;
+  const {id}=await b.ask('/session/finish',create);
+  assert.notEqual(id,local.id);
+  assert.equal((await b.ask('/auth/user')).user.hasPassword,false);
+  assert.equal((await b.ask('/auth/user')).user.name,create.name);
+  assert.equal((await b.ask('/security')).links[0].provider,'google');
+  await b.ask('/security/unlink',{password,provider:'google'},403);
+  await b.ask('/session/logout',{});
+  assert.equal(await g.complete(b,'login'),'done');
+  assert.equal((await b.ask('/session')).id,id);
+  assert.equal((await a.ask('/session')).id,local.id);
+});
+test('initial password setup requires the linked Google subject, fresh device and exact action, then revokes other sessions',async t=>{
+  const env=bindings(),a=visitor(env),b=visitor(env),g=localGoogle(t,env);
+  await g.complete(a,'login');
+  const {id}=await a.ask('/session/finish',{name:'枫叶',create:true,quick:true});
+  assert.equal(await g.complete(b,'login'),'done');
+  const setup={username:'my_wasd',password};
+  await a.ask('/security/password',setup,403);
+  await confirmGoogleAction(g,a,'setup',{sub:'someone-else'},403);
+  await confirmGoogleAction(g,a,'delete');
+  await a.ask('/security/password',setup,403);
+  await confirmGoogleAction(g,a,'setup');
+  b.cookies.set('__Host-wasd-confirm',a.cookies.get('__Host-wasd-confirm'));
+  await b.ask('/security/password',setup,403);
+  await a.ask('/security/password',setup);
+  assert.equal((await b.ask('/session')).id,null);
+  assert.equal((await a.ask('/security')).hasPassword,true);
+  await a.ask('/security/password',setup,403);
+  assert.equal((await b.ask('/session/login',{email:setup.username,password})).id,id);
+  assert.equal((await a.ask('/security')).links.length,1);
+});
+test('Google-only users can recover with a new username or permanently close their profile after Google confirmation',async t=>{
+  const env=bindings(),a=visitor(env),b=visitor(env),g=localGoogle(t,env);
+  await g.complete(a,'login');
+  const create={name:'初冬',create:true,quick:true};
+  const {id}=await a.ask('/session/finish',create);
+  assert.equal(await g.complete(b,'reset'),'reset');
+  assert.equal((await b.ask('/auth/pending')).needsUsername,true);
+  await b.ask('/session/reset',{password},400);
+  assert.equal((await b.ask('/session/reset',{password,username:'first_password'})).id,id);
+  assert.equal((await b.ask('/security')).hasPassword,true);
+  const claims={sub:'another-owner'};
+  await g.complete(a,'login',claims);
+  const other=await a.ask('/session/finish',create);
+  await a.ask('/account',{confirm:other.id},403,{},'DELETE');
+  await confirmGoogleAction(g,a,'delete',claims);
+  await a.ask('/account',{confirm:other.id},200,{},'DELETE');
+  assert.equal((await a.ask('/session')).id,null);
+  assert.equal((await b.ask('/session')).id,id);
+});
+test('passkey ceremonies are bound to the session and browser, expire and require reauthentication for enrollment',async()=>{
+  const env=bindings(),a=visitor(env),b=visitor(env);
+  const input={label:'My phone',password},fake={response:{id:'no',rawId:'no',type:'public-key',response:{}}};
+  await a.ask('/security/passkeys/options',input,401);
+  await a.ask('/session/signup',credentials);
+  await a.ask('/security/passkeys/options',{...input,password:'a wrong password'},403);
+  const config=await a.ask('/security/passkeys/options',input);
+  assert.equal(config.rp.id,new URL(site).hostname);
+  assert.equal(config.authenticatorSelection.residentKey,'required');
+  assert.equal(config.authenticatorSelection.userVerification,'required');
+  assert.equal(config.attestation,'none');
+  await b.ask('/session/login',credentials);
+  b.cookies.set('__Host-wasd-passkey',a.cookies.get('__Host-wasd-passkey'));
+  await b.ask('/security/passkeys/register',fake,410);
+  await a.ask('/security/passkeys/register',fake,403);
+  await a.ask('/security/passkeys/register',fake,410);
+  await a.ask('/auth/passkey/options',{},409);
+  await a.ask('/session/logout',{});
+  const options=await a.ask('/auth/passkey/options',{});
+  assert.equal(options.userVerification,'required');
+  assert.equal(options.rpId,new URL(site).hostname);
+  assert.equal(options.allowCredentials?.length||0,0);
+  env.DB.db.exec('UPDATE passkey_requests SET expires=0');
+  await a.ask('/session/passkey',fake,410);
+  assert.equal((await a.ask('/session')).id,null);
 });

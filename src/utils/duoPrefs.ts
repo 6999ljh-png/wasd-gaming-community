@@ -1,0 +1,40 @@
+import type { Options } from '../hooks/useDuo';
+import { games } from './games';
+
+export const regions=['any','cn','asia','na','eu','oce'] as const;
+export type Region=typeof regions[number];
+export type Preferences={region:Region;skill:number;sameMic:boolean};
+const prefKey=(uid:string,game:string)=>'wasd-duo-pref:'+uid+':'+game;
+export function readPrefs(uid:string,game:string):Preferences & {mic:boolean} {
+  let mic=true;
+  try{
+    mic=localStorage.getItem('randomMatch_micPref')!=='false';
+    const saved=JSON.parse(localStorage.getItem(prefKey(uid,game))||'null');
+    if(regions.includes(saved?.region)&&Number.isInteger(saved.skill)&&saved.skill>=0&&saved.skill<=4){
+      return {region:saved.region,skill:saved.skill,sameMic:saved.sameMic===true,mic:saved.mic!==false};
+    }
+  }catch{ /* Private mode may disable persistent storage. */ }
+  return {region:'any',skill:0,sameMic:false,mic};
+}
+export function rememberPrefs(uid:string,{game,mode,region,skill,sameMic,mic}:Options){
+  try{
+    localStorage.setItem(prefKey(uid,game),JSON.stringify({region,skill,sameMic,mic}));
+    localStorage.setItem('wasd-duo-last:'+uid,game);
+    localStorage.setItem('wasd-duo-mode:'+uid,mode);
+  }catch{ /* Storage is optional. */ }
+}
+
+export function setInviteMode(uid:string,mode:string|null) {
+  try{localStorage.setItem('wasd-duo-mode:'+uid,mode==='competitive'?'competitive':'casual');}catch{}
+}
+
+export function loadOptions(preferred:string,uid:string): Options {
+  let last:string|null=preferred,mode:Options['mode']='casual';
+  try {
+    last=preferred||localStorage.getItem('wasd-duo-last:'+uid)||localStorage.getItem('randomMatch_lastGame');
+    const stored=localStorage.getItem('wasd-duo-mode:'+uid)||localStorage.getItem('randomMatch_lastMode');
+    if(stored==='competitive')mode='competitive';
+  } catch { /* Defaults also work in private browsing. */ }
+  const game=games.find(g=>g.id===last)?.id??'lol';
+  return {game,mode,...readPrefs(uid,game)};
+}

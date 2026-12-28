@@ -1,3 +1,4 @@
+import { setInviteMode } from '../utils/duoPrefs';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { communityApi } from '../utils/communityApi';
 import { useUser, type UserData } from './UserContext';
@@ -137,7 +138,7 @@ function useHubState() {
     else if (sessionStorage.getItem(sessionKey(userId))) setModal('match');
     else if (game) {
       setPreferred(game.id);
-      localStorage.setItem('randomMatch_lastMode', query.get('mode') === 'competitive' ? 'competitive' : 'casual');
+      setInviteMode(userId, query.get('mode'));
       setModal('match');
     }
   }, [userId]);

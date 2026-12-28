@@ -11,7 +11,7 @@ if (!/^[a-f0-9]{40}$/.test(commit)) throw Error('Invalid revision');
 const sql=await migrations();
 const schema=validate(sql);
 const worker=(await build({
-  entryPoints:['worker/entry.mjs'],bundle:true,write:false,format:'esm',
+  entryPoints:['worker/entry.mjs'],bundle:true,write:false,format:'esm',external:['cloudflare:workers'],
   define:{__WASD_PLAN:JSON.stringify(planOf(sql))},
   target:'es2022',platform:'browser',minify:true,legalComments:'inline',
 })).outputFiles[0].contents;

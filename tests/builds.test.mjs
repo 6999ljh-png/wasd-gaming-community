@@ -33,6 +33,8 @@ test('only a private inactive service may stage with the pinned D1 and KV bindin
   assert.equal(cfg.kv_namespaces[0].id,kv);
   assert.equal(cfg.assets.run_worker_first,true);
   assert.equal(cfg.assets.binding,'ASSETS');
+  assert.deepEqual(cfg.durable_objects.bindings,[{name:'SIGNALS',class_name:'PlayerSignals'}]);
+  assert.deepEqual(cfg.migrations[0].new_sqlite_classes,['PlayerSignals']);
 });
 
 test('stale or incomplete candidates never pass GitHub validation',async()=>{

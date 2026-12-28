@@ -1,3 +1,5 @@
+import { connectLive } from './live.mjs';
+import { mountPasskeys } from './passkeys.mjs';
 import { mountUploads } from './uploads.mjs';
 import { mountEvents } from './events.mjs';
 import { mountForum } from './forum.mjs';
@@ -52,6 +54,7 @@ app.get('/health',async c=>{
 });
 app.get('/auth/challenge',c=>c.json({sitekey:enabled(c.env)?widget:null}));
 mountAccounts(app);
+app.get('/live',connectLive);
 app.use('*',async(c,next)=>{
   if(c.get('user') && !['GET','HEAD'].includes(c.req.method)){
     await rate(c.env.DB,'write/'+c.get('user'),100);
@@ -63,6 +66,7 @@ app.use('*',async(c,next)=>{
   await next();
 });
 mountAuth(app);
+mountPasskeys(app);
 app.get('/leaderboard',async c=>{
   const uid=c.get('user')||'';
   const leaderboard=(await rows(c.env.DB,profileQuery+' WHERE '+visibleTo('p.id')+

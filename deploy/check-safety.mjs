@@ -3,6 +3,31 @@ import {site} from '../worker/release-format.mjs';
 import {widget} from '../worker/challenge.mjs';
 import {hash} from '../worker/db.mjs';
 
+// Exercise a real upgrade through the public router and private service binding.
+async function listen(ask,headers,open) {
+  const result=await ask('/api/1/live',{headers:{...headers,Upgrade:'websocket'}});
+  assert.equal(result.status,101,'websocket upgrade');
+  const socket=result.webSocket;
+  open.push(socket);
+  const events=[];
+  let wake;
+  const emit=event=>{events.push(event);wake?.();};
+  socket.addEventListener('message',ev=>emit(ev.data));
+  socket.addEventListener('close',ev=>emit('closed:'+ev.code));
+  socket.accept();
+  const expect=async label=>{
+    if(!events.length)await new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(Error('Missing notification '+label)),4000);
+      wake=()=>{clearTimeout(timer);wake=null;resolve();};
+    });
+    assert.equal(events.shift(),label);
+  };
+  await expect('ready:b');
+  socket.send('ping');
+  await expect('pong');
+  return expect;
+}
+
 // Isolated Miniflare bindings. Neither a public site nor a real widget is contacted.
 export function localSafety() {
   const secret=crypto.randomUUID(),pending=new Set();
@@ -30,38 +55,69 @@ export function localSafety() {
     assert.equal(player.status,200);
     peer.cookie=player.headers.get('set-cookie').split(';')[0];
     const {id}=await player.json();
-    const invite=await request(peer,'/friends/add',{friendId:uid});
-    const list=await request(headers,'/friends');
-    assert.equal(list.friends.length,0);
-    assert.equal(list.requests[0].id,invite.requestId);
-    await request(headers,'/friends/requests/'+invite.requestId,{action:'accept'});
-    const now=await request(peer,'/friends');
-    assert.equal(now.friends[0].id,uid);
-    assert.equal(now.requests.length,0);
-    await request(peer,'/admin/queue',null,403);
-    // The local account test just unlinked its mailbox. Bind an isolated owner
-    // fixture to test unlocking, content removal, suspension and audit history.
-    const subject=await hash('wasd-identity:email:staff@example.test');
-    await db.batch([
-      db.prepare('INSERT INTO moderation_owners(subject) VALUES(?)').bind(subject),
-      db.prepare("INSERT INTO account_links(id,player,provider,subject,label,linked) VALUES(?,?,'email',?,?,?)")
-        .bind(crypto.randomUUID(),uid,subject,'s•••@example.test',Date.now()),
-    ]);
-    const {post}=await request(peer,'/posts',{title:'临时内容',content:'用后移除'});
-    const report=await request(headers,'/reports',{kind:'post',target:post.id,reason:'spam'});
-    await request(headers,'/admin/queue',null,403);
-    await request(headers,'/admin/session',{password});
-    const open=await request(headers,'/admin/queue');
-    assert.equal(open.open[0].id,report.id);
-    await request(headers,'/admin/decision',{action:'ban',reportId:report.id,remove:true,reason:'测试',hours:1});
-    assert.equal((await request(peer,'/session')).id,null);
-    assert.equal((await request(headers,'/posts')).posts.length,0);
-    await request(headers,'/admin/decision',{action:'unban',subject:id,reason:'测试结束'});
-    const audit=await request(headers,'/admin/queue');
-    assert.equal(audit.count,0);
-    assert.equal(audit.history.length,2);
-    await request(headers,'/blocks',{peer:id});
-    assert.equal((await request(headers,'/friends')).friends.length,0);
+    const open=[];
+    const upgrade={Upgrade:'websocket'};
+    assert.equal((await ask('/api/1/live',{headers:{...upgrade,Origin:site}})).status,401);
+    assert.equal((await ask('/api/1/live',{headers:{...upgrade,...headers,Origin:'https://invalid.example'}})).status,403);
+    assert.equal((await ask('/api/1/live',{headers})).status,426);
+    try {
+      const mine=await listen(ask,headers,open);
+      const invite=await request(peer,'/friends/add',{friendId:uid});
+      await mine('friends');
+      const list=await request(headers,'/friends');
+      assert.equal(list.friends.length,0);
+      assert.equal(list.requests[0].id,invite.requestId);
+      await request(headers,'/friends/requests/'+invite.requestId,{action:'accept'});
+      await mine('friends');
+      await request(peer,'/messages/send',{id:crypto.randomUUID(),recipientId:uid,content:'只从 API 获取正文'});
+      await mine('message');
+      await request(headers,'/messages/'+id);
+      await mine('inbox');
+      const join={game:'lol',mode:'casual',region:'asia',skill:3,mic:true};
+      const ticketId=crypto.randomUUID();
+      await request(headers,'/match/join',{...join,ticketId:crypto.randomUUID()});
+      const {matchId}=await request(peer,'/match/join',{...join,ticketId});
+      await mine('match');
+      await request(peer,'/match/ready',{ticketId,matchId});
+      await mine('match');
+      await request(peer,'/match/message',{ticketId,matchId,id:crypto.randomUUID(),text:'临时房间'});
+      await mine('match');
+      await request(peer,'/match/leave',{ticketId,matchId});
+      await mine('match');
+      const now=await request(peer,'/friends');
+      assert.equal(now.friends[0].id,uid);
+      assert.equal(now.requests.length,0);
+      await request(peer,'/admin/queue',null,403);
+      // The local account test just unlinked its mailbox. Bind an isolated owner
+      // fixture to test unlocking, content removal, suspension and audit history.
+      const subject=await hash('wasd-identity:email:staff@example.test');
+      await db.batch([
+        db.prepare('INSERT INTO moderation_owners(subject) VALUES(?)').bind(subject),
+        db.prepare("INSERT INTO account_links(id,player,provider,subject,label,linked) VALUES(?,?,'email',?,?,?)")
+          .bind(crypto.randomUUID(),uid,subject,'s•••@example.test',Date.now()),
+      ]);
+      const {post}=await request(peer,'/posts',{title:'临时内容',content:'用后移除'});
+      const theirs=await listen(ask,peer,open);
+      await request(headers,'/posts/'+post.id+'/comments',{content:'只有通知类型经实时连接传递'});
+      await theirs('community');
+      await request(headers,'/posts/'+post.id+'/like',{});
+      await theirs('community');
+      const report=await request(headers,'/reports',{kind:'post',target:post.id,reason:'spam'});
+      await request(headers,'/admin/queue',null,403);
+      await request(headers,'/admin/session',{password});
+      const queue=await request(headers,'/admin/queue');
+      assert.equal(queue.open[0].id,report.id);
+      await request(headers,'/admin/decision',{action:'ban',reportId:report.id,remove:true,reason:'测试',hours:1});
+      await theirs('closed:4001');
+      assert.equal((await request(peer,'/session')).id,null);
+      assert.equal((await request(headers,'/posts')).posts.length,0);
+      await request(headers,'/admin/decision',{action:'unban',subject:id,reason:'测试结束'});
+      const audit=await request(headers,'/admin/queue');
+      assert.equal(audit.count,0);
+      assert.equal(audit.history.length,2);
+      await request(headers,'/blocks',{peer:id});
+      assert.equal((await request(headers,'/friends')).friends.length,0);
+    } finally {for(const ws of open) if(ws.readyState===1)ws.close(1000,'Done');}
   }
   return {bindings:{WASD_TURNSTILE:'1',TURNSTILE_SECRET:secret},provider,proof,verify};
 }

@@ -109,6 +109,9 @@ button.friend-detail:hover strong { color: #cdb6ff; }
   color: #f3f4ff;
 }
 .community-chat h3 { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.sync-mode { display:inline-flex; align-items:center; gap:6px; margin-left:auto; color:#aab3cc; font-size:12px; line-height:1.4; font-weight:500; }
+.sync-mode::before { content:''; border-radius:50%; width:6px; height:6px; background:currentColor; }
+.sync-mode[data-live=true] { color:#7ee8c3; }
 .community-chat h3 svg { color: #bf9bff; }
 .community-chat [role=log] { display: flex; flex-direction: column; min-height: 0; padding: 14px 2px; flex: 1; gap: 12px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .chat-empty { font-size: 14px; color: #99a5c2; margin: auto; text-align: center; }

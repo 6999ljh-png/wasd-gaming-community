@@ -1,3 +1,4 @@
+export { PlayerSignals } from './signal-object.mjs';
 import api from './app.mjs';
 import { frontend } from './frontend.mjs';
 import { deploy } from './releases.mjs';
@@ -15,6 +16,7 @@ export async function serve(request,env,ctx,key,sql=plan) {
   if (pathname===endpoint) return deploy(request,env,release,sql,key);
   if (pathname.startsWith('/api/') || pathname.startsWith('/media/')) {
     const result=await api.fetch(request,env,ctx);
+    if(result.status===101) return result;
     const out=new Response(result.body,result);
     out.headers.set('X-WASD-API-Commit',release.commit);
     return out;

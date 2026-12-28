@@ -1,10 +1,11 @@
+import { signal } from './live.mjs';
 import { getCookie, setCookie } from 'hono/cookie';
 import { body, first, hash, id, member, rate, requireThat, run, stmt } from './db.mjs';
-import { googleOptions, verifyGoogle } from './google.mjs';
+import { confirmGoogle, googleOptions, verifyGoogle } from './google.mjs';
 import { clearTicket, linkTable, ticketTable } from './identities.mjs';
 import { authorization, verifyIdentity } from './auth-providers.mjs';
 import {
-  accountBatch, checkLogin, flowCookie, forget, issue, options, passwordProof, random, rotate, ticketCookie
+  accountBatch, checkLogin, initialLoginKey, newGoogleProfile, flowCookie, forget, issue, options, passwordProof, random, rotate, ticketCookie
 } from './sessions.mjs';
 
 const providerOk=p=>p==='email'||p==='steam';
@@ -108,8 +109,10 @@ function bindIdentity(c,ticket,uid,encoded) {
 async function finish(c) {
   const ticket=await pending(c,'finish'),input=await body(c);
   requireThat(typeof input.create==='boolean');
-  const {uid,encoded,insert,key}=await checkLogin(c,input,input.create);
-  if(insert) {
+  const quick=input.quick===true;
+  if(quick)requireThat(ticket.provider==='google'&&input.create&&!input.password&&!input.email);
+  const {uid,encoded,insert,key}=quick?await newGoogleProfile(c,input):await checkLogin(c,input,input.create);
+  if(insert&&!quick) {
     const taken=await first(c.env.DB,'SELECT 1 AS used FROM players WHERE login_key=?',key);
     requireThat(!taken,409);
   }
@@ -120,13 +123,14 @@ async function finish(c) {
 }
 
 async function reset(c) {
-  const ticket=await pending(c,'reset'),{password}=await body(c);
+  const ticket=await pending(c,'reset'),{password,username}=await body(c);
   requireThat(typeof password==='string' && password.length>=8 && password.length<=128);
-  const owner=await first(c.env.DB,`SELECT p.id,p.password_hash FROM ${linkTable(ticket.provider)} a JOIN players p ON p.id=a.player
+  const owner=await first(c.env.DB,`SELECT p.id,p.password_hash,p.password_enabled FROM ${linkTable(ticket.provider)} a JOIN players p ON p.id=a.player
     WHERE a.id=? AND a.subject=? AND a.provider=? AND p.credentials_changed<=?`,ticket.link_id,ticket.subject,ticket.provider,ticket.issued);
   requireThat(owner,410);
+  const loginKey=owner.password_enabled?null:await initialLoginKey(c.env.DB,username);
   await consume(c,ticket);
-  return c.json(await rotate(c,{uid:owner.id,previous:owner.password_hash,password,recovery:ticket,remember:!!ticket.remember}));
+  return c.json(await rotate(c,{uid:owner.id,previous:owner.password_hash,password,loginKey,recovery:ticket,remember:!!ticket.remember}));
 }
 
 async function link(c) {
@@ -149,6 +153,7 @@ async function unlink(c) {
     stmt(db,'DELETE FROM sessions WHERE player=? AND token_hash<>? AND changes()>0',uid,token)
   ]);
   requireThat(removed.results.length,409);
+  signal(c,'account',uid);
   return c.json({success:true});
 }
 
@@ -157,6 +162,7 @@ export function mountAuth(app) {
   app.post('/auth/google/options',googleOptions);
   app.post('/auth/google/verify',async c=>{
     const {flow,identity}=await verifyGoogle(c);
+    if(flow.approval)return confirmGoogle(c,flow,identity);
     const prior=getCookie(c,ticketCookie);
     if(prior) await clearTicket(c.env.DB,prior);
     return c.json({result:await verified(c,flow,identity)});
@@ -164,8 +170,10 @@ export function mountAuth(app) {
   app.get('/auth/email/callback',c=>callback(c,'email'));
   app.get('/auth/steam/callback',c=>callback(c,'steam'));
   app.get('/auth/pending',async c=>{
-    const {provider,purpose,label,expires}=await pending(c);
-    return c.json({provider,purpose,label,expires});
+    const {provider,purpose,label,expires,link_id}=await pending(c);
+    const needsUsername=purpose==='reset'&&!!await first(c.env.DB,`SELECT 1 FROM ${linkTable(provider)} l
+      JOIN players p ON p.id=l.player WHERE l.id=? AND p.password_enabled=0`,link_id);
+    return c.json({provider,purpose,label,expires,needsUsername});
   });
   app.post('/auth/cancel',async c=>{
     const raw=getCookie(c,ticketCookie);

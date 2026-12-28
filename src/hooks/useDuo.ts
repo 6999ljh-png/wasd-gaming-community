@@ -3,10 +3,11 @@ import { useCommunity } from '../contexts/CommunityContext';
 import { useUser } from '../contexts/UserContext';
 import { communityApi, CommunityError } from '../utils/communityApi';
 import { GAME_ID_MAPPING, updateGamePreferences } from '../utils/updateGamePreferences';
+import type { Preferences } from '../utils/duoPrefs';
 import type { ChatMessage, OutgoingMessage } from '../components/MatchChat';
 
 export const sessionKey = (userId: string) => 'wasd-duo:' + userId;
-export interface Options {
+export interface Options extends Preferences {
   game: string;
   mode: 'casual' | 'competitive';
   mic: boolean;
@@ -29,6 +30,8 @@ export interface Room extends Options {
     name: string;
     avatar: string;
     mic: boolean;
+    region: Preferences['region'];
+    skill: number;
     ready: boolean;
     gameTag?: string;
   };
@@ -109,6 +112,13 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
       document.removeEventListener('visibilitychange', sync);
     };
   }, [sync, match.status, connected, disconnected, pending]);
+  const waitingSince = match.status==='searching'&&match.skill?match.startedAt:null;
+  useEffect(()=>{
+    if(!waitingSince)return;
+    const timers=[12000,30000].map(ms=>Date.parse(waitingSince)+ms+180-Date.now())
+      .filter(ms=>ms>0).map(ms=>window.setTimeout(sync,ms));
+    return ()=>timers.forEach(t=>window.clearTimeout(t));
+  },[sync,waitingSince]);
   const deadline = match.status === 'found' ? match.readyUntil : null;
   useEffect(() => {
     if (!deadline) return;

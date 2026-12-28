@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { SyncMode } from './SyncMode';
 import { ReportButton } from './SafetyActions';
 import { Loader2, MessagesSquare, Send } from 'lucide-react';
 import { useUser } from '../contexts/UserContext';
@@ -65,7 +66,7 @@ export function MatchChat({ messages, send, direct, room, disabled, loading }: C
 
   return (
     <section className="community-chat">
-      {!direct && <h3><MessagesSquare size={17} />{t('chat.title')}</h3>}
+      {!direct && <h3><MessagesSquare size={17} />{t('chat.title')}<SyncMode/></h3>}
       <div ref={log} role="log" aria-label={t(direct ? 'friends.chat' : 'chat.title')}
         onScroll={e => {
           const el = e.currentTarget;

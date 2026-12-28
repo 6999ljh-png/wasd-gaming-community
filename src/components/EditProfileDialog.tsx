@@ -7,6 +7,7 @@ import { games, gameTitle } from '../utils/games';
 import { GAME_ID_MAPPING } from '../utils/updateGamePreferences';
 import { Sheet, Spinner } from './Surface';
 import { Portrait } from './ui/portrait';
+import { ConfirmGoogle } from './GoogleSignIn';
 import { ImagePicker } from './CreatePostDialog';
 
 export function EditProfileDialog() {
@@ -14,6 +15,7 @@ export function EditProfileDialog() {
   const { t } = useLanguage();
   const {removeAccount}=useUser();
   const [closing,setClosing]=useState(false);
+  const [approved,approve]=useState(false);
   const [password,setPassword]=useState('');
   const [confirm,setConfirm]=useState('');
   const profile = user && (byId.get(user.id) || user);
@@ -24,25 +26,26 @@ export function EditProfileDialog() {
   const [busy,setBusy] = useState(false);
   const [failure,setFailure] = useState(false);
   if (!user) return null;
+  const external=user.hasPassword===false;
   if(closing) return <Sheet title={l('注销 WASD 账号','Delete WASD account','刪除 WASD 帳號')} onClose={()=>{if(!busy)close();}}>
     <form className="stack" onSubmit={async e=>{
       e.preventDefault();
-      if(confirm!==user.name||busy) return;
+      if(confirm!==user.name||busy||(external&&!approved)) return;
       setBusy(true);
       setFailure(false);
       try {await removeAccount(password);close();location.replace('/');}
-      catch {setFailure(true);}
+      catch {approve(false);setFailure(true);}
       finally {setBusy(false);}
     }}>
       <p>{l('此操作会永久删除你的 WASD 资料、帖子、私信、活动和上传图片，无法恢复。','Your WASD profile, posts, messages, events and uploads will be permanently removed.','你的 WASD 資料、貼文、私訊、活動和上傳圖片將永久刪除。')}</p>
       <label>{l('输入昵称确认','Type your nickname to confirm','輸入暱稱確認')} · {user.name}
         <input className="field" required autoComplete="off" value={confirm} onChange={e=>setConfirm(e.target.value)}/></label>
-      <label>{t('auth.password')}
-        <input className="field" type="password" required autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>
-      {failure&&<p role="alert" className="form-error">{l('请检查密码和网络连接。','Check your password and connection.','請檢查密碼與網路連線。')}</p>}
+      {external?<ConfirmGoogle action="delete" busy={busy} setBusy={setBusy} approved={approved} onChange={approve}/>:<label>{t('auth.password')}
+        <input className="field" type="password" required autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>}
+      {failure&&<p role="alert" className="form-error">{external?errorText:l('请检查密码和网络连接。','Check your password and connection.','請檢查密碼與網路連線。')}</p>}
       <div className="form-actions">
         <button type="button" className="btn soft" onClick={()=>setClosing(false)} disabled={busy}>{l('取消','Cancel','取消')}</button>
-        <button className="btn soft danger-text" disabled={busy||confirm!==user.name}>{l('永久删除','Delete permanently','永久刪除')}</button>
+        <button className="btn soft danger-text" disabled={busy||confirm!==user.name||(external&&!approved)}>{l('永久删除','Delete permanently','永久刪除')}</button>
       </div>
     </form>
   </Sheet>;

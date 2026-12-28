@@ -96,3 +96,9 @@ html.light .provider-button.steam svg:first-child { color:#1663b6; }
 .google-signin .provider-button.gmail { width:100%; color:var(--ink); }
 .provider-button.gmail svg:first-child { color:var(--coral); }
 .security-icon.google { background:var(--tint); color:var(--primary); }
+
+.key-signin { width:100%; }
+.key-signin svg,.passkey-panel .devices-heading h2 svg { color:var(--primary); }
+.passkey-panel .privacy-note { margin:0; padding-block:6px 14px; }
+.passkey-panel .devices-heading { gap:8px; flex-wrap:wrap; }
+.passkey-panel .security-row { border-top:1px solid var(--line); }

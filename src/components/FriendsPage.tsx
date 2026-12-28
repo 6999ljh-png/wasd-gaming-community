@@ -5,6 +5,7 @@ import { useHub } from '../contexts/HubContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { gameFor, gameTitle } from '../utils/games';
 import { Blank, Copy, Spinner } from './Surface';
+import { SyncMode } from './SyncMode';
 import { Portrait } from './ui/portrait';
 
 export function FriendsPage() {
@@ -24,7 +25,7 @@ export function FriendsPage() {
   },[removed]);
   if (!user) return null;
   return <div className="main-column">
-    <div className="page-title"><h1>{l('我的好友','Friends','我的好友')}</h1>
+    <div className="page-title"><div><h1>{l('我的好友','Friends','我的好友')}</h1><SyncMode/></div>
       <button className="btn solid" onClick={() => open('add')}><UserPlus size={17}/>{t('friends.addFriend')}</button>
     </div>
     {!!social.requests.length&&<section className="pane invitations">

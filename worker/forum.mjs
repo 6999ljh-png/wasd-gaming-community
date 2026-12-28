@@ -1,3 +1,4 @@
+import { signal } from './live.mjs';
 import { author, body, clean, first, id, iso, member, ownMedia, rate, requireThat, rows, run, stmt } from './db.mjs';
 
 import { verifyHuman } from './challenge.mjs';
@@ -83,11 +84,12 @@ export function mountForum(app) {
     const results=await db.batch([
       stmt(db,`INSERT INTO comments(id,post,author,content,created)
         SELECT ?,id,?,?,? FROM posts WHERE id=?`,cid,uid,content,now,key),
-      stmt(db,notify,uid,'comment',content.slice(0,100),now,key,uid),
+      stmt(db,notify+'RETURNING recipient',uid,'comment',content.slice(0,100),now,key,uid),
       stmt(db,replies+'WHERE t.id=?',cid)
     ]);
     const saved=results[2].results[0];
     requireThat(saved,404);
+    if(results[1].results.length)signal(c,'community',results[1].results[0].recipient);
     return c.json({comment:reply(saved)});
   });
   app.delete('/comments/:comment',async c=>{
@@ -102,12 +104,14 @@ export function mountForum(app) {
     const result=await db.batch([
       stmt(db,`INSERT INTO votes(post,player,vote) SELECT id,?,? FROM posts WHERE id=?
         ON CONFLICT(post,player) DO UPDATE SET vote=CASE WHEN vote=excluded.vote THEN 0 ELSE excluded.vote END`,uid,value,key),
-      stmt(db,`DELETE FROM notices WHERE target=? AND actor=? AND kind='like'`,key,uid),
-      stmt(db,notify+`AND EXISTS(SELECT 1 FROM votes WHERE post=? AND player=? AND vote=1)`,uid,'like','',Date.now(),key,uid,key,uid),
+      stmt(db,`DELETE FROM notices WHERE target=? AND actor=? AND kind='like' RETURNING recipient`,key,uid),
+      stmt(db,notify+`AND EXISTS(SELECT 1 FROM votes WHERE post=? AND player=? AND vote=1) RETURNING recipient`,uid,'like','',Date.now(),key,uid,key,uid),
       stmt(db,articles+'WHERE t.id=?',uid,key)
     ]);
     const item=result.at(-1).results[0];
     requireThat(item,404);
+    const notice=result[1].results[0]||result[2].results[0];
+    if(notice)signal(c,'community',notice.recipient);
     return c.json({likes:item.likes,dislikes:item.dislikes,isLiked:item.mine===1,isDisliked:item.mine===-1});
   });
   app.get('/bookmarks',async c=>{
