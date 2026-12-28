@@ -1,3 +1,4 @@
+import {contentProblem} from './ContentChecks';
 import { ReportButton } from './SafetyActions';
 import { useState, type FormEvent } from 'react';
 import { CalendarDays, Check, ChevronDown, Clock, Plus, Users } from 'lucide-react';
@@ -50,7 +51,7 @@ export function EventDialog() {
       });
       await refresh();
       go('events',event.id);
-    } catch { setError(errorText); }
+    } catch(err) { setError(contentProblem(err,l)||errorText); }
     finally { setPending(false); }
   }
   return <Sheet title={l('发起活动','Host an event','發起活動')} onClose={close}>

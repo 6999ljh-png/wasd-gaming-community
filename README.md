@@ -42,6 +42,16 @@ React 和 Vite 构建的前端、Hono API、登录、匹配和上传文件均由
 - 管理员可以审核内容、移除被举报的帖子或消息、禁言、封禁、提前解除限制。封禁会退出所有设备并结束匹配。限制可选 1 小时、1 天、7 天或 30 天。每次决定都要填写理由，操作记录仅供管理端查看。
 - 管理员名单由部署方在 D1 的 `moderation_owners` 表维护，线上接口无权增加管理员。仅保存管理员已核实邮箱对应的 `account_links.subject` 摘要，使用与邮箱验证服务一致的归一化规则。不要将邮箱地址、摘要或私钥提交到仓库。移除管理员时应一并清理该身份对应的 `moderation_sessions`。
 
+### 公开内容复核与申诉
+
+- 发布帖子、评论、活动和修改公开资料时，服务器会按文字规则检查索要验证码、转账返利、售卖外挂、泄露隐私和人身威胁。注册昵称命中规则时需要修改。规则可能漏判或误判，不分析图片、私信或房间聊天。
+- 被暂缓的公开文字不会自动发布或导致封号。管理员可在「社区管理 → 待审核」复核，不能复核自己的内容。玩家在「隐私与安全」查看进度。获准后，原作者可在检查记录创建后的 7 天内按原内容重提一次。过期检查记录在后续登录或审核写入时清理。
+- 禁言玩家从「隐私与安全」申诉。封禁玩家正常验证身份后，可在同一浏览器中用 10 分钟的专用凭据申诉，无法取得登录会话。每次限制可提交一次 5 至 500 字的说明。管理员需填写回复，可以维持或解除当次限制，复核后清空原说明。
+
+### 旧帖与搜索
+
+帖子列表默认每页 8 篇，最多 24 篇。服务端按最新或热度排序，每页重新应用游戏、分类、标签、作者、收藏和拉黑条件。搜索支持最多 8 个关键词，共 80 个字符。至少三个字符的词通过 D1 FTS5 的 trigram 索引匹配，更短的词在数据库中匹配子串。旧帖在升级时建索引，发布期间尚未建索引的记录仍可查询。
+
 ## 注册与发帖保护
 
 Cloudflare Turnstile 用于注册、频繁尝试密码登录与短时间内连续发帖。普通登录不主动加载验证框。验证必须匹配正式站点域名与当前操作，验证服务异常时可在保留输入的情况下重试。后端同时执行账号和请求来源限速。
@@ -59,6 +69,13 @@ Cloudflare Turnstile 用于注册、频繁尝试密码登录与短时间内连�
 - 默认记住登录 30 天。取消勾选后使用会话 Cookie，服务端最多保留 24 小时。安全中心支持单独退出设备或退出全部其他设备。设备名称来自浏览器报告的系统与浏览器类型。
 - D1 保存外部身份的摘要和遮挡后的显示名称。验证码在 Cloudflare Access 输入，Steam 密码只在 Steam 输入。WASD 不保存验证码、Steam 密码或第三方登录令牌。注销 WASD 账号会清除本站绑定，第三方的验证记录按各自服务的保留规则管理。
 
+### 双重验证和登录提醒
+
+- 在[账号安全中心](https://wasd.6999ljh.workers.dev/#/security)选择「开启双重验证」。用当前密码或已关联的 Google 身份确认，在验证器中扫码或手动输入密钥，妥善保存 8 枚一次性恢复码，再输入 6 位动态码。二维码在本机绘制。启用或关闭会退出其他设备。
+- 启用后，无论使用密码、Google、邮箱、Steam 还是通行密钥登录，均需额外验证。首步凭据有效 3 分钟，最多尝试 5 次。找回密码也需提供动态码或未使用的恢复码。更换恢复码会让旧码全部失效。请将恢复码与手机分开保管，避免同时遗失。
+- 首次使用新浏览器登录、同一 5 分钟计数周期内输错密码 3 次、重设密码、启停双重验证、使用或更新恢复码时会产生站内提醒。近期记录展示 30 天，可自行标为已读。提醒包含系统和浏览器类型，不保存原始设备描述或 IP，也不发送邮件。
+- 设备标记只用于提醒。D1 按账号保存标记摘要，最长识别 90 天，撤销设备会移除相应标记。清除 Cookie、使用隐私窗口或换浏览器后可能再次收到提醒。遇到陌生登录请先退出其他设备，再修改密码并检查所有绑定。
+
 ### Google 一键登录
 
 由项目所有者在 [Google Auth Platform 客户端](https://console.developers.google.com/auth/clients) 选择或创建 Web 应用类型的 OAuth 2.0 客户端。将 `https://wasd.6999ljh.workers.dev` 加入「已获授权的 JavaScript 来源」，无需添加重定向 URI。面向普通玩家时按 Google 的要求配置外部受众和发布状态。参见 [Google 官方设置说明](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid)。
@@ -73,6 +90,23 @@ Google Identity Services 的官方按钮在登录、找回和主动绑定时使�
 
 Steam 登录使用 [OpenID 2.0](https://partner.steamgames.com/doc/features/auth#website)，服务器向固定的 Steam 社区端点复核签名响应，回调为 `/api/1/auth/steam/callback`。所有验证流程都要求原浏览器的一次性状态和安全 Cookie。更换域名时同步修改生产站点地址、Access 回调和已登记的 OIDC 配置。`worker/auth-providers.mjs` 内的 Client ID 是公开标识，无需客户端密钥。
 
+## 运维与恢复
+
+管理员解锁[社区管理](https://wasd.6999ljh.workers.dev/#/admin)后可在「运维」查看注册人数、24 小时活跃、近 7 天新增、发帖和评论、双重验证启用数、排队人数及活跃房间。活跃指标按最近一次站内心跳统计。后台处于前台并解锁时，每分钟检查服务状态。近 10 分钟的服务错误和连接失败会在站内提示，面板按模块汇总 24 小时内的错误。统计仅记录分钟、模块、次数和时间，后续写入会清理 7 天前的计数。关闭后台后不提供外部告警。
+
+### 备份范围
+
+- 发布前，候选服务将旧版数据库中的持久记录读入同一批事务，压缩并用 AES-GCM 加密。私有的 `RecoveryCheck` 在独立 SQLite 事务内按归档版本重建结构，验证行数、引用和适用的搜索索引，随后回滚。验证通过的密文写入独立的 `VAULT`，7 天后过期。首个版本没有待备份的旧数据。
+- 管理员可主动选择「立即备份」和「恢复演练」。后者重新读取最新副本并在隔离环境复核，线上数据库保持不变。跨地区同步可能需约一分钟。没有发布且未手动备份时，7 天后可能没有可用副本。D1 自带的 [Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) 是另一种恢复手段。
+- 归档包括账号、身份绑定、好友、私信、帖子、审核记录及图片归属等持久数据，已删除记录可能在旧副本中保留至过期。不含图片文件本身、登录会话、临时授权、匹配队列、实时房间、最近队友和路由版本。KV 与 D1 在同一 Cloudflare 账号下，不能防范整个账号丢失。
+- 单份最多 20,000 行且估算大小和未压缩 JSON 均不得超过 6 MiB。面板显示最近成功备份的额度占比，达到 75% 时提醒。超限、发现未分类的新表、密钥不一致或演练失败会中止切换并保留当前在线版本。增加数据表时，须同步更新 `worker/vault.mjs` 的表清单与恢复测试。扩大容量前请验证 Worker 内存、D1 读取和恢复事务预算。
+
+### 恢复到隔离数据库
+
+1. 在同一受控账号中准备全新的空 D1 与无公开路由的临时维护 Worker。保留正常服务和旧数据库。维护环境需要只读访问备份、与原服务一致的密钥和对应发布版本的可信迁移清单。
+2. 从 `VAULT` 的 `wasd-v1/` 前缀按时间选择归档，调用 `deploy/restore-empty.mjs` 的 `restoreEmpty(env, target, key, plan)`。`target` 指向隔离空库，`plan` 使用 `planOf(await migrations())` 预先生成。恢复工具拒绝非空库，遇到错误应丢弃未完成的目标库并重新开始。不要将此工具挂到任何公开接口。
+3. 在隔离环境检查行数、外键、搜索索引、资料、删除请求和图片引用。补齐备份之后的变更并另行核准切换。恢复操作本身不会更新生产路由。
+
 ## 维护
 
 使用 Node.js 24 和 npm 在当前目录执行下列命令。
@@ -84,14 +118,17 @@ npm run typecheck
 npm test
 npm run build
 node deploy/check.mjs
+npm run check:capacity
 ```
 
-本地测试只使用临时 SQLite、D1 和 KV。最后一步会用 Wrangler 试打包，并在 Miniflare 中验证入口、两套应用服务、静态文件、迁移、登录和图片上传删除。双账号测试会经过实际 WebSocket 升级，核对权限、站内提示、匹配状态和会话撤销。测试还会在保留会话和头像的情况下切换服务，确认账号和图片仍然可用。测试签名密钥只存在内存中。邮箱、Google 与 Steam 的上游响应使用本地模拟，覆盖回调、一次性验证、账号绑定、设备失效和找回。不会发送真实邮件或要求开发者登录 Steam。
+本地测试只使用临时 SQLite、D1 和 KV。`node deploy/check.mjs` 会用 Wrangler 试打包，并在 Miniflare 中验证入口、两套应用服务、静态文件、迁移、登录和图片上传删除。双账号测试会经过实际 WebSocket 升级，核对权限、站内提示、匹配状态和会话撤销。测试还会在保留会话和头像的情况下切换服务，确认账号和图片仍然可用。测试签名密钥只存在内存中。邮箱、Google 与 Steam 的上游响应使用本地模拟，覆盖回调、一次性验证、账号绑定、设备失效和找回。不会发送真实邮件或要求开发者登录 Steam。
+
+`npm run check:capacity` 仅在隔离的 Miniflare 中运行，使用 256 名模拟玩家、1,200 篇合成帖子和 64 路并发，核对配对唯一性、双方确认、房间清理、搜索和分页。输出每阶段耗时与客户端延迟分位数。实际吞吐量还受到部署区域、网络、数据库配额和真实负载影响。
 
 浏览器测试需要先构建前端和 Worker。首次运行先执行 `npx playwright install webkit chromium`，然后执行以下命令。
 
 ```sh
-npx playwright test tests/home-layout.spec.mjs tests/safety-flow.spec.mjs tests/identity-flow.spec.mjs tests/party-flow.spec.mjs tests/recent-flow.spec.mjs tests/board-flow.spec.mjs
+npx playwright test tests/home-layout.spec.mjs tests/safety-flow.spec.mjs tests/identity-flow.spec.mjs tests/party-flow.spec.mjs tests/recent-flow.spec.mjs tests/board-flow.spec.mjs tests/guard-flow.spec.mjs
 ```
 
 WebKit 检查手机布局、好友与隐私、社区管理、匹配偏好、实时提醒与断线回退。双排测试以独立的浏览器会话访问本地 Worker、D1 和 Durable Objects，验证邀请、撤回、隐私开关、房间恢复、双方确认后交换游戏 ID、最近队友、个人清除和再次邀请。大厅还会验证匿名招募、撤下、筛选、多人争抢同一位置与响应丢失后的恢复。Chromium 使用虚拟验证器、本地 Google 和注册验证服务，验证快速创建账号、通行密钥添加、登录与撤销、首个密码设置。测试所用账号和签名材料均为临时数据。
@@ -101,13 +138,14 @@ WebKit 检查手机布局、好友与隐私、社区管理、匹配偏好、实�
 1. 推送或合并到 `main`。GitHub Actions 执行类型检查、测试、构建和本地集成验证。Cloudflare Workers Builds 同时制作相同的前端和后端。两个构建都关闭了预览分支。
 2. `wasd` 是唯一公开的 Worker。它根据共享 D1 的 `wasd_publication` 记录，通过服务绑定 A 或 B 把请求交给对应的私有 Worker。只更新当前未接收用户流量的服务。每个服务的前端使用 Workers Static Assets，API 和图片路径分别是 `/api/1/` 和 `/media/`。
 3. GitHub 将提交、静态资源、Worker、数据库迁移和存储标识与候选版本逐项比对。只有 production 环境中当前主分支的发布工作流能用短期 OIDC 身份批准切换。GitHub 无需保存 Cloudflare 令牌。
-4. 候选版本检查静态首页和 KV，随后在事务中执行增量迁移，最后原子切换 D1 的版本记录。临时准备错误会重试三次。核对失败或迁移报错会保留旧版服务。发布成功后会逐个检查线上文件的内容和提交号，并核对 API 版本、健康状态及未登录会话。
+4. 候选版本检查静态首页、密钥绑定和 KV，完成旧版备份及隔离恢复演练，随后在事务中执行增量迁移并补建搜索索引，最后原子切换 D1 的版本记录。临时准备错误会重试三次。核对失败或迁移报错会保留旧版服务。发布成功后会逐个检查线上文件的内容和提交号，并核对 API 版本、健康状态及未登录会话。
 5. 如果构建失败，修复后向主分支提交更新。若只是服务暂时不可用，可在 Cloudflare 重试对应构建，然后重新运行同一提交的 GitHub 工作流。要回退业务代码，请保留已应用的 SQL，使用新提交重新发布。
 
 ## 存储与配置
 
 - 在 `drizzle/` 按顺序追加 `NNNN_description.sql`，每条语句用 `--> statement-breakpoint` 分隔。可以新增表、索引和兼容字段。已应用的文件名及校验值记录在 D1 的 `d1_migrations` 中，不能改写。
 - D1 `wasd-1096243462-data` 存储账号、匹配、帖子、图片归属和发布状态。Workers KV `wasd-1096243462-images` 保存头像及帖子图片。单张最大 5 MiB，新图片最多 3600 万像素，长宽各不超过 10000 像素。上传和读取时过滤 JPEG、PNG、WebP 和 GIF 中的定位、注释等元数据，保留 JPEG 显示方向。未发布的草稿仅上传者可预览，24 小时后失效。公开读取前检查 D1 中的头像和帖子引用。删除帖子、替换头像、注销时先撤销无引用文件的访问，再清理 KV。升级前未被引用的图片不会自动删除。中断的清理会在后续登录、上传或注销时重试。KV 的跨地区同步可能有短暂延迟，请留意[免费额度](https://developers.cloudflare.com/kv/platform/pricing/)。
-- A 和 B 对应 `wasd-gaming-community`、`wasd-gaming-community-b`。两者在构建设置中使用 `NODE_VERSION=24`、`WASD_D1_ID` 和 `WASD_KV_ID`。构建命令为 `node deploy/worker-build.mjs build a`，部署命令为 `node deploy/worker-build.mjs deploy a`。B 将末尾的 a 换成 b。存储校验值与正式网址在 `deploy/production.json`。
+- A 和 B 对应 `wasd-gaming-community`、`wasd-gaming-community-b`。两者在构建设置中使用 `NODE_VERSION=24`、`WASD_D1_ID`、`WASD_KV_ID` 和 `WASD_VAULT_ID`。构建命令为 `node deploy/worker-build.mjs build a`，部署命令为 `node deploy/worker-build.mjs deploy a`。B 将末尾的 a 换成 b。存储校验值与正式网址在 `deploy/production.json`。
+- `WASD_VAULT_ID` 指向独立私有 KV `wasd-1096243462-vault`，与图片 KV 分离。A、B 两侧通过 `RECOVERY` 绑定私有的 `RecoveryCheck`。`WASD_TOTP_KEY` 与 `WASD_ARCHIVE_KEY` 是两个独立随机的 32 字节 Worker Secret，以小写十六进制存储。两套服务中同名密钥须一致。请勿提交、记录或直接替换密钥。数据库仅存配置指纹，无法据此找回密钥。轮换前需设计旧数据重加密并验证历史副本可读。
 - A、B 各自绑定名为 `SIGNALS` 的 SQLite Durable Object 类 `PlayerSignals`，由 `deploy/builds.mjs` 声明和迁移。每个玩家单独连接，休眠时由运行时回复心跳。连接不传递聊天正文、玩家 ID 或令牌。通知时重新检查 D1 会话，所有数据仍从已有 HTTP 接口按权限读取。发布切换后浏览器通过 `/api/1/updates` 识别服务变化并重连。更换正式域名还会改变通行密钥的 RP ID，须提前确保玩家有其他可用登录方式。
 - 固定路由源码在 `worker/router.mjs`。路由层的绑定名为 `A`、`B`、`DB` 和 `WASD_ORIGIN`。修改这个基础入口、域名或账号资源绑定时需同步 Cloudflare 配置。正常的前端、API、登录、图片处理和增量数据库更新只需要提交 `main`。

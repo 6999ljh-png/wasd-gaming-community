@@ -1,4 +1,5 @@
 import { partyQueries, partySnapshot } from './party.mjs';
+import { publishChecked } from './screen.mjs';
 import { signal } from './live.mjs';
 import { body, clean, games, first, isId, iso, member, myProfile, ownMedia, preferences,
   rate, requireThat, rows, run, stmt } from './db.mjs';
@@ -27,7 +28,7 @@ export function mountPlayers(app) {
     if(!/^wasd:[0-8]$/.test(avatar)) await ownMedia(db,uid,[avatar]);
     const prefs=data.gamePreferences;
     requireThat(Array.isArray(prefs) && prefs.length<=5 && prefs.every(key=>preferences.includes(key)));
-    await db.batch([
+    await publishChecked(c,'player',[name,bio],[
       ...retireAvatar(db,uid,avatar),
       stmt(db,`UPDATE players SET name=?,avatar=CASE WHEN ? LIKE 'wasd:%' OR EXISTS(
         SELECT 1 FROM uploads WHERE player=? AND path=?) THEN ? END,bio=?,preferences=? WHERE id=?`,
@@ -121,7 +122,8 @@ export function mountPlayers(app) {
       (SELECT max(created) FROM messages WHERE recipient=? AND sender IN (SELECT peer FROM contacts)) AS latest,
       (SELECT count(*) FROM messages WHERE recipient=? AND seen=0 AND sender IN (SELECT peer FROM contacts)) AS unread,
       (SELECT max(created) FROM notices WHERE recipient=?) AS notice,
-      (SELECT max(created) FROM posts) AS post`,uid,uid,uid,uid,now,uid,uid,uid),
+      (SELECT count(*) FROM security_events WHERE player=? AND acknowledged=0 AND created>?) AS security,
+      (SELECT max(created) FROM posts) AS post`,uid,uid,uid,uid,now,uid,uid,uid,uid,now-2592000000),
       ...partyQueries(db,uid,now)
     ]);
     return c.json({...counts.results[0],party:partySnapshot(seat,invites,now),

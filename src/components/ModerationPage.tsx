@@ -3,6 +3,9 @@ import { ArrowRight, CheckCircle2, ChevronRight, ClipboardCheck, Gavel, LockKeyh
 import { useHub } from '../contexts/HubContext';
 import { CommunityError } from '../utils/communityApi';
 import { PasswordField } from './AccountFields';
+import { Operations } from './Operations';
+import { PendingChecks, type PendingCheck } from './ContentChecks';
+import { ReviewAppeals, type OpenAppeal } from './Appeals';
 import { useSafetyLabels, type Kind, type Reason } from './SafetyActions';
 import { Back, Panel, Sheet, Spinner } from './Surface';
 import { Portrait } from './ui/portrait';
@@ -11,13 +14,16 @@ type Player={subject:string|null;name:string|null;avatar?:string};
 type Ticket=Player&{id:string;kind:Kind;note:string;reason:Reason;evidence:string;created:number;attachments:string[]};
 type Restriction=Player&{kind:'mute'|'ban';expires:number};
 type Action='resolve'|'dismiss'|'remove'|'mute'|'ban'|'unmute'|'unban';
-type RecordItem=Player&{id:string;action:Action|'mute+remove'|'ban+remove';reason:string;created:number;expires:number|null};
-type Queue={expires:number;count:number;open:Ticket[];restrictions:Restriction[];history:RecordItem[]};
+type RecordItem=Player&{id:string;action:Action|'content-allow'|'content-reject'|'appeal-kept'|'mute+remove'|'ban+remove';reason:string;created:number;expires:number|null};
+type Queue={checks?:PendingCheck[];appeals?:OpenAppeal[];expires:number;count:number;open:Ticket[];restrictions:Restriction[];history:RecordItem[]};
 type Task={player:Player;ticket?:Ticket;lift?:'unmute'|'unban'};
-type Tab='queue'|'limits'|'history';
+type Tab='queue'|'limits'|'history'|'ops';
 function useActions() {
   const {l}=useHub();
   return {
+    'content-allow':l('允许原文重提','Allowed resubmission','允許原文重提'),
+    'content-reject':l('要求修改','Requested edits','要求修改'),
+    'appeal-kept':l('申诉后维持限制','Restriction upheld','申訴後維持限制'),
     resolve:l('标为已处理','Resolve','標為已處理'),dismiss:l('未发现违规','Dismiss','未發現違規'),
     remove:l('移除内容','Remove content','移除內容'),mute:l('禁言','Mute'),ban:l('封禁','Suspend','停權'),
     unmute:l('解除禁言','Unmute'),unban:l('解除封禁','Reinstate','解除停權'),
@@ -163,7 +169,7 @@ export function ModerationPage(){
     }catch(err){if(err instanceof CommunityError&&err.status===403)lock();else fail(errorText);}
     finally{wait(false);}
   }
-  const tabs:[Tab,string][]=[['queue',l('待审核','Reports','待審核')],['limits',l('玩家管理','Players')],['history',l('操作记录','Activity log','操作紀錄')]];
+  const tabs:[Tab,string][]=[['queue',l('待审核','Reports','待審核')],['limits',l('玩家管理','Players')],['history',l('操作记录','Activity log','操作紀錄')],['ops',l('运维','Health','維運')]];
   return <div className="security-page moderation-page">
     <Back fallback={()=>go('personal')}/>
     <div className="security-title"><div className="shield-badge"><Gavel size={26}/></div>
@@ -186,10 +192,13 @@ export function ModerationPage(){
       </form>
     </Panel>}
     {data&&<>
-      <div className="mod-tabs">{tabs.map(([key,title])=><button key={key} aria-pressed={tab===key} onClick={()=>select(key)}>{title}{key==='queue'&&<span>{data.count}</span>}</button>)}
+      <div className="mod-tabs">{tabs.map(([key,title])=><button key={key} aria-pressed={tab===key} onClick={()=>select(key)}>{title}{key==='queue'&&<span>{data.count+(data.appeals?.length||0)+(data.checks?.length||0)}</span>}</button>)}
         <button className="tool" disabled={working} onClick={load} aria-label={l('刷新','Refresh','重新整理')}><RefreshCw size={17}/></button>
       </div>
-      {tab==='queue'&&(!data.open.length?<Panel className="mod-empty"><CheckCircle2 size={28}/>{l('暂时没有待审核的举报','All caught up','目前沒有待審核的檢舉')}</Panel>:
+      <Operations open={tab==='ops'} show={()=>select('ops')} lock={lock}/>
+      {tab==='queue'&&<ReviewAppeals items={data.appeals||[]} reload={load} lock={lock}/>}
+      {tab==='queue'&&<PendingChecks items={data.checks||[]} reload={load} lock={lock}/>}
+      {tab==='queue'&&(!data.open.length?data.checks?.length||data.appeals?.length?null:<Panel className="mod-empty"><CheckCircle2 size={28}/>{l('暂时没有待审核的举报','All caught up','目前沒有待審核的檢舉')}</Panel>:
         data.open.map(t=><Panel key={t.id} className="mod-case">
           <header><span className="report-badge pending">{kinds[t.kind]}</span><strong>{reasons[t.reason]}</strong><time>{date(t.created)}</time></header>
           <p className="mod-excerpt">{t.evidence}</p>

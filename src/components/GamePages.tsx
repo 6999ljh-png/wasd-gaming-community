@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { BookOpen, Check, ChevronRight, Gamepad2, UsersRound, Library, Plus, Search, SquarePen, Trash2, Zap } from 'lucide-react';
 import { useHub, type LibraryItem } from '../contexts/HubContext';
 import { games, gameFor, gameTitle, gameMatches } from '../utils/games';
@@ -20,7 +20,13 @@ export function GamePicker({ game, onChange, optional = false }: {
 }
 
 export function GamesPage() {
-  const { go, posts, language, l, member, library } = useHub();
+  const { go, api, front, language, l, member, library } = useHub();
+  const [counts,setCounts]=useState<{game:string;n:number}[]>([]);
+  useEffect(()=>{
+    let active=true;
+    void api<{counts:typeof counts}>('/forum/counts').then(r=>{if(active)setCounts(r.counts);}).catch(()=>{});
+    return ()=>{active=false;};
+  },[api,front]);
   const [search,setSearch] = useState('');
   const found = games.filter(g => gameMatches(g,search));
   return <div className="main-column">
@@ -37,7 +43,7 @@ export function GamesPage() {
           {library.some(item => gameFor(item.gameId)?.id === g.id) && <span className="saved-flag"><Check size={16}/></span>}
         </span>
         <strong>{gameTitle(g,language)}</strong>
-        <span>{g.genre} · {posts.filter(post => gameFor(post.gameName)?.id === g.id).length} {l('篇帖子','posts','篇貼文')}<ChevronRight size={16}/></span>
+        <span>{g.genre} · {counts.filter(row=>gameFor(row.game)?.id===g.id).reduce((n,r)=>n+r.n,0)} {l('篇帖子','posts','篇貼文')}<ChevronRight size={16}/></span>
       </button>)}
     </div>
     {!found.length && <Blank>{l('没有找到相关游戏。','No matching games.','找不到相關遊戲。')}</Blank>}
@@ -45,10 +51,12 @@ export function GamesPage() {
 }
 
 export function GamePage() {
-  const { id, go, posts, library, setGame, open, language, l, busy } = useHub();
+  const { id, go, library, setGame, open, language, l, busy } = useHub();
   const game = gameFor(id);
   if (!game) return <Blank action={<Back fallback={() => go('games')}/>}>{l('分区不存在。','Game not found.','分區不存在。')}</Blank>;
-  const rows = posts.filter(post => gameFor(post.gameName)?.id === game.id);
+  const scope=new URLSearchParams();
+  const aliases=['csgo','cs:go','overwatch','守望先锋','瓦罗兰特','瓦洛兰特'].filter(x=>gameFor(x)?.id===game.id);
+  for(const name of new Set([game.title,game.id,game.en,game.tw,...aliases]))scope.append('game',name);
   const saved = library.find(item => gameFor(item.gameId)?.id === game.id);
   return <div className="with-rail">
     <div className="main-column">
@@ -72,7 +80,7 @@ export function GamePage() {
       <div>
         <div className="section-line"><h2><BookOpen/>{l('分区帖子','Posts','分區貼文')}</h2>
           <button className="more" onClick={() => open('submit',game.id)}><SquarePen/>{l('在这里发帖','New post','在這裡發文')}</button></div>
-        <PostFeed key={game.id} items={rows} />
+        <PostFeed key={game.id} scope={scope.toString()} />
       </div>
     </div>
     <Rail/>

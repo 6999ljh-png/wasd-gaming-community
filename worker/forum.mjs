@@ -1,16 +1,19 @@
+import { indexPost, pageOfPosts } from './post-search.mjs';
+import { publishChecked } from './screen.mjs';
 import { signal } from './live.mjs';
 import { author, body, clean, first, id, iso, member, ownMedia, rate, requireThat, rows, run, stmt } from './db.mjs';
 
 import { verifyHuman } from './challenge.mjs';
 import { collectImages, deletePost, publishImages } from './images.mjs';
 import { visibleTo } from './social.mjs';
-const articles=`SELECT t.*,p.name,p.avatar,
+const selection=`t.*,p.name,p.avatar,
   (SELECT count(*) FROM comments WHERE post=t.id) AS comments,
   (SELECT count(*) FROM votes WHERE post=t.id AND vote=1) AS likes,
   (SELECT count(*) FROM votes WHERE post=t.id AND vote=-1) AS dislikes,
   (SELECT vote FROM votes WHERE post=t.id AND player=?) AS mine
   FROM posts t JOIN players p ON p.id=t.author `;
 
+const articles='SELECT '+selection;
 function post(row,uid) {
   return {id:row.id,author:author(row),userId:row.author,type:row.category,gameName:row.game,
     title:row.title,content:row.content,images:JSON.parse(row.images),tags:JSON.parse(row.tags),
@@ -32,10 +35,17 @@ export function mountForum(app) {
       c.req.param('id'),uid,uid),404);
     await next();
   });
-  app.get('/posts',async c=>{
+  app.get('/posts',c=>pageOfPosts(c,selection,post));
+  app.get('/forum/counts',async c=>{
     const uid=c.get('user')||'';
-    const list=await rows(c.env.DB,articles+'WHERE '+visibleTo('t.author')+' ORDER BY t.created DESC LIMIT 500',uid,uid,uid);
-    return c.json({posts:list.map(t=>post(t,uid))});
+    const counts=await rows(c.env.DB,`SELECT game,count(*) AS n FROM posts WHERE ${visibleTo('author')} GROUP BY game`,uid,uid);
+    return c.json({counts});
+  });
+  app.get('/posts/:id',async c=>{
+    const uid=c.get('user')||'';
+    const row=await first(c.env.DB,articles+'WHERE t.id=? AND '+visibleTo('t.author'),uid,c.req.param('id'),uid,uid);
+    requireThat(row,404);
+    return c.json({post:post(row,uid)});
   });
   app.post('/posts',async c=>{
     const db=c.env.DB,uid=member(c);
@@ -50,10 +60,11 @@ export function mountForum(app) {
     const recent=await rate(db,'posts/'+uid,6);
     if(recent>2||data.turnstile)await verifyHuman(c,data.turnstile,'post');
     const key='post:'+id();
-    const [,,list]=await db.batch([
-      stmt(db,`INSERT INTO posts(id,author,category,game,title,content,images,tags,video,created) VALUES(?,?,?,?,?,?,CASE WHEN (SELECT count(*) FROM uploads WHERE player=? AND path IN
-          (SELECT value FROM json_each(?)))=? THEN ? END,?,?,?)`,key,uid,category,game,title,content,uid,
+    const [,,,list]=await publishChecked(c,'post',[title,content,game,video,...tags],[
+      stmt(db,`INSERT INTO posts(id,author,category,game,title,content,images,tags,video,created,search_ready) VALUES(?,?,?,?,?,?,CASE WHEN (SELECT count(*) FROM uploads WHERE player=? AND path IN
+          (SELECT value FROM json_each(?)))=? THEN ? END,?,?,?,1)`,key,uid,category,game,title,content,uid,
         JSON.stringify(images),new Set(images).size,JSON.stringify(images),JSON.stringify(tags),video,Date.now()),
+      indexPost(db,key),
       publishImages(db,images),
       stmt(db,articles+'WHERE t.id=?',uid,key)
     ]);
@@ -81,12 +92,12 @@ export function mountForum(app) {
     const db=c.env.DB,uid=member(c),key=c.req.param('id'),cid='comment:'+id();
     const content=clean((await body(c)).content,1000),now=Date.now();
     await rate(db,'reply/'+uid,20);
-    const results=await db.batch([
+    const results=await publishChecked(c,'comment',[content],[
       stmt(db,`INSERT INTO comments(id,post,author,content,created)
         SELECT ?,id,?,?,? FROM posts WHERE id=?`,cid,uid,content,now,key),
       stmt(db,notify+'RETURNING recipient',uid,'comment',content.slice(0,100),now,key,uid),
       stmt(db,replies+'WHERE t.id=?',cid)
-    ]);
+    ],key);
     const saved=results[2].results[0];
     requireThat(saved,404);
     if(results[1].results.length)signal(c,'community',results[1].results[0].recipient);

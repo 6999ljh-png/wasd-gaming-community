@@ -1,10 +1,10 @@
+export { RecoveryCheck } from './recovery.mjs';
 export { PlayerSignals } from './signal-object.mjs';
 import api from './app.mjs';
 import { frontend } from './frontend.mjs';
 import { deploy } from './releases.mjs';
 import { endpoint, site } from './release-format.mjs';
-
-const plan=typeof __WASD_PLAN==='undefined' ? [] : __WASD_PLAN;
+import { plan } from './plan.mjs';
 
 export async function serve(request,env,ctx,key,sql=plan) {
   const {origin,pathname}=new URL(request.url);

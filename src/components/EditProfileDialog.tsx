@@ -1,3 +1,4 @@
+import {contentProblem} from './ContentChecks';
 import { useState, type FormEvent } from 'react';
 import { Check } from 'lucide-react';
 import { useHub } from '../contexts/HubContext';
@@ -24,7 +25,7 @@ export function EditProfileDialog() {
   const [avatar,setAvatar] = useState(profile?.avatar || '');
   const [prefs,setPrefs] = useState(profile?.gamePreferences || []);
   const [busy,setBusy] = useState(false);
-  const [failure,setFailure] = useState(false);
+  const [failure,setFailure] = useState<string|boolean>(false);
   if (!user) return null;
   const external=user.hasPassword===false;
   if(closing) return <Sheet title={l('注销 WASD 账号','Delete WASD account','刪除 WASD 帳號')} onClose={()=>{if(!busy)close();}}>
@@ -63,7 +64,7 @@ export function EditProfileDialog() {
       setCurrentUser(prev => prev?.id === user.id ? {...prev,...data.user} : prev);
       await refresh(); close();
       notify(l('资料已保存','Profile saved','資料已儲存'));
-    } catch { setFailure(true); }
+    } catch(err) { setFailure(contentProblem(err,l)||errorText); }
     finally { setBusy(false); }
   }
   const presets = [...games.map(g => [GAME_ID_MAPPING[g.id],gameTitle(g,language)]),['pubg','PUBG'],['fortnite','Fortnite']];
@@ -85,7 +86,7 @@ export function EditProfileDialog() {
           <button key={key} type="button" disabled={prefs.length >= 5 && !prefs.includes(key)}
             aria-pressed={prefs.includes(key)} onClick={() => toggle(key)}>{title}</button>)}</div>
       </div>
-      {failure && <p role="alert" className="form-error">{errorText}</p>}
+      {failure && <p role="alert" className="form-error">{typeof failure==='string'?failure:errorText}</p>}
       <button className="btn solid" disabled={busy || !name.trim()}>{busy ? <Spinner/> : <Check size={16}/>}{l('保存修改','Save changes','儲存變更')}</button>
       <button className="text-link danger-text" type="button" disabled={busy} onClick={()=>{setFailure(false);setClosing(true);}}>
         {l('注销 WASD 账号','Delete WASD account','刪除 WASD 帳號')}

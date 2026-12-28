@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { BookOpen, CalendarDays, CheckCheck, ChevronRight, Search } from 'lucide-react';
 import { type Notice, useHub } from '../contexts/HubContext';
 import { timeAgo, gameMatches, gameTitle, games } from '../utils/games';
-import { Blank, Sheet } from './Surface';
+import {usePostPages} from '../hooks/usePostPages';
+import { Blank, Sheet, Spinner } from './Surface';
 import { GameIcon, Portrait } from './ui/portrait';
 
 export function SearchDialog() {
@@ -13,12 +14,14 @@ export function SearchDialog() {
   const needle = q.trim().replace(/^#/,'').toLowerCase();
   const includes = (...values:string[]) => values.some(value => value?.toLowerCase().includes(needle));
   const foundGames = games.filter(g => gameMatches(g,needle));
-  const foundPosts = posts.filter(p => includes(p.title,p.content,p.gameName,...(p.tags || []))).slice(0,20);
+  const tooManyTerms=!!needle&&new Set(needle.split(/\s+/)).size>8;
+  const search=usePostPages(needle&&!tooManyTerms?new URLSearchParams({query:needle}).toString():null,8,250);
+  const foundPosts=search.items;
   const foundPeople = players.filter(p => includes(p.name,p.id)).slice(0,20);
   const foundEvents = events.filter(e => includes(e.title,e.game,e.description) && e.status !== 'cancelled').slice(0,12);
-  const tags = [...new Set(posts.flatMap(p => p.tags || []))].filter(tag => includes(tag)).slice(0,8);
+  const tags = [...new Set((needle?foundPosts:posts).flatMap(p => p.tags || []))].filter(tag => includes(tag)).slice(0,8);
   return <Sheet title={l('搜索','Search','搜尋')} className="search-sheet" onClose={close}>
-    <label className="search-input"><Search size={19}/><input ref={input} type="search" value={q} onChange={e => setQ(e.target.value)}
+    <label className="search-input"><Search size={19}/><input ref={input} type="search" maxLength={80} value={q} onChange={e => setQ(e.target.value)}
       placeholder={l('游戏、帖子、活动、玩家或 ID','Games, posts, events, players or ID','遊戲、貼文、活動、玩家或 ID')}/></label>
     <div className="results">
       {!!tags.length && <div className="tag-list">{tags.map(tag => <button key={tag} onClick={() => go('tag',tag)}>#{tag}</button>)}</div>}
@@ -36,7 +39,11 @@ export function SearchDialog() {
         {!!foundPosts.length && <h3>{l('帖子','Posts','貼文')}</h3>}
         {foundPosts.map(p => <button key={p.id} onClick={() => go('post',p.id)}>
           <BookOpen/><strong>{p.title}</strong><ChevronRight/></button>)}
-        {!tags.length && !foundGames.length && !foundPosts.length && !foundPeople.length && !foundEvents.length &&
+        {tooManyTerms&&<p role="status">{l('每次最多搜索 8 个关键词。','Use up to 8 search terms.','每次最多搜尋 8 個關鍵詞。')}</p>}
+        {search.busy&&<Spinner/>}
+        {search.error&&<button onClick={search.retry}>{l('搜索失败，点此重试','Search failed. Retry','搜尋失敗，點此重試')}</button>}
+        {search.next&&!search.busy&&<button className="text-link" onClick={search.more}>{l('更多帖子','More posts','更多貼文')}</button>}
+        {search.ready&&!tags.length && !foundGames.length && !foundPosts.length && !foundPeople.length && !foundEvents.length &&
           <Blank>{l('没有匹配的结果，换个词试试。','No matches. Try a different search.','沒有符合的結果，換個詞試試。')}</Blank>}
       </>}
     </div>

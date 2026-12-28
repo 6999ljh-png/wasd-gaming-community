@@ -29,7 +29,7 @@ if (phase==='build') {
 } else {
   const {release}=JSON.parse(await readFile('dist/frontend.json','utf8'));
   if (release.commit!==commit) throw Error('Unexpected build commit');
-  const cfg=buildsConfig({slot,db:env.WASD_D1_ID,kv:env.WASD_KV_ID,release});
+  const cfg=buildsConfig({slot,db:env.WASD_D1_ID,kv:env.WASD_KV_ID,vault:env.WASD_VAULT_ID,release});
   const actual=createHash('sha256').update(await readFile('dist/api.mjs')).digest('hex');
   if (actual!==release.backend) throw Error('API artifact changed after build');
   const version = await fetch(site+'/version.json?candidate='+commit+'-'+Date.now(),{

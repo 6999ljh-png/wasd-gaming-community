@@ -90,3 +90,27 @@ test('static assets cannot claim API, image or release paths',()=>{
     assert.throws(()=>checkFiles({...good,[path]:''}),undefined,path);
   }
 });
+
+test('a failed backup or restore check keeps the release and original schema in place',async()=>{
+  const env=await services();
+  await publish(env,a);
+  env.built=b.commit;
+  Object.assign(env,{WASD_TURNSTILE:'1',TURNSTILE_SECRET:'local'});
+  assert.equal((await (await publish(env,b)).json()).error,'guard_configuration');
+  Object.assign(env,{WASD_TOTP_KEY:'01'.repeat(32),WASD_ARCHIVE_KEY:'02'.repeat(32),VAULT:{},
+    RECOVERY:{getByName:()=>({verify:async()=>({ok:false})})}});
+  assert.equal((await (await publish(env,b)).json()).error,'archive_check');
+  assert.equal((await currentPublication(env.DB)).commit,a.commit);
+  assert.equal((await env.DB.prepare('SELECT count(*) n FROM d1_migrations').first()).n,plan.length);
+});
+
+test('an otherwise ready candidate with a changed authentication key cannot replace the active app',async()=>{
+  const env=await services();
+  Object.assign(env,{WASD_TURNSTILE:'1',TURNSTILE_SECRET:'local',WASD_TOTP_KEY:'03'.repeat(32),
+    WASD_ARCHIVE_KEY:'04'.repeat(32),VAULT:{},RECOVERY:{}});
+  assert.equal((await publish(env,a)).status,200);
+  env.built=b.commit;
+  env.WASD_TOTP_KEY='05'.repeat(32);
+  assert.equal((await (await publish(env,b)).json()).error,'guard_binding');
+  assert.equal((await currentPublication(env.DB)).commit,a.commit);
+});

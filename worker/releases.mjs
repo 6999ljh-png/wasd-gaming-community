@@ -1,4 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { indexHistory } from './post-search.mjs';
+import { archive, checkBinding, vaultReady } from './vault.mjs';
+import { factorReady } from './factor-proof.mjs';
 import { activate, currentPublication } from './publication.mjs';
 import { migrate } from './managed-db.mjs';
 import { audience, repository, site, other, storage } from './release-format.mjs';
@@ -47,14 +50,31 @@ export async function deploy(request,env,release,plan,key=keys) {
   }
   try {
     if(env.WASD_TURNSTILE==='1'&&!env.TURNSTILE_SECRET)return reply(503,{error:'challenge_configuration'});
+    if(env.WASD_TURNSTILE==='1'&&(!factorReady(env)||!vaultReady(env)))return reply(503,{error:'guard_configuration'});
     const index=await env.ASSETS.fetch(site+'/index.html');
     if (!index.ok || !(await index.text()).includes('name="wasd-revision" content="'+release.commit+'"')) {
       return reply(409,{error:'candidate_mismatch'});
     }
     await env.IMAGES.get('wasd-readiness');
   } catch { return reply(503,{error:'backend_unavailable'}); }
+  if(vaultReady(env)&&factorReady(env)){
+    try{await checkBinding(env);}
+    catch{return reply(503,{error:'guard_binding'});}
+  }
+  if(previous&&vaultReady(env)) {
+    try {
+      await archive(env,'release',previous.commit);
+      console.log(JSON.stringify({event:'restore_verified'}));
+    } catch(error) {
+      const reason=['archive_configuration','archive_capacity','archive_scope','archive_check'].includes(error.message)?error.message:'archive_failed';
+      console.error(JSON.stringify({event:reason}));
+      return reply(503,{error:reason});
+    }
+  }
   try {
     const added=await migrate(env.DB,plan);
+    if(vaultReady(env)&&factorReady(env))await checkBinding(env,true);
+    await indexHistory(env.DB);
     await env.DB.prepare('SELECT id FROM players LIMIT 1').first();
     await env.DB.prepare('SELECT path FROM image_cleanup LIMIT 1').first();
     console.log(JSON.stringify({event:'schema_ready',commit:release.commit,added}));

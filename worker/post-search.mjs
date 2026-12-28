@@ -1,0 +1,94 @@
+import { clean, isId, member, requireThat, rows, stmt } from './db.mjs';
+import { visibleTo } from './social.mjs';
+
+const document="title||char(10)||content||char(10)||game||char(10)||tags";
+export const rebuildPosts=`INSERT INTO post_search(post,body) SELECT id,${document} FROM posts`;
+export const hasSearch=migrations=>migrations.some(file=>file.name.startsWith('0015_post_search_'));
+export const indexPost=(db,key)=>stmt(db,`INSERT INTO post_search(post,body) SELECT id,${document} FROM posts WHERE id=?`,key);
+export async function indexHistory(db,all=false) {
+  const where=all?'':' WHERE search_ready=0';
+  await db.batch([
+    stmt(db,rebuildPosts+where),
+    stmt(db,'UPDATE posts SET search_ready=1 WHERE search_ready=0')
+  ]);
+}
+
+function readCursor(raw) {
+  if(raw===undefined)return null;
+  requireThat(raw.length<=340);
+  let cursor;
+  try{cursor=JSON.parse(decodeURIComponent(atob(raw)));}catch{requireThat(false);}
+  requireThat(Array.isArray(cursor)&&cursor.length===3&&cursor.slice(0,2).every(n=>Number.isSafeInteger(n)&&n>=0)
+    &&typeof cursor[2]==='string'&&cursor[2].length<=64);
+  return cursor;
+}
+const literal=term=>'"'+term.replaceAll('"','""')+'"';
+
+function search(input,filters,params) {
+  const terms=[...new Set(clean(input,80).toLowerCase().split(/\s+/))];
+  requireThat(terms.length<=8&&!input.includes('\0'));
+  const long=terms.filter(term=>Array.from(term).length>=3);
+  if(long.length) {
+    // Only quoted literals enter MATCH. FTS operators in a search box are text.
+    // Include older posts left by a concurrent cutover until the next backfill.
+    filters.push(`t.id IN (SELECT post FROM post_search WHERE post_search MATCH ?
+      UNION ALL SELECT id FROM posts WHERE search_ready=0 AND ${long.map(()=>`instr(lower(${document}),?)>0`).join(' AND ')})`);
+    params.push(long.map(literal).join(' AND '),...long);
+  }
+  // Trigram cannot index one- or two-character queries such as 双排.
+  for(const term of terms) {
+    if(long.includes(term))continue;
+    filters.push(`instr(lower(${document}),?)>0`);
+    params.push(term);
+  }
+}
+
+// A cursor carries the last rank/time/id tuple, never SQL or an offset.
+// Reapply visibility and ownership on every page, including search and saves.
+export async function pageOfPosts(c,selection,format) {
+  const db=c.env.DB,q=c.req.query(),uid=c.get('user')||'';
+  const {order='recent',category='all',tag,author,game,query,saved}=q;
+  const limit=Number(q.limit??8),cursor=readCursor(q.cursor);
+  requireThat(Number.isInteger(limit)&&limit>=1&&limit<=24);
+  requireThat(['popular','recent'].includes(order)&&['all','team','discussion','guide','highlight'].includes(category));
+  requireThat(saved===undefined||saved==='1');
+  const filters=[visibleTo('t.author')],params=[uid,uid];
+  if(saved){member(c);filters.push('b.player=?');params.push(uid);}
+  if(author!==undefined){requireThat(isId(author));filters.push('t.author=?');params.push(author);}
+  if(tag!==undefined){
+    const name=clean(tag,80);
+    filters.push('(t.game=? OR EXISTS(SELECT 1 FROM json_each(t.tags) WHERE value=?))');params.push(name,name);
+  }
+  if(game!==undefined){
+    const names=c.req.queries('game');
+    requireThat(names.length<=10);
+    const compact=names.map(n=>clean(n,80).replace(/\s/g,'').toLowerCase());
+    filters.push("lower(replace(t.game,' ','')) IN (SELECT value FROM json_each(?))");
+    params.push(JSON.stringify(compact));
+  }
+  if(category!=='all'){
+    const legacy=category==='highlight'?'video':category==='discussion'?'text':category;
+    filters.push('t.category IN (?,?)');params.push(category,legacy);
+  }
+  if(query!==undefined)search(query,filters,params);
+  const popular=order==='popular';
+  const score=popular?`((SELECT count(*) FROM votes WHERE post=t.id AND vote=1)+
+    2*(SELECT count(*) FROM comments WHERE post=t.id))`:'0';
+  const time=saved?'b.created':'t.created';
+  if(cursor) {
+    filters.push(popular?`(${score},${time},t.id)<(?,?,?)`:`(${time},t.id)<(?,?)`);
+    params.push(...(popular?cursor:cursor.slice(1)));
+  }
+  const orderBy=popular?'score DESC,':'';
+  const list=await rows(db,`WITH page AS (
+    SELECT t.id AS key,${score} AS score,${time} AS stamp FROM posts t
+    ${saved?'JOIN bookmarks b ON b.post=t.id':''} WHERE ${filters.join(' AND ')}
+    ORDER BY ${orderBy}stamp DESC,t.id DESC LIMIT ?
+  ) SELECT page.score,page.stamp,${selection}
+    JOIN page ON page.key=t.id ORDER BY ${orderBy}page.stamp DESC,t.id DESC`,...params,limit+1,uid);
+  const more=list.length>limit;
+  if(more)list.pop();
+  const last=list.at(-1);
+  const next=more?btoa(encodeURIComponent(JSON.stringify([last.score,last.stamp,last.id]))):null;
+  return c.json({posts:list.map(row=>format(row,uid)),next});
+}

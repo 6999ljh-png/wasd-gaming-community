@@ -24,8 +24,8 @@ function usePasskeyError(){
   };
 }
 
-export function PasskeyLogin({busy,setBusy,remember,onError}:{
-  busy:boolean;setBusy:(v:boolean)=>void;remember:boolean;onError:(v:string)=>void;
+export function PasskeyLogin({busy,setBusy,remember,onError,onGate}:{
+  busy:boolean;setBusy:(v:boolean)=>void;remember:boolean;onError:(v:string)=>void;onGate:(v:'second'|'appeal')=>void;
 }){
   const {l}=useHub(),{login}=useUser();
   const message=usePasskeyError();
@@ -36,8 +36,12 @@ export function PasskeyLogin({busy,setBusy,remember,onError}:{
     try{
       const optionsJSON=await communityApi<PublicKeyCredentialRequestOptionsJSON>('','/auth/passkey/options',{remember});
       const response=await startAuthentication({optionsJSON});
-      await login('passkey',{response});
-    }catch(err){setBusy(false);onError(message(err));}
+      if(await login('passkey',{response})==='second')onGate('second');
+    }catch(err){
+      setBusy(false);
+      if(err instanceof CommunityError&&err.status===423)onGate('appeal');
+      else onError(message(err));
+    }
   }
   return <button type="button" className="btn soft provider-button key-signin" disabled={busy} onClick={signIn}>
     <Fingerprint size={19}/>{l('使用通行密钥登录','Sign in with a passkey','使用通行金鑰登入')}

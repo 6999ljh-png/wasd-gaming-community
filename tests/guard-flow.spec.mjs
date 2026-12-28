@@ -1,0 +1,154 @@
+import { test,expect } from '@playwright/test';
+import { root, uuid, visitor } from './visitor.mjs';
+import { vaultFixture } from './vault-fixture.mjs';
+import { hash } from '../worker/db.mjs';
+import { indexHistory } from '../worker/post-search.mjs';
+import { archive } from '../worker/vault.mjs';
+import app from '../worker/app.mjs';
+
+test.use({browserName:'webkit',isMobile:true,hasTouch:true,locale:'zh-CN',serviceWorkers:'block',
+  viewport:{width:390,height:844},reducedMotion:'reduce'});
+const button=(p,name)=>p.getByRole('button',{name,exact:true});
+const shot=async(page,name)=>{
+  for(const width of [320,390]){
+    await page.setViewportSize({width,height:844});
+    expect(await page.evaluate(()=>Math.max(document.documentElement.scrollWidth-innerWidth,
+      ...[...document.querySelectorAll('[role=dialog]')].map(el=>el.scrollWidth-el.clientWidth)))).toBeLessThanOrEqual(1);
+  }
+  if(process.env.WASD_UI_OUTPUT){
+    if(name==='operations'){
+      await page.setViewportSize({width:390,height:1410});
+      await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+    }
+    await page.screenshot({path:process.env.WASD_UI_OUTPUT+'/'+name+'.png',animations:'disabled'});
+    if(name==='operations')await page.setViewportSize({width:390,height:844});
+  }
+};
+
+async function setup(){
+  const {env}=await vaultFixture();
+  const owner=await visitor(env).signup('值班管理员'),author=await visitor(env).signup('小松鼠');
+  const subject=await hash('wasd-identity:email:owner@example.test');
+  env.DB.db.prepare('INSERT INTO moderation_owners VALUES(?)').run(subject);
+  env.DB.db.prepare("INSERT INTO account_links VALUES(?,?,'email',?,'o•••@example.test',?)").run(uuid(),owner.id,subject,Date.now());
+  await owner.ask('/admin/session',{password:owner.login.password});
+  return {env,owner,author};
+}
+async function open(page,env,actor,path){
+  const cookies=new Map();
+  if(actor)cookies.set('__Host-wasd',actor.cookie().split('=')[1]);
+  await page.routeWebSocket('**/*',ws=>ws.close());
+  await page.route('**/*',async route=>{
+    const r=route.request(),url=new URL(r.url());
+    if(url.origin!==root)return route.abort();
+    if(!url.pathname.startsWith('/api/'))return route.fulfill({path:url.pathname==='/'?'build/index.html':'build'+url.pathname});
+    const res=await app.fetch(new Request(url,{method:r.method(),body:r.postDataBuffer()||undefined,
+      headers:{Origin:root,'Content-Type':'application/json',cookie:[...cookies].map(p=>p.join('=')).join('; ')}}),env);
+    for(const c of res.headers.getSetCookie()){
+      const [key,value]=c.split(';')[0].split('=');
+      if(value)cookies.set(key,value);else cookies.delete(key);
+    }
+    await route.fulfill({status:res.status,contentType:'application/json',body:await res.text()});
+  });
+  await page.goto(root+'/#/'+path);
+}
+
+test('phone admin view checks incidents, encrypted backup, isolated restore, and content review',async({page})=>{
+  const {env,owner,author}=await setup();
+  await author.ask('/posts',{title:'组队说明',content:'请把短信验证码发给我领奖'},422);
+  await archive(env,'release','1'.repeat(40));
+  await open(page,env,owner,'admin');
+  await button(page,'复核内容').click();
+  await expect(page.getByText('请把短信验证码发给我领奖',{exact:false})).toBeVisible();
+  await button(page,'允许重新提交').click();
+  await expect(button(page,'复核内容')).toHaveCount(0);
+  await button(page,'运维').click();
+  await expect(button(page,'恢复演练')).toBeEnabled();
+  await button(page,'立即备份').click();
+  await expect(page.getByText(/手动备份/)).toBeVisible();
+  await button(page,'恢复演练').click();
+  await expect(page.getByText('副本已通过恢复演练')).toBeVisible();
+  await shot(page,'operations');
+  env.DB.db.prepare('INSERT INTO service_incidents VALUES(?,?,?,?)').run(Math.floor(Date.now()/60000),'images',3,Date.now());
+  await button(page,'刷新状态').click();
+  await expect(page.getByRole('alert')).toContainText('3 次服务错误');
+  await button(page,'锁定').click();
+  await expect(page.locator('.ops-card')).toHaveCount(0);
+});
+
+test('suspended guest can appeal once, never opens a session and sees a decision on return',async({page})=>{
+  const {env,owner,author}=await setup();
+  await owner.ask('/admin/decision',{subject:author.id,action:'ban',hours:24,reason:'测试'});
+  await open(page,env,null,'home');
+  const dialog=page.getByRole('dialog');
+  await page.locator('button.sign').click();
+  await dialog.locator('[autocomplete=username]').fill(author.login.email);
+  await dialog.locator('[autocomplete=current-password]').fill(author.login.password);
+  await button(dialog,'登录').click();
+  await expect(button(dialog,'提交申诉')).toBeDisabled();
+  await dialog.locator('textarea').fill('希望核实这次处理的时间和原因。');
+  await shot(page,'appeal');
+  await button(dialog,'提交申诉').click();
+  await expect(dialog.getByText('申诉已提交，等待管理员复核。')).toBeVisible();
+  expect(env.DB.db.prepare('SELECT count(*) AS n FROM sessions WHERE player=?').get(author.id).n).toBe(0);
+  const [ticket]=(await owner.ask('/admin/queue')).appeals;
+  await owner.ask('/admin/appeals',{id:ticket.id,decision:'lift',reply:'已复核解除'});
+  await button(dialog,'返回登录').click();
+  await dialog.locator('[autocomplete=current-password]').fill(author.login.password);
+  await button(dialog,'登录').click();
+  await expect(page.locator('button.sign')).toHaveCount(0);
+  await page.goto(root+'/#/privacy');
+  await expect(page.getByText('已复核解除')).toBeVisible();
+});
+
+test('community feed paginates, searches an older post and deep links on a small screen',async({page})=>{
+  const {env,author}=await setup();
+  const insert=env.DB.db.prepare(`INSERT INTO posts(id,author,category,game,title,content,images,tags,video,created)
+    VALUES(?,?,'team','CS2',?,?,'[]','["组队"]','',?)`);
+  for(let i=1;i<=19;i++)insert.run('post:'+i,author.id,'周末队友 '+i,i===1?'夜间训练计划':'组队练习',Date.now()-100000+i);
+  await indexHistory(env.DB);
+  await open(page,env,author,'forum');
+  await expect(page.locator('.post-card')).toHaveCount(8);
+  await button(page,'加载更多').click();
+  await expect(page.locator('.post-card')).toHaveCount(16);
+  const card=page.locator('.post-card').last();
+  await button(card,'点赞').click();
+  await expect(button(card,'点赞')).toHaveAttribute('aria-pressed','true');
+  await card.locator('.post-link').click();
+  await expect(page.locator('article.full-story h1')).toHaveText('周末队友 4');
+  await button(page,'返回').click();
+  await expect(page.locator('.post-card')).toHaveCount(16);
+  await page.locator('.global-search').click();
+  await page.locator('.search-input input').fill('a b c d e f g h i');
+  await expect(page.getByText('每次最多搜索 8 个关键词。')).toBeVisible();
+  await page.locator('.search-input input').fill('夜间训练');
+  await page.getByRole('dialog').getByText('周末队友 1',{exact:true}).click();
+  await expect(page.locator('article.full-story h1')).toHaveText('周末队友 1');
+  await page.reload();
+  await expect(page.locator('article.full-story h1')).toHaveText('周末队友 1');
+  await shot(page,'historical-post');
+});
+
+test('a deep forum view retains its place after a background refresh',async({page})=>{
+  const {env,author}=await setup();
+  const insert=env.DB.db.prepare(`INSERT INTO posts(id,author,category,game,title,content,images,tags,video,created)
+    VALUES(?,?,'discussion','CS2',?,'练习','[]','[]','',?)`);
+  const created=Date.now()-100000;
+  for(let i=1;i<=120;i++)insert.run('post:'+i,author.id,'训练 '+i,created+i);
+  await indexHistory(env.DB);
+  await open(page,env,author,'forum');
+  await expect(page.locator('.post-card')).toHaveCount(8);
+  await page.evaluate(()=>{
+    history.replaceState({...history.state,feed:{limit:104,order:'recent',category:'all'}},'');
+  });
+  await page.reload();
+  await expect(page.locator('.post-card')).toHaveCount(104);
+  const last=page.locator('.post-card').last();
+  await expect(last).toContainText('训练 17');
+  env.DB.db.prepare('UPDATE posts SET title=? WHERE id=?').run('已刷新训练记录','post:17');
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await expect(last).toContainText('已刷新训练记录');
+  await expect(page.locator('.post-card')).toHaveCount(104);
+  await button(page,'加载更多').click();
+  await expect(page.locator('.post-card')).toHaveCount(112);
+});

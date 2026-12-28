@@ -29,6 +29,7 @@ import { RandomMatchDialog } from './components/RandomMatchDialog';
 import { PrivacyPage } from './components/PrivacyPage';
 import { ModerationPage } from './components/ModerationPage';
 import { SecurityPage } from './components/SecurityPage';
+import { SecurityReminder } from './components/AccountGuard';
 import { AuthDialog } from './components/AuthDialog';
 import { Blank } from './components/Surface';
 import './styles/community.css';
@@ -92,6 +93,7 @@ function Shell() {
   return <>
     <Navigation/>
     <main className="wrap site-main">
+      <SecurityReminder/>
       {failed && <div className="load-error" role="alert">
         {l('部分内容加载失败，请检查连接。','Some data could not be loaded. Check your connection.','部分內容載入失敗，請檢查連線。')}
         <button className="text-link" onClick={refresh}><RefreshCw size={15}/>{l('重试','Retry','重試')}</button>

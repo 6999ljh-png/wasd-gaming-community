@@ -1,3 +1,4 @@
+import { checkFactor } from './factor-proof.mjs';
 import { signal } from './live.mjs';
 import { getCookie, setCookie } from 'hono/cookie';
 import { body, first, hash, id, member, rate, requireThat, run, stmt } from './db.mjs';
@@ -5,7 +6,7 @@ import { confirmGoogle, googleOptions, verifyGoogle } from './google.mjs';
 import { clearTicket, linkTable, ticketTable } from './identities.mjs';
 import { authorization, verifyIdentity } from './auth-providers.mjs';
 import {
-  accountBatch, checkLogin, initialLoginKey, newGoogleProfile, flowCookie, forget, issue, options, passwordProof, random, rotate, ticketCookie
+  accountBatch, cancelSecond, checkLogin, completeSecond, initialLoginKey, newGoogleProfile, flowCookie, forget, issue, options, passwordProof, random, rotate, ticketCookie
 } from './sessions.mjs';
 
 const providerOk=p=>p==='email'||p==='steam';
@@ -64,8 +65,13 @@ async function verified(c,flow,{subject,label}) {
   const {provider}=flow, db=c.env.DB;
   const link=await first(db,`SELECT id,player,linked FROM ${linkTable(provider)} WHERE provider=? AND subject=?`,provider,subject);
   if(flow.purpose==='login' && link) {
-    await issue(c,{uid:link.player,link:{id:link.id,provider,started:flow.started},remember:!!flow.remember});
-    return 'done';
+    try {
+      const result=await issue(c,{uid:link.player,link:{id:link.id,provider,started:flow.started},remember:!!flow.remember});
+      return result.next||'done';
+    } catch(error) {
+      if(error.status===423)return 'appeal';
+      throw error;
+    }
   }
   if(flow.purpose==='link' && link) return link.player===c.get('user')?'already':'conflict';
   if(flow.purpose==='reset' && !link) return 'unbound';
@@ -116,21 +122,23 @@ async function finish(c) {
     const taken=await first(c.env.DB,'SELECT 1 AS used FROM players WHERE login_key=?',key);
     requireThat(!taken,409);
   }
+  const approved=insert?null:await checkFactor(c,uid,input.code);
   await consume(c,ticket);
   const statements=insert?[insert]:[];
   statements.push(bindIdentity(c,ticket,uid,encoded));
-  return c.json(await issue(c,{uid,encoded,remember:!!ticket.remember},statements));
+  return c.json(await issue(c,{uid,encoded,signup:!!insert,finish:true,approved,remember:!!ticket.remember},statements));
 }
 
 async function reset(c) {
-  const ticket=await pending(c,'reset'),{password,username}=await body(c);
+  const ticket=await pending(c,'reset'),{password,username,code}=await body(c);
   requireThat(typeof password==='string' && password.length>=8 && password.length<=128);
   const owner=await first(c.env.DB,`SELECT p.id,p.password_hash,p.password_enabled FROM ${linkTable(ticket.provider)} a JOIN players p ON p.id=a.player
     WHERE a.id=? AND a.subject=? AND a.provider=? AND p.credentials_changed<=?`,ticket.link_id,ticket.subject,ticket.provider,ticket.issued);
   requireThat(owner,410);
   const loginKey=owner.password_enabled?null:await initialLoginKey(c.env.DB,username);
+  const approved=await checkFactor(c,owner.id,code);
   await consume(c,ticket);
-  return c.json(await rotate(c,{uid:owner.id,previous:owner.password_hash,password,loginKey,recovery:ticket,remember:!!ticket.remember}));
+  return c.json(await rotate(c,{approved,uid:owner.id,previous:owner.password_hash,password,loginKey,recovery:ticket,remember:!!ticket.remember}));
 }
 
 async function link(c) {
@@ -176,11 +184,13 @@ export function mountAuth(app) {
     return c.json({provider,purpose,label,expires,needsUsername});
   });
   app.post('/auth/cancel',async c=>{
+    await cancelSecond(c);
     const raw=getCookie(c,ticketCookie);
     if(validToken(raw)) await clearTicket(c.env.DB,raw);
     forget(c,ticketCookie);
     return c.json({success:true});
   });
+  app.post('/session/second',completeSecond);
   app.post('/session/finish',finish);
   app.post('/session/reset',reset);
   app.post('/security/link',link);

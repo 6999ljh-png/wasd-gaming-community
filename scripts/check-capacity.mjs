@@ -1,0 +1,120 @@
+// A fixed, local-only workload. No live player, outbound request or site URL option.
+// Run npm run build, install deploy dependencies, then npm run check:capacity.
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { Miniflare,convertV4MiniflareOptions } from '../deploy/node_modules/miniflare/dist/src/index.js';
+import { migrations,planOf } from '../deploy/migrations.mjs';
+import { migrate } from '../worker/managed-db.mjs';
+import { indexHistory } from '../worker/post-search.mjs';
+import { hash,id } from '../worker/db.mjs';
+import { site } from '../worker/release-format.mjs';
+
+const {release}=JSON.parse(await readFile('dist/frontend.json','utf8'));
+const mf=new Miniflare(convertV4MiniflareOptions({cf:false,workers:[{
+  name:'app',modules:true,scriptPath:'dist/api.mjs',compatibilityDate:'2026-06-01',
+  d1Databases:{DB:'00000000-0000-4000-8000-000000000001'},kvNamespaces:{IMAGES:'f'.repeat(32)},
+  bindings:{WASD_SLOT:'a',WASD_RELEASE:JSON.stringify(release)},
+  outboundService:()=>new Response(null,{status:503})
+}]}));
+const players=Array.from({length:256},(_,i)=>({id:id(),n:i,raw:(id()+id()).replaceAll('-',''),ticketId:id()}));
+const posts=1200,concurrency=64;
+const byId=new Map(players.map(p=>[p.id,p]));
+async function seed(db) {
+  await migrate(db,planOf(await migrations()));
+  const now=Date.now(),sql=(q,...args)=>db.prepare(q).bind(...args),batch=[];
+  for(const p of players){
+    batch.push(sql(`INSERT INTO players(id,login_key,password_hash,name,avatar,created,seen,password_enabled)
+      VALUES(?,?,'disabled',?,'',?,?,0)`,p.id,id(),'本地玩家'+p.n,now,now));
+    batch.push(sql(`INSERT INTO sessions(token_hash,player,expires,started,public_id,device)
+      VALUES(?,?,?,?,?,'local')`,await hash(p.raw),p.id,now+3600000,now,id()));
+  }
+  for(let i=0;i<posts;i++){
+    batch.push(sql(`INSERT INTO posts(id,author,category,game,title,content,images,tags,video,created)
+      VALUES(?,?,?,'CS2',?,?,'[]','[]','',?)`,'post:'+id(),players[i%players.length].id,
+      i%2?'team':'discussion','本地测试'+i,i%10?'晚点一起开黑':'双排练习组',now-i));
+  }
+  for(let i=0;i<batch.length;i+=50)await db.batch(batch.slice(i,i+50));
+  await indexHistory(db);
+}
+
+let total=0;
+async function request(p,path,body){
+  const headers={origin:site,cookie:'__Host-wasd='+p.raw,'content-type':'application/json'};
+  // dispatchFetch routes the WebAuthn origin to the in-memory workerd instance.
+  const res=await mf.dispatchFetch(site+'/api/1'+path,{headers,method:body?'POST':'GET',
+    body:body?JSON.stringify(body):undefined});
+  const data=await res.json();
+  assert.equal(res.status,200,path.split('?')[0]);
+  total++;
+  return data;
+}
+
+async function measure(name,clients,task) {
+  const start=performance.now(),times=[],before=total;
+  let cursor=0;
+  const workers=Array.from({length:concurrency},async()=>{
+    while(cursor<clients.length) {
+      const i=cursor++,t=performance.now();
+      await task(clients[i],i);
+      times.push(performance.now()-t);
+    }
+  });
+  const outcomes=await Promise.allSettled(workers);
+  for(const r of outcomes)if(r.status==='rejected')throw r.reason;
+  times.sort((a,b)=>a-b);
+  const quantile=q=>Math.round(times[Math.ceil(q*times.length)-1]);
+  console.log(JSON.stringify({name,requests:total-before,clients:clients.length,
+    elapsedMs:Math.round(performance.now()-start),clientP50ms:quantile(.5),clientP95ms:quantile(.95)}));
+}
+
+try {
+  const db=await mf.getD1Database('DB');
+  await seed(db);
+  console.log(JSON.stringify({local:true,revision:release.commit,players:players.length,posts,concurrency}));
+  await measure('join',players,async p=>{
+    const data=await request(p,'/match/join',{ticketId:p.ticketId,game:'cs2',mode:'casual',mic:true});
+    assert.ok(['found','searching'].includes(data.status));
+  });
+  const status=p=>request(p,'/match/status?ticketId='+p.ticketId);
+  await measure('paired',players,async p=>{
+    const data=await status(p);
+    assert.equal(data.status,'found');
+    assert.notEqual(data.opponent.id,p.id);
+    assert.equal(data.opponent.gameTag,undefined);
+    p.room=data.matchId;p.peer=byId.get(data.opponent.id);
+  });
+  const rooms=new Set(players.map(p=>p.room));
+  assert.equal(rooms.size,players.length/2);
+  for(const p of players){
+    assert.equal(p.peer?.peer?.id,p.id);
+    assert.equal(p.room,p.peer.room);
+  }
+  await measure('ready',players,async p=>{
+    const data=await request(p,'/match/ready',{ticketId:p.ticketId,matchId:p.room,gameTag:'local-'+p.n});
+    assert.ok(data.ready);
+  });
+  await measure('confirmed',players,async p=>{
+    const data=await status(p);
+    assert.equal(data.matchId,p.room);
+    assert.equal(data.opponent.id,p.peer.id);
+    assert.equal(data.opponent.gameTag,'local-'+p.peer.n);
+  });
+  await measure('leave',players.filter(p=>p.n<p.peer.n),async p=>{
+    assert.equal((await request(p,'/match/leave',{ticketId:p.ticketId})).status,'idle');
+  });
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM seats').first()).n,0);
+  const queries=['order=recent','category=team','query=双排','query=双排练习组','order=popular'];
+  await measure('twoPages',players,async(p,i)=>{
+    const path='/posts?'+encodeURI(queries[i%queries.length]);
+    const first=await request(p,path);
+    assert.ok(first.next);
+    const second=await request(p,path+'&cursor='+encodeURIComponent(first.next));
+    const list=[...first.posts,...second.posts];
+    assert.equal(list.length,16);
+    assert.equal(new Set(list.map(item=>item.id)).size,16);
+    if(path.includes('query='))assert.ok(list.every(item=>item.content==='双排练习组'));
+  });
+  console.log(JSON.stringify({requests:total,rooms:rooms.size,remainingSeats:0,ok:true}));
+}finally{
+  await mf.dispose();
+}

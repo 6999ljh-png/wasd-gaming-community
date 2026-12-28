@@ -10,7 +10,8 @@ test.beforeEach(async ({ page }) => {
     '/api/1/auth/google/options': {enabled:false},
     '/api/1/leaderboard': { leaderboard:[] },
     '/api/1/events': { events:[] },
-    '/api/1/posts': { posts:[] },
+    '/api/1/posts': { posts:[], next:null },
+    '/api/1/forum/counts': { counts:[] },
   };
   await page.route('https://wasd.test/**', route => {
     const { pathname } = new URL(route.request().url());

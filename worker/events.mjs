@@ -1,3 +1,4 @@
+import { publishChecked } from './screen.mjs';
 import { signal } from './live.mjs';
 import { author, body, clean, first, id, iso, member, rate, requireThat, rows, stmt } from './db.mjs';
 import { visibleTo } from './social.mjs';
@@ -26,7 +27,7 @@ export function mountEvents(app) {
     requireThat(['casual','practice','tournament'].includes(type));
     requireThat(Number.isInteger(capacity)&&capacity>=2&&capacity<=128);
     await rate(db,'events/'+uid,5);
-    const saved=await db.batch([
+    const saved=await publishChecked(c,'event',[title,description,game],[
       stmt(db,`INSERT INTO events(id,host,title,game,category,description,starts,ends,capacity)
         VALUES(?,?,?,?,?,?,?,?,?)`,key,uid,title,game,type,description,starts,ends,capacity),
       stmt(db,'INSERT INTO participants(event,player) VALUES(?,?)',key,uid),

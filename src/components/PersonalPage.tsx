@@ -10,7 +10,7 @@ import { PostFeed } from './PostFeed';
 import { AddFriendButton } from './AddFriendDialog';
 
 export function PersonalPage() {
-  const { user, page, id, byId, posts, go, open, loading, l, language, bookmarks, library } = useHub();
+  const { user, page, id, byId, go, open, loading, l, language, bookmarks, library } = useHub();
   const { t } = useLanguage();
   const { friends, openChat } = useCommunity();
   const own = page === 'personal' || (!!user && user.id === id);
@@ -18,7 +18,6 @@ export function PersonalPage() {
   if (!player) return loading ? <Spinner/> :
     <Blank action={<Back fallback={() => go('home')}/>}>{l('找不到该玩家。','Player not found.','找不到這位玩家。')}</Blank>;
   const friend = friends.find(f => f.id === player.id);
-  const rows = posts.filter(p => p.userId === player.id);
   const level = Math.max(player.level || 1,1);
   const levelStart = level === 1 ? 0 : 100 * level ** 2;
   const next = (level+1) ** 2 * 100;
@@ -68,7 +67,7 @@ export function PersonalPage() {
     <div className="with-rail profile-columns">
       <div className="main-column">
         <h2><BookOpen/>{own ? l('我的帖子','My posts','我的貼文') : l('最近发帖','Recent posts','近期發文')}</h2>
-        {rows.length ? <PostFeed filters={false} items={rows}/> :
+        {player.stats.postsCount ? <PostFeed filters={false} scope={'author='+player.id} sortable={false}/> :
           <Blank action={own && <button className="btn soft" onClick={() => open('submit')}>{l('发布新帖','Write a post','發表新貼文')}</button>}>
             {l('还没有发布过帖子。','No posts yet.','還沒有發表過貼文。')}</Blank>}
       </div>

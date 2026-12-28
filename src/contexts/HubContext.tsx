@@ -15,6 +15,7 @@ export type Post = {
   gameName: string; likes: number; dislikes: number; likedBy: string[]; dislikedBy: string[]; views: number;
   images: string[]; videoUrl?: string; tags: string[]; createdAt: string; comments: number; art?: number;
 };
+export type PostPage = { posts:Post[]; next:string|null };
 export type Activity = {
   id: string; title: string; description: string; game: string; creatorId: string; creator?: Author;
   type: string; startDate: string; endDate?: string; participants: string[]; status: string; maxParticipants: number;
@@ -40,6 +41,7 @@ function useHubState() {
   const [path, setPath] = useState(route);
   const [modal,setModal] = useState<Modal>(null);
   const [posts,setPosts] = useState<Post[]>([]);
+  const [front,setFront] = useState<PostPage|null>(null);
   const [players,setPlayers] = useState<Player[]>([]);
   const [events,setEvents] = useState<Activity[]>([]);
   const [bookmarks,setBookmarks] = useState<string[]>([]);
@@ -63,7 +65,15 @@ function useHubState() {
     const ticket = ++generation.current;
     const current = () => ticket === generation.current;
     const fetchPublic = [
-      api<{posts:Post[]}>('/posts').then(data => { if (current()) setPosts(data.posts); }),
+      api<PostPage>('/posts').then(data => {
+        if (!current()) return;
+        setFront(data);
+        const focus=route();
+        setPosts(old=>{
+          const keep=focus.page==='post'&&!data.posts.some(p=>p.id===focus.id);
+          return keep?[...data.posts,...old.filter(p=>p.id===focus.id)]:data.posts;
+        });
+      }),
       api<{leaderboard:Player[]}>('/leaderboard').then(data => { if (current()) setPlayers(data.leaderboard); }),
       api<{events:Activity[]}>('/events').then(data => { if (current()) setEvents(data.events); }),
     ];
@@ -82,7 +92,7 @@ function useHubState() {
   }, [api,userId]);
 
   useEffect(() => {
-    setBookmarks([]); setLibrary([]); setNotes([]);
+    setBookmarks([]); setLibrary([]); setNotes([]);setPosts([]);setFront(null);
     void refresh();
     const reload = () => { if (!document.hidden) void refresh(); };
     const timer = setInterval(reload, 60_000);
@@ -194,7 +204,7 @@ function useHubState() {
       const result = await api<{likes:number;dislikes:number;isLiked:boolean;isDisliked:boolean}>(
         '/posts/' + encodeURIComponent(post.id) + '/' + kind, {});
       const update = (ids: string[], add: boolean) => [...(ids || []).filter(id => id !== userId), ...(add && userId ? [userId] : [])];
-      setPosts(all => all.map(p => p.id !== post.id ? p : {
+      setPosts(all => (all.some(p=>p.id===post.id)?all:[...all,post]).map(p => p.id !== post.id ? p : {
         ...p, likes:result.likes, dislikes:result.dislikes,
         likedBy:update(p.likedBy, result.isLiked), dislikedBy:update(p.dislikedBy, result.isDisliked),
       }));
@@ -221,7 +231,7 @@ function useHubState() {
   }
   const byId = useMemo(() => new Map(players.map(p => [p.id,p])),[players]);
   return { ...path, authResult, modal, open, close, go, notify, toast, api, member, busy, run, errorText, preferred,
-    loading, failed, refresh, posts, setPosts, players, byId, events, bookmarks, bookmark, vote, setGame,
+    loading, failed, refresh, front, posts, setPosts, players, byId, events, bookmarks, bookmark, vote, setGame,
     library, notes, setNotes, user:currentUser, setCurrentUser, language, l };
 }
 

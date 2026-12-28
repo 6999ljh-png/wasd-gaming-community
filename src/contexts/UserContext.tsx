@@ -21,15 +21,17 @@ export interface UserData {
   canModerate?: boolean;
   hasPassword?: boolean;
   mutedUntil?: number;
+  security?: number;
 }
 
 interface Session {
   id:string|null;
+  next?:'second';
 }
 interface UserContextType {
   currentUser: UserData | null;
   setCurrentUser: Dispatch<SetStateAction<UserData|null>>;
-  login: (action:'signup'|'login'|'finish'|'reset'|'passkey',data:object)=>Promise<void>;
+  login: (action:'signup'|'login'|'finish'|'reset'|'passkey'|'second',data:object)=>Promise<'second'|void>;
   logout: ()=>Promise<void>;
   removeAccount:(password:string)=>Promise<void>;
 }
@@ -68,8 +70,9 @@ export function UserProvider({children}:{children:ReactNode}) {
       window.removeEventListener('wasd-expired',recheck);
     };
   },[restore]);
-  async function login(action:'signup'|'login'|'finish'|'reset'|'passkey',data:object) {
+  async function login(action:'signup'|'login'|'finish'|'reset'|'passkey'|'second',data:object) {
     const session=await communityApi<Session>('','/session/'+action,data);
+    if(session.next==='second')return session.next;
     await restore(session);
     try { localStorage.setItem('wasd-account',session.id||''); } catch {}
   }

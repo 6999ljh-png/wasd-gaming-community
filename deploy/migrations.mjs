@@ -49,7 +49,10 @@ export function validate(files) {
       const changes = sql.split('--> statement-breakpoint');
       for (const chunk of changes) {
         const ddl = chunk.trim().replace(/^(?:--[^\n]*\n\s*)*/, '');
-        const create = /^CREATE\s+(?:(?:UNIQUE\s+)?INDEX|TABLE)\s+/i.test(ddl);
+        // Only this exact additive FTS declaration is supported. Do not
+        // enable arbitrary virtual tables, extension options or triggers.
+        const postIndex = ddl === "CREATE VIRTUAL TABLE post_search USING fts5(post UNINDEXED, body, tokenize='trigram');";
+        const create = postIndex || /^CREATE\s+(?:(?:UNIQUE\s+)?INDEX|TABLE)\s+/i.test(ddl);
         const add = /^ALTER\s+TABLE\s+(?:[\w]+|"[\w]+"|`[\w]+`|\[[\w]+\])\s+ADD\s+(?:COLUMN\s+)?/i.test(ddl);
         if ((!create && !add) || /\bAS\s+(?:SELECT|WITH)\b/i.test(ddl) ||
             (add && /\bDEFAULT\s*(?:\(|CURRENT_)/i.test(ddl))) {

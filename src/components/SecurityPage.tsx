@@ -3,18 +3,20 @@ import { ArrowRight, Check, KeyRound, Laptop, MonitorSmartphone, ShieldCheck, Sm
 import { useHub } from '../contexts/HubContext';
 import { CommunityError, communityApi } from '../utils/communityApi';
 import { returnMessage, startVerification, type Provider } from '../utils/signIn';
+import { FactorPanel, SecurityAlerts, type Alert, type Factor } from './AccountGuard';
 import { Passkeys, type KeyItem } from './Passkeys';
 import { ConfirmGoogle, GoogleSignIn } from './GoogleSignIn';
 import { PasswordField, ProviderIcon, Verified, usePending } from './AccountFields';
 import { Back, Panel, Sheet, Spinner } from './Surface';
 
 type Session={id:string;device:string;current:boolean;started:number;expires:number};
-type Security={keys:KeyItem[];hasPassword:boolean;canModerate:boolean;google:boolean;links:{provider:Provider;label:string;linked:number}[];sessions:Session[]};
+type Security={factor?:Factor;alerts?:Alert[];keys:KeyItem[];hasPassword:boolean;canModerate:boolean;google:boolean;links:{provider:Provider;label:string;linked:number}[];sessions:Session[]};
 type Action={type:'password'|'confirm'}|{type:'link'|'unlink';provider:Provider}|{type:'revoke';id:string;device?:string};
 
 export function SecurityPage() {
   const {l,language,go,authResult,notify,errorText,user,setCurrentUser}=useHub();
   const uid=user?.id;
+  const unread=user?.security;
   const [data,setData]=useState<Security|null>(null);
   const [problem,report]=useState(returnMessage(authResult,l));
   const [action,setAction]=useState<Action|null>(authResult==='link'?{type:'confirm'}:null);
@@ -22,8 +24,9 @@ export function SecurityPage() {
     try {
       const security=await communityApi<Security>('','/security');
       setData(security);
-      setCurrentUser(prev=>prev&&prev.id===uid&&(prev.canModerate!==security.canModerate||prev.hasPassword!==security.hasPassword)?
-        {...prev,canModerate:security.canModerate,hasPassword:security.hasPassword}:prev);
+      const count=security.alerts?.filter(x=>!x.acknowledged).length||0;
+      setCurrentUser(prev=>prev&&prev.id===uid&&(prev.canModerate!==security.canModerate||prev.hasPassword!==security.hasPassword||prev.security!==count)?
+        {...prev,security:count,canModerate:security.canModerate,hasPassword:security.hasPassword}:prev);
     }
     catch {report(errorText);}
   },[errorText,uid,setCurrentUser]);
@@ -32,7 +35,7 @@ export function SecurityPage() {
     const check=()=>{if(!document.hidden) void load();};
     document.addEventListener('visibilitychange',check);
     return ()=>document.removeEventListener('visibilitychange',check);
-  },[load]);
+  },[load,unread]);
   const date=(value:number)=>new Date(value).toLocaleString(language,{year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
   const external=data?.hasPassword===false;
   const others=!!data?.sessions.some(row=>!row.current);
@@ -48,6 +51,8 @@ export function SecurityPage() {
       {l('刷新','Refresh','重新整理')}</button></div>}
     {!data&&!problem&&<Spinner/>}
     {data&&<>
+      <SecurityAlerts items={data.alerts||[]} refresh={load}/>
+      {data.factor&&<FactorPanel factor={data.factor} external={external} refresh={load}/>}
       <Panel className="security-panel">
         <h2>{l('登录与找回','Sign-in and recovery','登入與找回')}</h2>
         {(['email','google','steam'] as const).map(provider=>{

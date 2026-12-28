@@ -1,3 +1,4 @@
+import {contentProblem} from './ContentChecks';
 import { useEffect, useState, useRef, type FormEvent } from 'react';
 import { ExternalLink, Link, Send, ThumbsDown, Trash2, X } from 'lucide-react';
 import { type Author, useHub } from '../contexts/HubContext';
@@ -11,18 +12,34 @@ import { Rail } from './HomePage';
 
 type Reply = { id:string; userId:string; author:Author; createdAt:string; content:string };
 export function PostDetail() {
-  const { posts, id, api, loading, user, refresh, setPosts, go, open, l, language, vote, errorText, busy } = useHub();
+  const { posts, front, id, api, loading, user, refresh, setPosts, go, open, l, language, vote, errorText, busy } = useHub();
   const post = posts.find(p => p.id === id);
   const [comments, setComments] = useState<Reply[]>([]);
   const [text, setText] = useState('');
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string|boolean>(false);
   const [posting, setPosting] = useState(false);
   const [remove,setRemove] = useState('');
   const [large,setLarge] = useState('');
   const box = useRef<HTMLTextAreaElement>(null);
   const article = useRef<HTMLElement>(null);
   const key = '/posts/' + encodeURIComponent(id);
+  const [detail,setDetail]=useState<'loading'|'missing'|'failed'|'ok'>('loading');
   const loaded = !!post;
+  useEffect(()=>{
+    if(loading)return;
+    if(front?.posts.some(p=>p.id===id)){setDetail('ok');return;}
+    let active=true;
+    void api<{post:typeof posts[number]}>(key).then(result=>{
+      if(!active)return;
+      setPosts(old=>[...old.filter(p=>p.id!==id),result.post]);
+      setDetail('ok');
+    }).catch(error=>{
+      if(!active)return;
+      setPosts(old=>old.filter(p=>p.id!==id));
+      setDetail(error?.status===404?'missing':'failed');
+    });
+    return ()=>{active=false;};
+  },[front,api,key,id,setPosts,loading]);
   const muted=!!user?.mutedUntil&&user.mutedUntil>Date.now();
 
   useEffect(() => {
@@ -54,7 +71,7 @@ export function PostDetail() {
       setComments(rows => [...rows,data.comment]);
       setText('');
       await refresh();
-    } catch { setError(true); }
+    } catch(err) { setError(contentProblem(err,l)||errorText); }
     finally { setPosting(false); }
   }
   async function deleteItem() {
@@ -69,7 +86,8 @@ export function PostDetail() {
     finally { setPosting(false); }
   }
 
-  if (!post) return loading ? <Spinner/> : <Blank action={<Back fallback={() => go('forum')}/>}>{l('这篇帖子已不存在。','Post not found.','這篇貼文已不存在。')}</Blank>;
+  if (!post&&detail==='failed')return <Blank action={<button className="btn soft" onClick={refresh}>{l('重试','Retry','重試')}</button>}>{errorText}</Blank>;
+  if (!post) return loading||detail==='loading' ? <Spinner/> : <Blank action={<Back fallback={() => go('forum')}/>}>{l('这篇帖子已不存在。','Post not found.','這篇貼文已不存在。')}</Blank>;
   const disliked = !!user && post.dislikedBy?.includes(user.id);
   return <div className="with-rail">
     <div className="main-column">
@@ -103,7 +121,7 @@ export function PostDetail() {
           <button className="btn solid" disabled={muted || posting || (!!user && !text.trim())}>{posting ? <Spinner/> : <Send size={15}/>}
             {user ? l('发表评论','Send','發表留言') : l('登录后评论','Sign in','登入後留言')}</button>
         </form>
-        {error && <p role="alert" className="form-error">{errorText}</p>}
+        {error && <p role="alert" className="form-error">{typeof error==='string'?error:errorText}</p>}
         {comments.map(row => <div className="reply" key={row.id}>
           <button className="author-link" onClick={() => go('player',row.userId)}>
             <Portrait name={row.author?.name} avatar={row.author?.avatar} size={33}/>{row.author?.name}

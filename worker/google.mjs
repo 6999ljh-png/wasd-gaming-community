@@ -20,7 +20,7 @@ export async function googleOptions(c) {
   const {purpose:goal,action}=await body(c);
   const confirming=goal==='confirm',purpose=confirming?'link':goal;
   requireThat(['login','link','reset'].includes(purpose));
-  if(confirming)requireThat(['setup','delete','passkey-add','passkey-remove'].includes(action)&&c.get('hasPassword')===false,403);
+  if(confirming)requireThat(['setup','delete','passkey-add','passkey-remove','factor-add','factor-remove','factor-codes'].includes(action)&&c.get('hasPassword')===false,403);
   if(purpose==='link') member(c);
   else requireThat(!c.get('user'),409);
   const clientId=await googleClient(c.env);
@@ -74,7 +74,8 @@ export async function verifyGoogle(c) {
 export async function confirmGoogle(c,flow,identity) {
   const uid=member(c),now=Date.now(),expires=now+180000,raw=random();
   requireThat(flow.purpose==='link'&&flow.approval&&flow.session===c.get('token'),403);
-  const saved=await first(c.env.DB,`INSERT OR REPLACE INTO account_confirmations(proof,session,identity,action,expires)
+  const approvals=flow.approval.startsWith('factor-')?'factor_approvals':'account_confirmations';
+  const saved=await first(c.env.DB,`INSERT OR REPLACE INTO ${approvals}(proof,session,identity,action,expires)
     SELECT ?,s.token_hash,l.id,?,? FROM google_links l JOIN players p ON p.id=l.player
     JOIN sessions s ON s.player=p.id WHERE l.subject=? AND p.id=? AND l.linked<=? AND p.password_enabled=0
       AND p.credentials_changed<=? AND s.token_hash=? AND s.expires>? RETURNING expires`,

@@ -3,35 +3,10 @@ import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { generateKeyPair, exportJWK, SignJWT } from 'jose';
 import { bindings } from './site-db.mjs';
-import app from '../worker/app.mjs';
+import { credentials, visitor, protectedEnv, enableFactor } from './account-client.mjs';
 import { site } from '../worker/release-format.mjs';
 import { migrations, planOf } from '../deploy/migrations.mjs';
 import { migrate } from '../worker/managed-db.mjs';
-
-const credentials={email:'security_player',name:'Play',password:'some good password'};
-const visitor=(env, device='Mozilla/5.0 (iPhone) Version/17 Mobile Safari/604')=>{
-  const cookies=new Map();
-  const ask=async(path,data,status=200,headers={},method=data?'POST':'GET')=>{
-    const response=await app.fetch(new Request(site+'/api/1'+path,{
-      headers:{'User-Agent':device,'Content-Type':'application/json',origin:site,
-        cookie:[...cookies].map(([k,v])=>k+'='+v).join('; '),...headers},
-      method,body:data?JSON.stringify(data):undefined
-    }),env);
-    for(const c of response.headers.getSetCookie()){
-      const [key,value]=c.split(';')[0].split('=');
-      if(value) cookies.set(key,value);
-      else cookies.delete(key);
-      for (const attr of ['Secure','HttpOnly','SameSite=Lax','Path=/']) assert(c.includes(attr));
-    }
-    assert.equal(response.status,status,path.split('?')[0]);
-    if(status===303) {
-      assert.equal(response.headers.get('Referrer-Policy'),'no-referrer');
-      return response.headers.get('Location');
-    }
-    return response.json();
-  };
-  return {cookies,ask};
-};
 
 test('security center lists only my devices, preserves the current one, and revokes one or all others',async()=>{
   const env=bindings(),a=visitor(env),b=visitor(env,'Mozilla/5.0 (Windows NT 10.0) Chrome/125.0'),c=visitor(env),d=visitor(env);
@@ -510,4 +485,49 @@ test('passkey ceremonies are bound to the session and browser, expire and requir
   env.DB.db.exec('UPDATE passkey_requests SET expires=0');
   await a.ask('/session/passkey',fake,410);
   assert.equal((await a.ask('/session')).id,null);
+});
+
+test('Google-only players can enroll with a scoped confirmation and both sign-in and recovery still need factor proof',async t=>{
+  const env=protectedEnv(bindings()),a=visitor(env),b=visitor(env),g=localGoogle(t,env);
+  assert.equal(await g.complete(a,'login'),'finish');
+  const {id}=await a.ask('/session/finish',{quick:true,create:true,name:'Owner'});
+  await a.ask('/security/factor/setup',{},403);
+  await confirmGoogleAction(g,a,'setup');
+  await a.ask('/security/factor/setup',{},403);
+  await confirmGoogleAction(g,a,'factor-add');
+  const {codes}=await enableFactor(a,null);
+  assert.equal(await g.complete(b,'login'),'second');
+  assert.equal((await b.ask('/session')).id,null);
+  assert.equal((await b.ask('/session/second',{code:codes[0]})).id,id);
+  await b.ask('/session/logout',{});
+  assert.equal(await g.complete(b,'reset'),'reset');
+  const next={username:'localuser',password:'local secret 45'};
+  await b.ask('/session/reset',next,412);
+  await b.ask('/session/reset',{...next,code:codes[0]},422);
+  assert.equal((await a.ask('/security')).hasPassword,false);
+  assert.equal((await b.ask('/session/reset',{...next,code:codes[1]})).id,id);
+  assert.equal((await b.ask('/security')).factor.remaining,6);
+  assert.equal((await a.ask('/session')).id,null);
+});
+
+test('email and Steam can neither attach to nor reset a protected player before the extra proof',async t=>{
+  const s=provider(t),env=protectedEnv(bindings()),a=visitor(env),b=visitor(env);
+  const {id}=await a.ask('/session/signup',credentials);
+  const {codes}=await enableFactor(a);
+  const attach={...credentials,create:false};
+  for(const [index,method] of ['email','steam'].entries()){
+    assert.equal(await s.complete(b,method,'login'),'/?auth=finish');
+    await b.ask('/session/finish',attach,412);
+    assert.equal((await a.ask('/security')).links.length,index);
+    await b.ask('/session/finish',{...attach,code:codes[index*2]});
+    await b.ask('/session/logout',{});
+    assert.equal(await s.complete(b,method,'login'),'/?auth=second');
+    assert.equal((await b.ask('/session')).id,null);
+    assert.equal((await b.ask('/session/second',{code:codes[1+index*2]})).id,id);
+    await b.ask('/session/logout',{});
+    assert.equal(await s.complete(b,method,'reset'),'/?auth=reset');
+    await b.ask('/session/reset',{password:'new credentials'},412);
+    await b.ask('/auth/cancel',{});
+  }
+  assert.equal((await a.ask('/security')).factor.remaining,4);
 });

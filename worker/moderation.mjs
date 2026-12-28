@@ -1,3 +1,6 @@
+import { mountOperations } from './operations.mjs';
+import { mountChecks, pendingChecks } from './screen.mjs';
+import { mountAppeals, openAppeals, reviewAppeal } from './appeals.mjs';
 import { forgetPlayer } from './recent.mjs';
 import { signal } from './live.mjs';
 import { body,clean,first,id,isId,member,rate,requireThat,rows,run,stmt } from './db.mjs';
@@ -81,17 +84,18 @@ async function unlock(c) {
 
 async function dashboard(c) {
   const db=c.env.DB,now=Date.now();
-  const [count,open,limits,history]=await db.batch([
+  const [count,open,limits,history,appeals,checks]=await db.batch([
     stmt(db,'SELECT count(*) AS n FROM reports WHERE reviewed IS NULL'),
     stmt(db,`SELECT r.id,r.kind,r.subject,p.name,p.avatar,r.reason,r.note,r.evidence,r.attachments,r.created
       FROM reports r LEFT JOIN players p ON r.subject=p.id WHERE r.reviewed IS NULL ORDER BY r.created,r.id LIMIT 60`),
     stmt(db,`SELECT r.player AS subject,p.name,p.avatar,r.kind,r.expires
       FROM restrictions r JOIN players p ON p.id=r.player WHERE r.expires>? ORDER BY r.expires LIMIT 100`,now),
     stmt(db,`SELECT a.id,a.subject,p.name,a.action,a.reason,a.created,a.expires
-      FROM moderation_actions a LEFT JOIN players p ON p.id=a.subject ORDER BY a.created DESC LIMIT 40`)
+      FROM moderation_actions a LEFT JOIN players p ON p.id=a.subject ORDER BY a.created DESC LIMIT 40`),
+    openAppeals(db,now),pendingChecks(db,now)
   ]);
   return c.json({count:count.results[0].n,open:open.results.map(row=>({...row,attachments:JSON.parse(row.attachments)})),
-    restrictions:limits.results,history:history.results,expires:c.get('adminUntil')});
+    restrictions:limits.results,appeals:appeals.results,checks:checks.results,history:history.results,expires:c.get('adminUntil')});
 }
 
 const removable=new Set(['post','comment','event','dm','room']);
@@ -166,6 +170,13 @@ async function decide(c) {
   }
   if(action==='unmute'||action==='unban')commands.push(
     stmt(db,'DELETE FROM restrictions WHERE player=? AND kind=?',subject,action.slice(2)));
+  if(apply||action==='unban'||action==='unmute') {
+    const kind=apply?action:action.slice(2);
+    commands.push(stmt(db,`UPDATE restriction_appeals SET detail='',reviewed=?,decision='lift' WHERE player=? AND kind=?
+      AND reviewed IS NULL AND NOT EXISTS(SELECT 1 FROM restrictions WHERE player=? AND kind=? AND expires=until_time)`,
+      now,subject,kind,subject,kind));
+    if(kind==='ban') commands.push(stmt(db,'DELETE FROM appeal_access WHERE player=?',subject));
+  }
   let results;
   try {results=await db.batch(commands);}
   catch(error) {
@@ -186,6 +197,7 @@ async function decide(c) {
 }
 
 export function mountModeration(app) {
+  mountAppeals(app);
   app.post('/reports',report);
   app.get('/reports',async c=>{
     const uid=member(c);
@@ -212,7 +224,10 @@ export function mountModeration(app) {
     c.set('adminUntil',until);
     await next();
   });
+  mountOperations(app);
+  mountChecks(app,unlocked);
   app.get('/admin/queue',dashboard);
+  app.post('/admin/appeals',reviewAppeal(unlocked,owner));
   app.get('/admin/players',async c=>{
     const q=clean(c.req.query('q'),48);
     await rate(c.env.DB,'staff-search/'+member(c),30);

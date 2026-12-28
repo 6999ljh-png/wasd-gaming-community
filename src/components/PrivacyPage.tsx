@@ -4,6 +4,8 @@ import { useHub } from '../contexts/HubContext';
 import { useCommunity, type Blocked } from '../contexts/CommunityContext';
 import { Back, Panel, Sheet, Spinner } from './Surface';
 import { Portrait } from './ui/portrait';
+import { CheckHistory } from './ContentChecks';
+import { AppealForm, AppealHistory } from './Appeals';
 import { useSafetyLabels, type Kind, type Reason } from './SafetyActions';
 
 type Receipt={id:string;kind:Kind;reason:Reason;created:number;status:'pending'|'dismissed'|'handled'};
@@ -48,6 +50,9 @@ export function PrivacyPage() {
     </div>
     {!!user?.mutedUntil&&user.mutedUntil>Date.now()&&<p className="safe-tip"><BellOff size={17}/>
       {l('禁言至','Muted until','禁言至')} {new Date(user.mutedUntil).toLocaleString(language)}</p>}
+    {!!user?.mutedUntil&&user.mutedUntil>Date.now()&&<Panel className="appeal-panel"><AppealForm kind="mute"/></Panel>}
+    <AppealHistory/>
+    <CheckHistory/>
     {loading?<Spinner/>:loadFailed?<div role="alert" className="load-error">{errorText}
       <button className="text-link" onClick={refresh}>{l('重试','Retry','重試')}</button></div>:<>
       <Panel className="security-panel">

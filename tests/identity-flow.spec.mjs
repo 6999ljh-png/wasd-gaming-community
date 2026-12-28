@@ -1,3 +1,4 @@
+import {TOTP,Secret} from 'otpauth';
 import {test,expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {exportJWK,generateKeyPair,SignJWT} from 'jose';
@@ -27,7 +28,7 @@ test('quick Google, verified passkey creation, discoverable login, local passwor
   const mf=new Miniflare(convertV4MiniflareOptions({cf:false,workers:[{
     name:'app',modules:true,scriptPath:'dist/api.mjs',compatibilityDate:'2026-06-01',
     d1Databases:{DB:'00000000-0000-4000-8000-000000000001'},kvNamespaces:{IMAGES:'f'.repeat(32)},
-    bindings:{...safety.bindings,WASD_SLOT:'a',WASD_RELEASE:JSON.stringify(release),GOOGLE_CLIENT_ID:clientId},
+    bindings:{...safety.bindings,WASD_SLOT:'a',WASD_RELEASE:JSON.stringify(release),GOOGLE_CLIENT_ID:clientId,WASD_TOTP_KEY:'ac'.repeat(32)},
     outboundService:async req=>req.url==='https://challenges.cloudflare.com/turnstile/v0/siteverify'?
       safety.provider(req):req.url==='https://www.googleapis.com/oauth2/v3/certs'?
       Response.json({keys:[jwk]}):new Response(null,{status:503})
@@ -119,9 +120,49 @@ test('quick Google, verified passkey creation, discoverable login, local passwor
     await button(dialog,'继续并创建').click();
     await expect(page.getByText('随身手机',{exact:true})).toBeVisible({timeout:9500});
     await capture(page,'passkeys');
+    await button(page,'开启').click();
+    await google();
+    await button(dialog,'继续').click();
+    const key=await dialog.locator('.factor-key code').innerText();
+    const otp=new TOTP({secret:Secret.fromBase32(key)});
+    await expect(dialog.locator('.factor-qr svg')).toBeVisible();
+    await button(dialog,'继续').click();
+    const codes=await dialog.locator('.recovery-set code').allInnerTexts();
+    expect(codes).toHaveLength(8);
+    for(const width of [320,390]){
+      await page.setViewportSize({width,height:844});
+      expect(await dialog.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+    }
+    await expect(button(dialog,'验证并开启')).toBeDisabled();
+    await dialog.getByRole('checkbox').check();
+    await dialog.locator('[autocomplete=one-time-code]').fill(otp.generate());
+    await button(dialog,'验证并开启').click();
+    await expect(page.getByText('剩余 8 枚')).toBeVisible();
+    await expect(page.getByText('已开启双重验证',{exact:true}).first()).toBeVisible();
+    await capture(page,'guard-enabled');
+    async function recover(i){
+      await button(dialog,'改用恢复码').click();
+      await dialog.locator('[autocomplete=one-time-code]').fill(codes[i]);
+    }
     await signOut();await login();
     await button(dialog,'使用通行密钥登录').click();
+    await expect(button(dialog,'验证并登录')).toBeDisabled();
+    expect((await db.prepare('SELECT count(*) AS n FROM sessions').first()).n).toBe(0);
+    await capture(page,'guard-login');
+    await recover(0);
+    await button(dialog,'验证并登录').click();
     await expect(button(page,'冬青').first()).toBeVisible();
+    await signOut();await login();await google();
+    await recover(1);
+    await button(dialog,'验证并登录').click();
+    await expect(button(page,'冬青').first()).toBeVisible();
+    await page.goto(site+'/#/security');
+    await expect(page.getByText('剩余 6 枚')).toBeVisible();
+    await button(page.locator('.security-panel').filter({hasText:'身份验证器'}),'关闭').click();
+    await google();
+    await recover(2);
+    await button(dialog,'关闭双重验证').click();
+    await expect(button(page,'开启')).toBeVisible();
     expect((await db.prepare('SELECT used FROM passkeys').first()).used).toBeGreaterThan(0);
     await page.goto(site+'/#/security');
     await button(page,'设置密码').click();
@@ -152,6 +193,9 @@ test('quick Google, verified passkey creation, discoverable login, local passwor
   }finally{
     if(failures.length)console.log('Local API results',failures);
     await cdp.send('WebAuthn.removeVirtualAuthenticator',{authenticatorId}).catch(()=>{});
+    // Finish in-flight account refreshes before shutting down the local Worker.
+    await page.goto('about:blank');
+    await page.unrouteAll({behavior:'wait'});
     await mf.dispose();
   }
 });

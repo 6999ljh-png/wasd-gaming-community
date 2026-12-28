@@ -1,4 +1,6 @@
+import { incident } from './operations.mjs';
 import { connectLive } from './live.mjs';
+import { mountFactors } from './factors.mjs';
 import { mountPasskeys } from './passkeys.mjs';
 import { mountUploads } from './uploads.mjs';
 import { mountEvents } from './events.mjs';
@@ -25,6 +27,13 @@ root.onError((error,c)=>{
   return c.json({error:503},503);
 });
 root.notFound(c=>c.json({error:404},404));
+root.use('*',async(c,next)=>{
+  await next();
+  if(c.res.status>=500) {
+    const note=incident(c).catch(()=>{});
+    try{c.executionCtx.waitUntil(note);}catch{await note;}
+  }
+});
 app.use('*',async(c,next)=>{
   const origin=c.req.header('origin');
   // Only top-level provider returns can cross origins. Each return needs a
@@ -68,6 +77,7 @@ app.use('*',async(c,next)=>{
 });
 mountAuth(app);
 mountPasskeys(app);
+mountFactors(app);
 app.get('/leaderboard',async c=>{
   const uid=c.get('user')||'';
   const leaderboard=(await rows(c.env.DB,profileQuery+' WHERE '+visibleTo('p.id')+

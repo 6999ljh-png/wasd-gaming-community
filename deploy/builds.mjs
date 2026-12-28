@@ -3,9 +3,13 @@ import { site, other, storage } from '../worker/release-format.mjs';
 
 export const storageFor=(db,kv)=>createHash('sha256').update('wasd-1096243462/'+db+'/kv/'+kv).digest('hex');
 
-export function buildsConfig({slot,db,kv,release},expected=storage) {
+const vaultPin='48e7a7b9cf53c3d71e80b7d95a7dc1e5715f9e19289d135975fa37875b2ee5b6';
+const vaultFor=id=>createHash('sha256').update('wasd-1096243462-vault/'+id).digest('hex');
+
+export function buildsConfig({slot,db,kv,vault,release},expected=storage) {
   if (!['a','b'].includes(slot) || !/^[a-f0-9]{40}$/.test(release.commit) ||
       !/^[a-f0-9-]{36}$/.test(db) || !/^[a-f0-9]{32}$/.test(kv) ||
+      !/^[a-f0-9]{32}$/.test(vault) || vault===kv || (expected===storage&&vaultFor(vault)!==vaultPin) ||
       storageFor(db,kv)!==expected || release.storage!==expected) {
     throw Error('Unknown service, revision or production storage');
   }
@@ -17,9 +21,10 @@ export function buildsConfig({slot,db,kv,release},expected=storage) {
     observability:{enabled:true,head_sampling_rate:0.05,
       logs:{enabled:true,invocation_logs:false},traces:{enabled:true,head_sampling_rate:0.01}},
     d1_databases:[{binding:'DB',database_name:'wasd-1096243462-data',database_id:db}],
-    durable_objects:{bindings:[{name:'SIGNALS',class_name:'PlayerSignals'}]},
-    migrations:[{tag:'v1-player-signals',new_sqlite_classes:['PlayerSignals']}],
-    kv_namespaces:[{binding:'IMAGES',id:kv}],
+    durable_objects:{bindings:[{name:'SIGNALS',class_name:'PlayerSignals'},{name:'RECOVERY',class_name:'RecoveryCheck'}]},
+    migrations:[{tag:'v1-player-signals',new_sqlite_classes:['PlayerSignals']},
+      {tag:'v2-recovery-check',new_sqlite_classes:['RecoveryCheck']}],
+    kv_namespaces:[{binding:'IMAGES',id:kv},{binding:'VAULT',id:vault}],
     vars:{WASD_TURNSTILE:'1',WASD_SLOT:slot,WASD_RELEASE:JSON.stringify(release)},
   };
 }

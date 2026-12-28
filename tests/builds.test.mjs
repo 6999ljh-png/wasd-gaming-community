@@ -23,7 +23,7 @@ test('only a private inactive service may stage with the pinned D1 and KV bindin
   }
   const db='12345678-1234-4444-8888-123456789012',kv='9'.repeat(32);
   const expected=storageFor(db,kv);
-  const params={slot:'b',db,kv,release:{...release,storage:expected}};
+  const params={slot:'b',db,kv,vault:'8'.repeat(32),release:{...release,storage:expected}};
   assert.throws(()=>buildsConfig(params));
   assert.throws(()=>buildsConfig({...params,kv:'1'.repeat(32)},expected));
   const cfg=buildsConfig(params,expected);
@@ -31,9 +31,12 @@ test('only a private inactive service may stage with the pinned D1 and KV bindin
   assert.equal(cfg.preview_urls,false);
   assert.equal(cfg.d1_databases[0].database_id,db);
   assert.equal(cfg.kv_namespaces[0].id,kv);
+  assert.equal(cfg.kv_namespaces[1].binding,'VAULT');
+  assert.throws(()=>buildsConfig({...params,vault:kv},expected));
+  assert.deepEqual(cfg.migrations[1].new_sqlite_classes,['RecoveryCheck']);
   assert.equal(cfg.assets.run_worker_first,true);
   assert.equal(cfg.assets.binding,'ASSETS');
-  assert.deepEqual(cfg.durable_objects.bindings,[{name:'SIGNALS',class_name:'PlayerSignals'}]);
+  assert.deepEqual(cfg.durable_objects.bindings,[{name:'SIGNALS',class_name:'PlayerSignals'},{name:'RECOVERY',class_name:'RecoveryCheck'}]);
   assert.deepEqual(cfg.migrations[0].new_sqlite_classes,['PlayerSignals']);
 });
 

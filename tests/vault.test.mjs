@@ -1,0 +1,92 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {bindings} from './site-db.mjs';
+import {credentials,visitor,enableFactor,protectedEnv} from './account-client.mjs';
+import {vaultFixture} from './vault-fixture.mjs';
+import {migrations,planOf} from '../deploy/migrations.mjs';
+import {migrate} from '../worker/managed-db.mjs';
+import {archive,checkBinding,latestArchive,recheck} from '../worker/vault.mjs';
+import {restoreEmpty} from '../deploy/restore-empty.mjs';
+
+const plan=planOf(await migrations());
+test('encrypted recovery to isolated D1 preserves data, ownership and 2FA but discards sessions and grants',async()=>{
+  const {env,store}=await vaultFixture(),a=visitor(env),b=visitor(env);
+  const {id}=await a.ask('/session/signup',credentials);
+  const friend=await b.ask('/session/signup',{...credentials,email:'friend01',name:'Friend'});
+  const {requestId}=await a.ask('/friends/add',{friendId:friend.id});
+  await b.ask('/friends/requests/'+requestId,{action:'accept'});
+  const {post}=await a.ask('/posts',{title:'Local rehearsal',content:'Sample title and text'});
+  await b.ask('/posts/'+post.id+'/comments',{content:'Fixture reply'});
+  const {codes}=await enableFactor(a);
+  const original=await archive(env,'manual','1'.repeat(40));
+  assert(original.checked);
+  const latest=await latestArchive(env),{key}=latest;
+  assert.equal(store.get(key).expirationTtl,7*86400);
+  assert.equal((await recheck(env)).verified,true);
+  const raw=Buffer.from(store.get(key).bytes);
+  assert(!raw.includes(post.title)&&!raw.includes(friend.id));
+  const target=bindings({empty:true});
+  const restored=await restoreEmpty(env,target.DB,key,plan);
+  assert.equal(restored.rows,original.rows);
+  const db=target.DB.db;
+  assert.equal(db.prepare('SELECT count(*) AS n FROM sessions').get().n,0);
+  assert.equal(db.prepare('SELECT author FROM posts').get().author,id);
+  assert.equal(db.prepare("SELECT post FROM post_search WHERE post_search MATCH 'rehearsal'").get().post,post.id);
+  assert(original.usage>0&&original.usage<=100);
+  assert.equal(db.prepare('SELECT author FROM comments').get().author,friend.id);
+  assert.equal(db.prepare('SELECT count(*) n FROM friends').get().n,1);
+  const login=visitor(protectedEnv(target));
+  assert.equal((await login.ask('/session/login',credentials)).next,'second');
+  assert.equal((await login.ask('/session/second',{code:codes[0]})).id,id);
+  await assert.rejects(restoreEmpty(env,target.DB,key,plan),/empty database/);
+  await assert.rejects(restoreEmpty(env,env.DB,key,plan),/empty database/);
+  assert.equal((await a.ask('/session')).id,id);
+});
+
+test('a damaged or misbound archive, unknown application table or missing migration is never accepted',async()=>{
+  const {env,store}=await vaultFixture();
+  await archive(env,'release','1'.repeat(40));
+  const {key}=await latestArchive(env);
+  await assert.rejects(restoreEmpty(env,bindings({empty:true}).DB,key,plan.slice(0,-1)),/archive_history/);
+  await assert.rejects(restoreEmpty({...env,WASD_ARCHIVE_KEY:'55'.repeat(32)},bindings({empty:true}).DB,key,plan));
+  const blob=store.get(key).bytes;
+  blob[blob.length-1]^=1;
+  await assert.rejects(recheck(env));
+  env.DB.db.exec('CREATE TABLE future_feature(id TEXT)');
+  await assert.rejects(archive(env,'manual','2'.repeat(40)),/archive_scope/);
+  assert.equal(store.size,1);
+});
+
+test('the pre-upgrade 12-migration database can be cloned with its original history intact',async()=>{
+  const {env}=await vaultFixture();
+  env.DB=bindings({empty:true}).DB;
+  await migrate(env.DB,plan.slice(0,12));
+  await checkBinding(env);
+  const db=env.DB.db;
+  db.exec("INSERT INTO players(id,login_key,password_hash,name,avatar,created,seen) VALUES('a','a','a','玩家','',1,1)");
+  db.exec("INSERT INTO posts(id,author,category,game,title,content,images,tags,video,created) VALUES('b','a','team','CS2','双排','一起玩吧','[]','[]','',1)");
+  await archive(env,'release','2'.repeat(40));
+  const {key}=await latestArchive(env);
+  const target=bindings({empty:true});
+  await restoreEmpty(env,target.DB,key,plan);
+  assert.equal(target.DB.db.prepare('SELECT author FROM posts').get().author,'a');
+  assert.equal(target.DB.db.prepare('SELECT count(*) AS n FROM d1_migrations').get().n,12);
+  assert.equal(await migrate(target.DB,plan),plan.length-12);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM d1_migrations').get().n,12);
+});
+
+test('slot and recovery checks reject a different pair of keys before exposing any records',async()=>{
+  const {env}=await vaultFixture();
+  await checkBinding(env,true);
+  await checkBinding(env);
+  await archive(env,'manual','2'.repeat(40));
+  const {key}=await latestArchive(env);
+  for(const name of ['WASD_TOTP_KEY','WASD_ARCHIVE_KEY']){
+    const wrong={...env,[name]:'af'.repeat(32)};
+    await assert.rejects(checkBinding(wrong,true),/guard_binding/);
+    const target=bindings({empty:true});
+    await assert.rejects(restoreEmpty(wrong,target.DB,key,plan));
+    assert.equal(target.DB.db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='table'").get().n,0);
+  }
+  await assert.rejects(checkBinding({...env,WASD_TOTP_KEY:env.WASD_ARCHIVE_KEY}),/guard_binding/);
+});

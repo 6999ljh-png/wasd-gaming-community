@@ -1,3 +1,4 @@
+import {contentProblem} from './ContentChecks';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ImagePlus, Link, Send, X } from 'lucide-react';
 import { useHub, type Post } from '../contexts/HubContext';
@@ -93,7 +94,9 @@ export function CreatePostDialog() {
       await refresh();
       go('post',post.id);
     } catch(err) {
+      const blocked=contentProblem(err,l);
       setError(bot.onFailure(err)?l('发帖较频繁，请完成安全验证。','Complete the security check to post.','發帖較頻繁，請完成安全驗證。'):
+        blocked?blocked:
         err instanceof CommunityError&&err.status===403&&draft.images.length?l('图片已过期或不可用，请移除后重新上传。','An image expired or is unavailable. Remove it and upload again.','圖片已過期或無法使用，請移除後重新上傳。'):
         err instanceof CommunityError&&err.status===423?l('禁言期间无法发帖。','Posting is paused while muted.','禁言期間無法發文。'):
         err instanceof CommunityError&&err.status===429?l('发帖较频繁，请稍后再试。','Please wait before posting again.','發文較頻繁，請稍後再試。'):errorText);

@@ -6,7 +6,7 @@ import { finishGoogle } from '../utils/signIn';
 import { Spinner } from './Surface';
 
 type Purpose='login'|'link'|'reset'|'confirm';
-export type ConfirmAction='setup'|'delete'|'passkey-add'|'passkey-remove';
+export type ConfirmAction='setup'|'delete'|'passkey-add'|'passkey-remove'|'factor-add'|'factor-remove'|'factor-codes';
 type Options={enabled:false}|{enabled:true;clientId:string;nonce:string;state:string};
 type GoogleId={
   initialize:(opts:{client_id:string;nonce:string;auto_select:false;ux_mode:'popup';

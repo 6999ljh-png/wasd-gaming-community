@@ -148,6 +148,12 @@ export function localSafety() {
       const report=await request(headers,'/reports',{kind:'post',target:post.id,reason:'spam'});
       await request(headers,'/admin/queue',null,403);
       await request(headers,'/admin/session',{password});
+      const pulse=await request(headers,'/admin/pulse');
+      assert(pulse.images&&pulse.database&&pulse.factor&&pulse.vault);
+      const stats=await request(headers,'/admin/overview');
+      assert(stats.backup.size>0&&stats.stats.total>=2);
+      assert.equal((await request(headers,'/admin/rehearse',{})).verified,true);
+      assert.equal((await request(headers,'/admin/backup',{})).source,'manual');
       const queue=await request(headers,'/admin/queue');
       assert.equal(queue.open[0].id,report.id);
       await request(headers,'/admin/decision',{action:'ban',reportId:report.id,remove:true,reason:'测试',hours:1});

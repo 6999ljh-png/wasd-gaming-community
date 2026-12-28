@@ -172,7 +172,7 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
         void refreshInbox();
       }
     };
-    type Update = {party?:Party;slot?:string;mutedUntil:number;friends:number;requests:number;latest:number|null;unread:number;notice:number|null;post:number|null};
+    type Update = {security?:number;party?:Party;slot?:string;mutedUntil:number;friends:number;requests:number;latest:number|null;unread:number;notice:number|null;post:number|null};
     let prior:Update|undefined;
     let waiting=false,checkAgain=false;
     const check=async()=>{
@@ -191,6 +191,9 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
             invitations:next.party.invitations.map(i=>({...i,expires:i.expires+offset})),
             current:next.party.current&&{...next.party.current,
               readyUntil:next.party.current.readyUntil?next.party.current.readyUntil+offset:null}});
+        }
+        if(prior?.security!==next.security){
+          setCurrentUser(prev=>prev?.id===userId&&prev.security!==next.security?{...prev,security:next.security}:prev);
         }
         if(prior?.mutedUntil!==next.mutedUntil) {
           setCurrentUser(prev=>prev?.id===userId&&prev.mutedUntil!==next.mutedUntil?{...prev,mutedUntil:next.mutedUntil}:prev);

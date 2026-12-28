@@ -1,4 +1,5 @@
-import { useLayoutEffect, useState } from 'react';
+import { usePostPages } from '../hooks/usePostPages';
+import { useLayoutEffect, useState, useRef } from 'react';
 import { Bookmark, ChevronDown, Eye, MessageCircle, SquarePen, ThumbsUp, Video, ArrowDownWideNarrow } from 'lucide-react';
 import { type Post, useHub } from '../contexts/HubContext';
 import { categories, type Category, categoryLabel, gameFor, gameTitle, timeAgo } from '../utils/games';
@@ -63,24 +64,30 @@ function FeedCard({post}: {post:Post}) {
   </article>;
 }
 
-export function PostFeed({ items, filters = true, start = 'all', sortable = true }:{
-  items?: Post[]; filters?: boolean; start?: Category; sortable?: boolean;
+export function PostFeed({ scope = '', filters = true, start = 'all', sortable = true }:{
+  scope?: string; filters?: boolean; start?: Category; sortable?: boolean;
 }) {
-  const { loading, posts, language, open, l, page, id } = useHub();
+  const { language, open, l, page, id, bookmarks, errorText } = useHub();
   const saved = history.state?.feed;
   const [category,setCategory] = useState<Category>(filters && categories.includes(saved?.category) ? saved.category : start);
   const [order,setOrder] = useState(saved?.order === 'popular' ? 'popular' : 'recent');
-  const [limit,setLimit] = useState<number>(saved?.limit || 8);
+  const query=new URLSearchParams(scope);
+  if(category!=='all')query.set('category',category);
+  if(order==='popular'&&sortable)query.set('order',order);
+  const feed=usePostPages(query.toString(),saved?.limit);
+  const filtered=page==='bookmarks'?feed.items.filter(p=>bookmarks.includes(p.id)):feed.items;
+  const restore=useRef(history.state?.scroll);
   useLayoutEffect(() => {
-    history.replaceState({...history.state,feed:{category,order,limit}},'');
-  },[category,order,limit]);
-  const filtered = (items ?? posts).filter(p => category === 'all' ||
-    (p.type === 'text' ? 'discussion' : p.type === 'video' ? 'highlight' : p.type) === category);
-  if (order === 'popular') filtered.sort((a,b) => ((b.likes||0) + 2*b.comments) - ((a.likes||0) + 2*a.comments));
+    if(!feed.ready)return;
+    history.replaceState({...history.state,feed:{category,order,limit:feed.items.length}},'');
+    if(restore.current){
+      window.scrollTo({top:restore.current,behavior:'instant'});restore.current=0;
+    }
+  },[category,order,feed.ready,feed.items.length]);
   return <>
     {filters && <div className="feed-filter">
       <div className="chips">{categories.map(key => <button key={key} aria-pressed={category === key}
-        onClick={() => { setCategory(key); setLimit(8); }}>{categoryLabel(key,language)}</button>)}</div>
+        onClick={() => setCategory(key)}>{categoryLabel(key,language)}</button>)}</div>
       {sortable && <label className="feed-sort"><ArrowDownWideNarrow size={16}/>
         <select value={order} aria-label={l('排序','Sort','排序')} onChange={e => setOrder(e.target.value)}>
           <option value="recent">{l('最新','Latest','最新')}</option>
@@ -88,10 +95,13 @@ export function PostFeed({ items, filters = true, start = 'all', sortable = true
         </select></label>}
     </div>}
     <div className="feed">
-      {loading && !posts.length ? <Spinner/> : filtered.length === 0 ? <Blank action={<button className="btn soft" onClick={() => open('submit',page === 'game' ? id : '')}>
+      {feed.error&&<div className="load-error" role="alert">{errorText}
+        <button className="text-link" onClick={feed.retry}>{l('重试','Retry','重試')}</button></div>}
+      {!feed.ready ? feed.error?null:<Spinner/> : filtered.length === 0 ? <Blank action={<button className="btn soft" onClick={() => open('submit',page === 'game' ? id : '')}>
         <SquarePen size={16}/>{l('发帖','Post','發文')}</button>}>{l('这里还没有帖子。','No posts here yet.','這裡還沒有貼文。')}</Blank>
-        : filtered.slice(0,limit).map(post => <FeedCard post={post} key={post.id}/>)}
-      {filtered.length > limit && <button className="btn more-feed" onClick={() => setLimit(n => n+8)}>
+        : filtered.map(post => <FeedCard post={post} key={post.id}/>)}
+      {feed.next && <button className="btn more-feed" disabled={feed.busy} onClick={feed.more}>
+        {feed.busy&&<Spinner/>}
         {l('加载更多','Show more','載入更多')}<ChevronDown size={16}/></button>}
     </div>
   </>;

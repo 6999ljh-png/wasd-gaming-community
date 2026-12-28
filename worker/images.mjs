@@ -42,6 +42,7 @@ export function deletePost(db,key,author) {
     stmt(db,`DELETE FROM uploads WHERE player=? AND path IN (SELECT path FROM image_cleanup WHERE due=0)
       AND path IN (SELECT j.value FROM posts p, json_each(p.images) j WHERE p.id=? AND p.author=?)`,author,key,author),
     stmt(db,'DELETE FROM notices WHERE target=? AND EXISTS(SELECT 1 FROM posts WHERE id=? AND author=?)',key,key,author),
+    stmt(db,'DELETE FROM post_search WHERE post=? AND EXISTS(SELECT 1 FROM posts WHERE id=? AND author=?)',key,key,author),
     stmt(db,'DELETE FROM posts WHERE id=? AND author=? RETURNING id',key,author)
   ];
 }

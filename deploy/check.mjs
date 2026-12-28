@@ -15,9 +15,9 @@ const {release,files}=JSON.parse(await readFile('dist/frontend.json','utf8'));
 const sql=await migrations();
 const plan=planOf(sql);
 assert.deepEqual(validate(sql),release.schema);
-const dbId='00000000-0000-4000-8000-000000000001',kvId='f'.repeat(32);
+const dbId='00000000-0000-4000-8000-000000000001',kvId='f'.repeat(32),vaultId='1'.repeat(32);
 const local=storageFor(dbId,kvId);
-const config=buildsConfig({slot:'a',db:dbId,kv:kvId,release:{...release,storage:local}},local);
+const config=buildsConfig({slot:'a',db:dbId,kv:kvId,vault:vaultId,release:{...release,storage:local}},local);
 
 // Use dummy resource IDs for a local Wrangler dry run. No API token or
 // production database is required in GitHub Actions.
@@ -41,9 +41,9 @@ const kid='isolated-key';
 const jwk={...await exportJWK(publicKey),kid,alg:'RS256',use:'sig'};
 const common={modules:true,compatibilityDate:config.compatibility_date,d1Databases:{DB:dbId}};
 const instance=slot=>({
-  ...common,name:slot,scriptPath:'dist/api.mjs',kvNamespaces:{IMAGES:kvId},
-  durableObjects:{SIGNALS:{className:'PlayerSignals',useSQLite:true}},
-  bindings:{...safety.bindings,WASD_SLOT:slot,WASD_RELEASE:JSON.stringify(release)},
+  ...common,name:slot,scriptPath:'dist/api.mjs',kvNamespaces:{IMAGES:kvId,VAULT:vaultId},
+  durableObjects:{SIGNALS:{className:'PlayerSignals',useSQLite:true},RECOVERY:{className:'RecoveryCheck',useSQLite:true}},
+  bindings:{...safety.bindings,WASD_TOTP_KEY:'11'.repeat(32),WASD_ARCHIVE_KEY:'22'.repeat(32),WASD_SLOT:slot,WASD_RELEASE:JSON.stringify(release)},
   assets:{directory:resolve('build'),binding:'ASSETS',run_worker_first:true,
     routerConfig:{has_user_worker:true},assetConfig:{html_handling:'none',not_found_handling:'none'}},
   outboundService:async request=>{
