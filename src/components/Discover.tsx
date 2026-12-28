@@ -3,7 +3,7 @@ import { BookOpen, CalendarDays, CheckCheck, ChevronRight, Search } from 'lucide
 import { type Notice, useHub } from '../contexts/HubContext';
 import { timeAgo, gameMatches, gameTitle, games } from '../utils/games';
 import { Blank, Sheet } from './Surface';
-import { Portrait, Sprite } from './ui/portrait';
+import { GameIcon, Portrait } from './ui/portrait';
 
 export function SearchDialog() {
   const { close, go, players, posts, events, language, l } = useHub();
@@ -24,7 +24,7 @@ export function SearchDialog() {
       {!!tags.length && <div className="tag-list">{tags.map(tag => <button key={tag} onClick={() => go('tag',tag)}>#{tag}</button>)}</div>}
       {!!foundGames.length && <><h3>{l('游戏分区','Game hubs','遊戲分區')}</h3>
         <div className="result-games">{foundGames.map(g =>
-          <button key={g.id} onClick={() => go('game',g.id)}><span className="cover"><Sprite sheet="games" index={g.art}/></span>
+          <button key={g.id} onClick={() => go('game',g.id)}><span className="cover"><GameIcon game={g}/></span>
             <strong>{gameTitle(g,language)}</strong></button>)}</div></>}
       {!!needle && <>
         {!!foundPeople.length && <h3>{l('玩家','Players','玩家')}</h3>}

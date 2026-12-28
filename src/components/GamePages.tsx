@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { BookOpen, Check, ChevronRight, Gamepad2, Library, Plus, Search, SquarePen, Trash2, Zap } from 'lucide-react';
 import { useHub, type LibraryItem } from '../contexts/HubContext';
 import { games, gameFor, gameTitle, gameMatches } from '../utils/games';
-import { Sprite } from './ui/portrait';
+import { GameIcon } from './ui/portrait';
 import { Back, Blank, Panel, Spinner } from './Surface';
 import { PostFeed } from './PostFeed';
 import { Rail } from './HomePage';
@@ -33,7 +33,7 @@ export function GamesPage() {
       onChange={e => setSearch(e.target.value)} placeholder={l('搜索游戏名称或类型','Search name or genre','搜尋遊戲名稱或類型')}/></label>
     <div className="catalog">{found.map(g =>
       <button key={g.id} className="pane game-card" onClick={() => go('game',g.id)}>
-        <span className="cover"><Sprite sheet="games" index={g.art}/>
+        <span className="cover"><GameIcon game={g}/>
           {library.some(item => gameFor(item.gameId)?.id === g.id) && <span className="saved-flag"><Check size={16}/></span>}
         </span>
         <strong>{gameTitle(g,language)}</strong>
@@ -54,7 +54,7 @@ export function GamePage() {
     <div className="main-column">
       <button className="back-link" onClick={() => go('games')}><Gamepad2 size={17}/>{l('全部游戏','All games','所有遊戲')}<ChevronRight size={14}/></button>
       <Panel className="game-hero">
-        <span className="cover"><Sprite sheet="games" index={game.art}/></span>
+        <span className="cover"><GameIcon game={game}/></span>
         <div><small>{game.genre}</small><h1>{gameTitle(game,language)}</h1>
           <div className="game-actions">
             <button className="btn solid" onClick={() => open('match',game.id)}><Zap size={16} fill="currentColor"/>{l('匹配队友','Find a duo','配對隊友')}</button>
@@ -89,7 +89,7 @@ function LibraryRow({ item }: {item: LibraryItem}) {
   }
   return <form className="pane library-row" onSubmit={save}>
     <button className="library-game" type="button" disabled={!game} onClick={() => game && go('game',game.id)}>
-      {game && <span className="cover"><Sprite sheet="games" index={game.art}/></span>}
+      {game && <span className="cover"><GameIcon game={game}/></span>}
       <strong>{name}</strong>
     </button>
     <label>{l('状态','Status','狀態')}

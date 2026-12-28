@@ -1,14 +1,22 @@
 import type { Language } from '../contexts/LanguageContext';
+import lolIcon from '../assets/games/lol.svg?no-inline';
+import valorantIcon from '../assets/games/valorant.png';
+import cs2Icon from '../assets/games/cs2.png';
+import apexIcon from '../assets/games/apex.png';
+import genshinIcon from '../assets/games/genshin.jpg';
+import ow2Icon from '../assets/games/ow2.png';
+import minecraftIcon from '../assets/games/minecraft.jpg';
+import dota2Icon from '../assets/games/dota2.png';
 
 export const games = [
-  { id: 'lol', art: 0, title: '英雄联盟', tw:'英雄聯盟', en:'League of Legends', genre:'MOBA' },
-  { id: 'valorant', art: 1, title: '无畏契约', tw:'特戰英豪', en:'Valorant', genre:'FPS' },
-  { id: 'cs2', art: 2, title: 'CS2', tw:'CS2', en:'CS2', genre:'FPS' },
-  { id: 'apex', art: 3, title: 'Apex 英雄', tw:'Apex 英雄', en:'Apex Legends', genre:'FPS' },
-  { id: 'genshin', art: 4, title: '原神', tw:'原神', en:'Genshin Impact', genre:'RPG' },
-  { id: 'ow2', art: 5, title: '守望先锋 2', tw:'鬥陣特攻 2', en:'Overwatch 2', genre:'FPS' },
-  { id: 'minecraft', art: 6, title: '我的世界', tw:'Minecraft', en:'Minecraft', genre:'Sandbox' },
-  { id: 'dota2', art: 7, title: 'Dota 2', tw:'Dota 2', en:'Dota 2', genre:'MOBA' },
+  { id: 'lol', icon: lolIcon, title: '英雄联盟', tw:'英雄聯盟', en:'League of Legends', genre:'MOBA' },
+  { id: 'valorant', icon: valorantIcon, title: '无畏契约', tw:'特戰英豪', en:'Valorant', genre:'FPS' },
+  { id: 'cs2', icon: cs2Icon, title: 'CS2', tw:'CS2', en:'CS2', genre:'FPS' },
+  { id: 'apex', icon: apexIcon, title: 'Apex 英雄', tw:'Apex 英雄', en:'Apex Legends', genre:'FPS' },
+  { id: 'genshin', icon: genshinIcon, title: '原神', tw:'原神', en:'Genshin Impact', genre:'RPG' },
+  { id: 'ow2', icon: ow2Icon, title: '守望先锋 2', tw:'鬥陣特攻 2', en:'Overwatch 2', genre:'FPS' },
+  { id: 'minecraft', icon: minecraftIcon, title: '我的世界', tw:'Minecraft', en:'Minecraft', genre:'Sandbox' },
+  { id: 'dota2', icon: dota2Icon, title: 'Dota 2', tw:'Dota 2', en:'Dota 2', genre:'MOBA' },
 ];
 export type Game = typeof games[number];
 const compact = (s: string) => s.toLowerCase().replace(/\s/g, '');

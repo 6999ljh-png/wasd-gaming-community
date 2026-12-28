@@ -3,7 +3,7 @@ import { useHub } from '../contexts/HubContext';
 import { useCommunity } from '../contexts/CommunityContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { gameFor, gameTitle } from '../utils/games';
-import { Portrait, Sprite } from './ui/portrait';
+import { GameIcon, Portrait } from './ui/portrait';
 import { Blank, Back, Copy, Panel, Spinner } from './Surface';
 import { PostFeed } from './PostFeed';
 import { AddFriendButton } from './AddFriendDialog';
@@ -44,7 +44,7 @@ export function PersonalPage() {
         <div className="preferences">{player.gamePreferences?.map(key => {
           const game = gameFor(key);
           return game ? <button key={key} className="mini-game" onClick={() => go('game',game.id)}>
-            <Sprite sheet="games" index={game.art}/>{gameTitle(game,language)}</button>
+            <GameIcon game={game}/>{gameTitle(game,language)}</button>
             : <span className="mini-game" key={key}>{key.toUpperCase()}</span>;
         })}</div>
       </div>

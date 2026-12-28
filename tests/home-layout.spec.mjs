@@ -40,6 +40,33 @@ test('the banner fits the home column without widening the viewport', async ({ p
   }
 });
 
+test('each game has its own local icon on the home page and in the catalog', async ({ page }) => {
+  await page.setViewportSize({ width: 402, height: 667 });
+  await page.goto('https://wasd.test/');
+  const iconsByTitle = async selector => {
+    const cards = page.locator(selector);
+    await expect(cards).toHaveCount(8);
+    return cards.evaluateAll(elements => Promise.all(elements.map(async card => {
+      const image = card.querySelector('img');
+      if (!image) throw Error('Missing game icon for ' + card.innerText);
+      await image.decode();
+      const url = new URL(image.currentSrc);
+      if (url.origin !== location.origin) throw Error('External game icon ' + url);
+      const frame = card.querySelector('.cover, .hub-tile > span').getBoundingClientRect();
+      const rect = image.getBoundingClientRect();
+      if (rect.width > frame.width + 0.5 || rect.height > frame.height + 0.5) {
+        throw Error('Clipped game icon for ' + card.innerText);
+      }
+      return [card.querySelector('strong').textContent, url.pathname];
+    })));
+  };
+  const home = await iconsByTitle('.game-strip .hub-tile');
+  expect(new Set(home.map(([, src]) => src)).size).toBe(8);
+  await page.locator('.game-section .more').click();
+  const catalog = await iconsByTitle('.catalog .game-card');
+  expect(Object.fromEntries(catalog)).toEqual(Object.fromEntries(home));
+});
+
 test('long English navigation labels leave the menu inside the header', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('language', 'en'));
   await page.goto('https://wasd.test/');

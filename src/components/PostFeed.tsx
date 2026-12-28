@@ -2,7 +2,7 @@ import { useLayoutEffect, useState } from 'react';
 import { Bookmark, ChevronDown, Eye, MessageCircle, SquarePen, ThumbsUp, Video, ArrowDownWideNarrow } from 'lucide-react';
 import { type Post, useHub } from '../contexts/HubContext';
 import { categories, type Category, categoryLabel, gameFor, gameTitle, timeAgo } from '../utils/games';
-import { Portrait, Sprite } from './ui/portrait';
+import { GameIcon, Portrait, Sprite } from './ui/portrait';
 import { Blank, Spinner } from './Surface';
 
 export function PostByline({ post }: { post: Post }) {
@@ -16,7 +16,7 @@ export function PostByline({ post }: { post: Post }) {
     </button>
     <time dateTime={post.createdAt}>{timeAgo(post.createdAt, language)}</time>
     {post.gameName && <button className="mini-game" onClick={() => game ? go('game',game.id) : go('tag',post.gameName)}>
-      {game && <Sprite sheet="games" index={game.art}/>}{game ? gameTitle(game,language) : post.gameName}
+      {game && <GameIcon game={game}/>}{game ? gameTitle(game,language) : post.gameName}
     </button>}
   </div>;
 }

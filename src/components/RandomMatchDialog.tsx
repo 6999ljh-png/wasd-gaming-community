@@ -6,7 +6,7 @@ import { useUser } from '../contexts/UserContext';
 import { useDuo, type Options } from '../hooks/useDuo';
 import { MatchingForumFeed } from './MatchingForumFeed';
 import { VirtualLobby } from './VirtualLobby';
-import { Portrait, Sprite } from './ui/portrait';
+import { GameIcon, Portrait } from './ui/portrait';
 import { useHub } from '../contexts/HubContext';
 import { games, gameMatches } from '../utils/games';
 import { queueLink } from '../utils/runtime';
@@ -54,7 +54,7 @@ function Setup({ join, pending }: { join: (settings: Options) => void; pending: 
           {filtered.map(game => (
             <button type="button" key={game.id} aria-pressed={game.id === options.game}
               onClick={() => select({ game: game.id })}>
-              <Sprite sheet="games" index={game.art}/>
+              <GameIcon game={game}/>
               {t('duo.game.' + game.id)}
               {game.id === options.game && <Check size={15} />}
             </button>

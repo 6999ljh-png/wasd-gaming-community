@@ -78,19 +78,29 @@ svg { flex-shrink:0; }
 .toast { pointer-events:none; position:fixed; z-index:110; bottom:34px; left:50%; translate:-50%; max-width:90vw; width:max-content; border:1px solid var(--edge); border-radius:12px; color:var(--ink); background:var(--raised); padding:12px 22px; font-size:14px; box-shadow:var(--shadow); }
 .feed > .animate-spin, .site-main > .animate-spin, .main-column > .animate-spin { margin:32px auto; color:var(--primary); }
 
-/* Original artwork */
-.art { display:block; width:100%; height:100%; background-repeat:no-repeat; background-size:300% 300%; }
+/* Shared artwork sizing */
+.art { display:block; width:100%; height:100%; }
+.art-players, .art-stories { background-repeat:no-repeat; background-size:300% 300%; }
 .art-players { background-image:url('/art/players.webp'); }
-.art-games { background-image:url('/art/games.webp'); }
 .art-stories { background-image:url('/art/stories.webp'); background-size:200% 200%; }
+.game-icon { overflow:hidden; }
+.game-icon img { display:block; width:100%; height:100%; object-fit:contain; }
+.game-icon[data-game="lol"] { background:#071d2b; }
+.game-icon[data-game="valorant"] { background:#101b25; }
+/* The official landscape PNG has transparent margins on both sides of the mark. */
+.game-icon[data-game="valorant"] img { object-fit:cover; }
+.game-icon[data-game="ow2"] { background:#edf1f4; }
+.game-icon[data-game="ow2"] img { padding:8%; }
+.game-icon[data-game="dota2"] { background:#17171a; }
+.game-icon[data-game="dota2"] img { padding:6%; }
 .portrait { position:relative; display:inline-grid; place-items:center; flex-shrink:0; border-radius:50%; background:linear-gradient(135deg,#7460fa,#ab4ac1); color:white; }
 .portrait .art, .portrait img, .portrait b { grid-area:1/1; width:100%; height:100%; border-radius:50%; object-fit:cover; display:grid; place-items:center; }
 .portrait i { position:absolute; width:30%; height:30%; border:2px solid var(--surface); bottom:-1px; right:-1px; border-radius:50%; background:#81879d; }
 .portrait i.online { background:#3ddba0; }
 .cover, .hub-tile > span, .post-thumb, .article-scene { display:block; position:relative; overflow:hidden; background:var(--raised); border-radius:12px; }
 .cover { aspect-ratio:1; flex-shrink:0; }
-:is(.cover,.hub-tile,.post-thumb,.article-scene,.event-poster) .art { scale:1.014; transition:scale .3s ease; }
-:is(.hub-tile,.post-thumb,.game-card):hover .art { scale:1.08; }
+:is(.post-thumb,.article-scene,.event-poster) .art { scale:1.014; transition:scale .3s ease; }
+.post-thumb:hover .art { scale:1.08; }
 
 /* Top navigation */
 .topbar { position:sticky; z-index:35; top:0; background:var(--header); border-bottom:1px solid var(--line); backdrop-filter:blur(16px); }

@@ -2,7 +2,7 @@ import { ArrowRight, CalendarDays, ChevronRight, Flame, Gamepad2, Trophy, UsersR
 import { useHub } from '../contexts/HubContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { games, gameTitle } from '../utils/games';
-import { Portrait, Sprite } from './ui/portrait';
+import { GameIcon, Portrait, Sprite } from './ui/portrait';
 import { FriendsSidebar } from './FriendsSidebar';
 import { Panel } from './Surface';
 import { PostFeed } from './PostFeed';
@@ -16,7 +16,7 @@ export function GameStrip() {
     </div>
     <div className="game-strip">{games.map(game =>
       <button className="hub-tile" key={game.id} onClick={() => go('game',game.id)}>
-        <span><Sprite sheet="games" index={game.art}/></span>
+        <span><GameIcon game={game}/></span>
         <strong>{gameTitle(game,language)}</strong>
       </button>)}
     </div>
