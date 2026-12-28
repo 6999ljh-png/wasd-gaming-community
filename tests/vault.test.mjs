@@ -58,7 +58,7 @@ test('a damaged or misbound archive, unknown application table or missing migrat
   assert.equal(store.size,1);
 });
 
-for(const count of [12,16,20])test(`a ${count}-migration database can be cloned and upgraded without changing its original history`,async()=>{
+for(const count of [12,16,20,21])test(`a ${count}-migration database can be cloned and upgraded without changing its original history`,async()=>{
   const {env}=await vaultFixture();
   env.DB=bindings({empty:true}).DB;
   await migrate(env.DB,plan.slice(0,count));
@@ -68,7 +68,7 @@ for(const count of [12,16,20])test(`a ${count}-migration database can be cloned 
   db.exec("INSERT INTO posts(id,author,category,game,title,content,images,tags,video,created) VALUES('b','a','team','CS2','双排','一起玩吧','[]','[]','',1)");
   db.exec("INSERT INTO comments(id,post,author,content,created) VALUES('c','b','a','收到',2)");
   db.exec("INSERT INTO seats(player,ticket,game,mode,mic,joined,heartbeat) VALUES('a','ticket','cs2','casual',1,1,1)");
-  if(count===20)db.exec(`
+  if(count>=20)db.exec(`
     INSERT INTO players(id,login_key,password_hash,name,avatar,created,seen) VALUES('host','host','fixture','队长','',1,1);
     INSERT INTO sessions(token_hash,player,expires) VALUES('login','host',9999999999999);
     INSERT INTO squads(id,owner,owner_session,game,mode,region,capacity,require_mic,hidden,code,created,expires)
@@ -87,11 +87,14 @@ for(const count of [12,16,20])test(`a ${count}-migration database can be cloned 
   // Run the same upgrade in place with a pre-existing queue ticket.
   assert.equal(await migrate(env.DB,plan),plan.length-count);
   assert.equal(db.prepare("SELECT count(*) AS n FROM seats WHERE ticket='ticket' AND style='any' AND language='any'").get().n,1);
-  if(count===20){
+  if(count>=20){
     const room=db.prepare("SELECT * FROM squads WHERE id='current'").get();
     assert.equal(room.code,'TEST');
     assert.equal(room.recruit_post,null);
     assert.equal(room.recruit_offer,null);
+    assert.equal(room.duo,0);
+    assert.equal(room.rules,'{}');
+    assert.equal(room.rally_post,null);
     assert.equal(db.prepare("SELECT room FROM squad_members WHERE player='host'").get().room,'current');
     assert.equal(target.DB.db.prepare('SELECT count(*) n FROM squads').get().n,0);
   }
@@ -99,7 +102,7 @@ for(const count of [12,16,20])test(`a ${count}-migration database can be cloned 
     assert.equal(await migrate(upgraded,plan),0);
     const check=upgraded.db;
     assert.equal(check.prepare("SELECT name FROM players WHERE id='a' AND allow_follows=1").get().name,'玩家');
-    assert.equal(check.prepare("SELECT content FROM posts WHERE id='b' AND edited IS NULL").get().content,'一起玩吧');
+    assert.equal(check.prepare("SELECT content FROM posts WHERE id='b' AND edited IS NULL AND studio_key IS NULL AND auto_title=0").get().content,'一起玩吧');
     assert.equal(check.prepare("SELECT content FROM comments WHERE post='b' AND mentioned IS NULL AND reply_to IS NULL").get().content,'收到');
     assert.deepEqual(check.prepare('PRAGMA foreign_key_check').all(),[]);
   }
@@ -193,5 +196,34 @@ test('community restore keeps authorship, follows, comment replies, likes, progr
   const progress=db.prepare('SELECT * FROM player_progress WHERE player=?').get(id);
   assert.equal(progress.bonus,10);
   assert.equal(progress.title,'debut');
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+
+test('game wishes, draft revisions and scheduled seats restore with the right owners and no login or room grant',async()=>{
+  const {env}=await vaultFixture(),a=visitor(env),b=visitor(env);
+  const {id}=await a.ask('/session/signup',credentials);
+  const guest=await b.ask('/session/signup',{...credentials,email:'peer9',name:'Peer'});
+  await a.ask('/games/wishes',{title:'胡闹厨房 2',support:true});
+  const draft={game:'itt',content:'尚未发布',type:'team'};
+  const {ref}=await a.ask('/drafts',{draft});
+  await a.ask('/drafts',{draft,ref});
+  const {post}=await a.ask('/posts',{type:'team',gameName:'双人成行',studioKey:crypto.randomUUID(),
+    rally:{starts:Date.now()+3600000,rules:{platform:'pc',chapter:'fresh'},region:'any',
+      mode:'casual',capacity:2,requireMic:false,approval:false}});
+  await b.ask('/posts/'+post.id+'/rally',{action:'reserve',mic:false,offer:post.rally.offer});
+  const saved=await archive(env,'manual','1'.repeat(40));
+  assert(saved.checked);
+  const target=bindings({empty:true});
+  await restoreEmpty(env,target.DB,(await latestArchive(env)).key,plan);
+  const db=target.DB.db;
+  const row=q=>db.prepare(q).get();
+  assert.equal(row('SELECT player FROM game_wishes').player,id);
+  assert.equal(row('SELECT player FROM post_drafts WHERE revision=2').player,id);
+  assert.equal(JSON.parse(row('SELECT payload FROM post_drafts').payload).content,'尚未发布');
+  assert.equal(row('SELECT player FROM rally_seats WHERE approved=1').player,guest.id);
+  assert.equal(row('SELECT post FROM rallies WHERE launched=0').post,post.id);
+  assert.equal(row('SELECT author FROM posts WHERE studio_digest IS NOT NULL').author,id);
+  assert.equal(row('SELECT COUNT(*) AS n FROM sessions').n,0);
+  assert.equal(row('SELECT COUNT(*) AS n FROM squad_members').n,0);
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
 });

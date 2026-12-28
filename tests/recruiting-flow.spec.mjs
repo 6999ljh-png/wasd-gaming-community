@@ -59,7 +59,7 @@ test('a public captain links an existing post, retains a private draft across na
     await expect(btn(b,'前往组队大厅')).toBeVisible();
     await expect(b.locator('.post-link')).toHaveCount(0);
     await btn(b.locator('main'),'发布新帖').click();
-    await expect(b.locator('.write-sheet').getByLabel('分类')).toHaveValue('team');
+    await expect(btn(b.locator('.studio-types'),'找搭子')).toHaveAttribute('aria-pressed','true');
   });
 });
 

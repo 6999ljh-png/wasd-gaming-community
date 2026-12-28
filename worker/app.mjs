@@ -1,3 +1,5 @@
+import {mountDrafts} from './drafts.mjs';
+import {mountGameHubs} from './game-hubs.mjs';
 import {mountGrowth} from './growth.mjs';
 import {mountConnections} from './connections.mjs';
 import { incident } from './operations.mjs';
@@ -87,6 +89,8 @@ mountGrowth(app);
 mountModeration(app);
 mountMatch(app);
 mountSquads(app);
+mountGameHubs(app);
+mountDrafts(app);
 mountParty(app);
 mountPlayers(app);
 mountConnections(app);

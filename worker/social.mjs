@@ -143,6 +143,8 @@ export function mountSocial(app) {
       stmt(db,'DELETE FROM notices WHERE (actor=? AND recipient=?) OR (actor=? AND recipient=?)',peer,uid,uid,peer),
       forgetPair(db,uid,peer),
       ...separateSquad(db,uid,peer),
+      stmt(db,`DELETE FROM rally_seats WHERE (player=? AND post IN (SELECT id FROM posts WHERE author=?))
+        OR (player=? AND post IN (SELECT id FROM posts WHERE author=?))`,uid,peer,peer,uid),
       stmt(db,'DELETE FROM match_pauses WHERE (player=? AND peer=?) OR (player=? AND peer=?)',uid,peer,peer,uid),
       stmt(db,'DELETE FROM follows WHERE (player=? AND author=?) OR (player=? AND author=?)',uid,peer,peer,uid),
       ...evict(db,uid,peer)

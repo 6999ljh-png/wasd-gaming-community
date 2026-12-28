@@ -1,7 +1,7 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { BookOpen, Check, ChevronRight, Gamepad2, UsersRound, Library, Plus, Search, SquarePen, Trash2, Zap } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { BookOpen, Check, ChevronRight, Gamepad2, UsersRound, Plus, SquarePen, Trash2, Zap } from 'lucide-react';
 import { useHub, type LibraryItem } from '../contexts/HubContext';
-import { games, gameFor, gameTitle, gameMatches } from '../utils/games';
+import { games, gameFor, gameTitle, genreLabel } from '../utils/games';
 import { GameIcon } from './ui/portrait';
 import { Back, Blank, Panel, Spinner } from './Surface';
 import { PostFeed } from './PostFeed';
@@ -19,44 +19,14 @@ export function GamePicker({ game, onChange, optional = false }: {
   </label>;
 }
 
-export function GamesPage() {
-  const { go, api, front, language, l, member, library } = useHub();
-  const [counts,setCounts]=useState<{game:string;n:number}[]>([]);
-  useEffect(()=>{
-    let active=true;
-    void api<{counts:typeof counts}>('/forum/counts').then(r=>{if(active)setCounts(r.counts);}).catch(()=>{});
-    return ()=>{active=false;};
-  },[api,front]);
-  const [search,setSearch] = useState('');
-  const found = games.filter(g => gameMatches(g,search));
-  return <div className="main-column">
-    <div className="page-title">
-      <h1>{l('游戏分区','Game hubs','遊戲分區')}</h1>
-      <button className="btn soft" onClick={() => member(() => go('library'))}>
-        <Library size={16}/>{l('我的游戏库','My games','我的遊戲庫')}</button>
-    </div>
-    <label className="search-input"><Search size={18}/><input type="search" value={search}
-      onChange={e => setSearch(e.target.value)} placeholder={l('搜索游戏名称或类型','Search name or genre','搜尋遊戲名稱或類型')}/></label>
-    <div className="catalog">{found.map(g =>
-      <button key={g.id} className="pane game-card" onClick={() => go('game',g.id)}>
-        <span className="cover"><GameIcon game={g}/>
-          {library.some(item => gameFor(item.gameId)?.id === g.id) && <span className="saved-flag"><Check size={16}/></span>}
-        </span>
-        <strong>{gameTitle(g,language)}</strong>
-        <span>{g.genre} · {counts.filter(row=>gameFor(row.game)?.id===g.id).reduce((n,r)=>n+r.n,0)} {l('篇帖子','posts','篇貼文')}<ChevronRight size={16}/></span>
-      </button>)}
-    </div>
-    {!found.length && <Blank>{l('没有找到相关游戏。','No matching games.','找不到相關遊戲。')}</Blank>}
-  </div>;
-}
+export {GameDirectory as GamesPage} from './GameCatalog';
 
 export function GamePage() {
   const { id, go, library, setGame, open, language, l, busy } = useHub();
   const game = gameFor(id);
   if (!game) return <Blank action={<Back fallback={() => go('games')}/>}>{l('分区不存在。','Game not found.','分區不存在。')}</Blank>;
   const scope=new URLSearchParams();
-  const aliases=['csgo','cs:go','overwatch','守望先锋','瓦罗兰特','瓦洛兰特'].filter(x=>gameFor(x)?.id===game.id);
-  for(const name of new Set([game.title,game.id,game.en,game.tw,...aliases]))scope.append('game',name);
+  scope.set('game',game.id);
   const saved = library.find(item => gameFor(item.gameId)?.id === game.id);
   return <div className="with-rail">
     <div className="main-column">
@@ -66,7 +36,7 @@ export function GamePage() {
       </div>
       <Panel className="game-hero">
         <span className="cover"><GameIcon game={game}/></span>
-        <div><small>{game.genre}</small><h1>{gameTitle(game,language)}</h1>
+        <div><small>{genreLabel(game,language)}</small><h1>{gameTitle(game,language)}</h1>
           <div className="game-actions">
             <button className="btn solid" onClick={() => open('match',game.id)}><Zap size={16} fill="currentColor"/>{l('匹配队友','Find a duo','配對隊友')}</button>
             <button className="btn soft" disabled={busy.includes('game-' + game.id)}

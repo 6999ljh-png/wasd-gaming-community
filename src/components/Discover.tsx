@@ -60,6 +60,13 @@ export function NotificationsDialog() {
     leave:l('取消了报名','left your event','取消了報名'),
     cancel:l('取消了你参加的活动','cancelled your event','取消了你參加的活動'),
     follow:l('关注了你','followed you','關注了你'),
+    post_mention:l('在帖子里提到了你','mentioned you in a post','在貼文中提及你'),
+    rally_apply:l('申请加入你的队伍','applied to your team','申請加入你的隊伍'),
+    rally_reserved:l('预约了你的队伍','reserved a place','預約了你的隊伍'),
+    rally_approved:l('同意了你的入队申请','approved your request','同意了你的入隊申請'),
+    rally_declined:l('已取消你的申请或留位','released your request or seat','已取消你的申請或留位'),
+    rally_closed:l('结束了招募，申请和留位已取消','closed recruitment. Requests and reservations were released','結束了招募，申請和留位已取消'),
+    rally_open:l('已开队，点这里进队','opened a squad. Tap to join','已開隊，點這裡入隊'),
     mention:l('在评论中提到了你','mentioned you','在留言中提及你'),
     comment_like:l('赞了你的评论','liked your comment','給你的留言按讚'),
     reply:l('回复了你的评论','replied to your comment','回覆了你的留言'),
@@ -70,8 +77,8 @@ export function NotificationsDialog() {
     {key:'discussion',name:l('评论与提及','Discussion','留言與提及')},{key:'likes',name:l('赞','Likes','讚')},
     {key:'people',name:l('关注','Follows','關注')},{key:'events',name:l('活动','Events','活動')}
   ];
-  const matches=(n:Notice,k:string)=>k==='all'||(k==='new'?!n.read:k==='discussion'?['comment','reply','mention'].includes(n.type):
-    k==='likes'?['like','comment_like'].includes(n.type):k==='people'?n.type==='follow':['join','cancel','leave'].includes(n.type));
+  const matches=(n:Notice,k:string)=>k==='all'||(k==='new'?!n.read:k==='discussion'?['comment','reply','mention','post_mention'].includes(n.type):
+    k==='likes'?['like','comment_like'].includes(n.type):k==='people'?n.type==='follow':n.type.startsWith('rally_')||['join','cancel','leave'].includes(n.type));
   const filtered=notes.filter(n=>matches(n,filter));
   function read(note?: Notice) {
     void run('read',async () => {

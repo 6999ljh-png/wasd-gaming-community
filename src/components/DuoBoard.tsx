@@ -1,3 +1,4 @@
+import {RuleFields,RuleText} from './GameRules';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {ArrowRight,ArrowUpRight,ChartNoAxesColumn,ChevronDown,Coffee,Gamepad2,Globe2,LayoutGrid,
   LockKeyhole,MessageSquareText,Mic,MicOff,Plus,Radio,RefreshCw,SearchX,ShieldCheck,Swords,UsersRound,Zap} from 'lucide-react';
@@ -135,6 +136,7 @@ function Details({entry}:{entry:Listing}){
       <div><strong>{gameTitle(gameFor(game)!,language)}</strong><small><Globe2 size={13}/>{region==='any'?l('区服不限','Any server','不限區服'):names[region]}</small></div>
       <span className={'board-mode '+mode}><Icon size={14}/>{t('duo.'+mode)}</span>
     </div>
+    <RuleText game={entry.game} rules={entry.rules}/>
     <div className="board-specs">
       <span><Audio size={15}/>{sameMic?
         mic?l('只找能开麦的','Mic required','只找能開麥的'):l('只找不开麦的','No voice chat','只找不開麥的'):
@@ -154,7 +156,9 @@ function JoinListing({entry,server,unavailable,close,reload}:{
   const [options,change]=useState(()=>{
     const prefs=readPrefs(user!.id,entry.game);
     const region=entry.region!=='any'?entry.region:server!=='any'?server:prefs.region;
-    return {...prefs,region,game:entry.game,mode:entry.mode};
+    const rules={...entry.rules};
+    delete rules.lane;
+    return {...prefs,region,game:entry.game,mode:entry.mode,rules};
   });
   const [pending,setPending]=useState(false);
   const [error,setError]=useState('');
@@ -205,6 +209,7 @@ function JoinListing({entry,server,unavailable,close,reload}:{
             </select>
           </label>
         </div>
+        <RuleFields game={entry.game} rules={options.rules} change={rules=>change({...options,rules})}/>
         <Voice mic={options.mic} onChange={mic=>change({...options,mic})}/>
         {!entry.sameMic&&options.mic!==entry.mic&&<label className="board-strict">
           <input type="checkbox" checked={options.sameMic} onChange={e=>change({...options,sameMic:e.target.checked})}/>
@@ -261,7 +266,7 @@ export function DuoBoard(){
     </div>
     <nav className="squad-tabs">
       <button aria-current="page"><UsersRound size={16}/>{l('双排','Duos','雙排')}</button>
-      <button onClick={()=>go('squads',filters.game)}><Gamepad2 size={16}/>{l('多人组队','Squads','多人組隊')}<small>3–5</small></button>
+      <button onClick={()=>go('squads',filters.game)}><Gamepad2 size={16}/>{l('多人组队','Squads','多人組隊')}<small>2–5</small></button>
     </nav>
     {!user?<section className="pane board-blank">
       <div className="board-beacon"><LockKeyhole size={27}/></div>

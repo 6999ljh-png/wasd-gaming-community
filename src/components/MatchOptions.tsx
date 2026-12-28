@@ -1,3 +1,4 @@
+import {RuleFields,RuleText} from './GameRules';
 import {Languages,Gamepad2,ChevronDown,Globe2,ChartNoAxesColumn,Mic,MicOff} from 'lucide-react';
 import {useLanguage} from '../contexts/LanguageContext';
 import type {Options,Room} from '../hooks/useDuo';
@@ -19,6 +20,11 @@ export function useDuoLabels(){
 export function MatchOptions({value,onChange}:{value:Options;onChange:(changes:Partial<Options>)=>void}){
   const {l,skills,names,focus,speech}=useDuoLabels();
   return <div className="duo-preferences">
+    <label className="voice-check">
+      <input type="checkbox" checked={value.sameMic} onChange={e=>onChange({sameMic:e.target.checked})}/>
+      {value.mic?l('只匹配能开麦的队友','Only match with voice chat','只配對能開麥的隊友'):
+        l('只匹配不开麦的队友','Only match without voice chat','只配對不開麥的隊友')}
+    </label>
     <div className="duo-choices">
       <label><span><Globe2 size={15}/>{l('游戏区服','Server','遊戲區服')}</span>
         <select value={value.region} aria-label={l('游戏区服','Server','遊戲區服')} onChange={e=>onChange({region:e.target.value as Region})}>
@@ -31,11 +37,7 @@ export function MatchOptions({value,onChange}:{value:Options;onChange:(changes:P
         </select><ChevronDown size={15}/>
       </label>
     </div>
-    <label className="voice-check">
-      <input type="checkbox" checked={value.sameMic} onChange={e=>onChange({sameMic:e.target.checked})}/>
-      {value.mic?l('只匹配能开麦的队友','Only match with voice chat','只配對能開麥的隊友'):
-        l('只匹配不开麦的队友','Only match without voice chat','只配對不開麥的隊友')}
-    </label>
+    <RuleFields game={value.game} rules={value.rules} change={rules=>onChange({rules})}/>
     <details className="duo-extra">
       <summary>{l('玩法与语言偏好','Play style & language','玩法與語言偏好')}
         {[value.style&&value.style!=='any'&&focus[value.style],value.language&&value.language!=='any'&&speech[value.language]].filter(Boolean).map(v=><b key={String(v)}>{v}</b>)}
@@ -64,7 +66,7 @@ export function SearchPreferences({value,elapsed}:{value:Options;elapsed:number}
     value.style&&value.style!=='any'&&focus[value.style],value.language&&value.language!=='any'&&speech[value.language],
     value.skill?skills[value.skill]:'',value.sameMic?(value.mic?l('只开麦','Voice only','限開麥'):l('不开麦','No voice','不開麥')):''].filter(Boolean);
   return <div className="duo-progress">
-    <div>{details.join(' · ')}</div>
+    <div>{details.join(' · ')}</div><RuleText game={value.game} rules={value.rules}/>
     {value.skill>0&&<small role="status">{elapsed<12?l('优先同水平队友','Prioritizing similar skill','優先配對同程度隊友'):
       elapsed<30?l('开始匹配相邻水平','Including nearby skill levels','開始配對相近程度'):
       l('已开放所有熟练度','All skill levels now eligible','已開放所有程度')}</small>}
@@ -75,9 +77,14 @@ export function PairDetails({room}:{room:Room}){
   const {l,skills,names,focus,speech}=useDuoLabels();
   const region=room.region==='any'?room.opponent.region:room.region;
   const sameMic=room.mic===room.opponent.mic;
-  if(!region||region==='any'&&!room.opponent.skill&&!room.sameMic&&!room.opponent.style&&!room.opponent.language)return null;
+  if(!region||!room.rules&&!room.opponent.rules&&region==='any'&&!room.opponent.skill&&!room.sameMic&&!room.opponent.style&&!room.opponent.language)return null;
   const Voice=room.opponent.mic?Mic:MicOff;
+  const {lane:mine,...selfRules}=room.rules||{};
+  const {lane:theirs,...peerRules}=room.opponent.rules||{};
   return <div className="pair-details">
+    <RuleText game={room.game} rules={{...selfRules,...peerRules}}/>
+    {mine&&<span>{l('我','Me','我')} · <RuleText game={room.game} rules={{lane:mine}}/></span>}
+    {theirs&&<span>{l('队友','Peer','隊友')} · <RuleText game={room.game} rules={{lane:theirs}}/></span>}
     {region!=='any'&&<span><Globe2 size={14}/>{names[region]}</span>}
     {!!room.opponent.skill&&<span><ChartNoAxesColumn size={14}/>
       {room.skill===room.opponent.skill?l('水平相近','Similar skill','程度相近'):l('队友 · ','Peer · ','隊友 · ')+skills[room.opponent.skill]}</span>}

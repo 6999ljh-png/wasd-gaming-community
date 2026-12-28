@@ -1,151 +1,253 @@
+import {useEffect,useRef,useState,type FormEvent} from 'react';
+import {AtSign,BookOpen,Check,ChevronLeft,Cloud,Eye,Files,Hash,Image as ImageIcon,Link,MessageSquare,Send,Smile,Users,Video,X} from 'lucide-react';
+import {useHub,type Post} from '../contexts/HubContext';
+import {useCommunity} from '../contexts/CommunityContext';
+import {useTeam} from '../contexts/DuoContext';
+import {gameFor,gameTitle,maxTeam} from '../utils/games';
+import {newPlan,displayTime,type DetailCard,type RallyCard} from '../utils/rally';
+import {cleanCopy,editCopy,fresh,hasContent,restore,tagsOf,type DraftRef,type EditorDraft,type SavedDraft} from '../utils/studio';
+import {CommunityError} from '../utils/communityApi';
+import {useBotCheck} from './BotCheck';
 import {contentProblem} from './ContentChecks';
-import { useEffect, useState, type FormEvent } from 'react';
-import { ImagePlus, Link, Send, X } from 'lucide-react';
-import { useHub, type Post } from '../contexts/HubContext';
-import { categoryLabel, categories, gameFor, gameTitle } from '../utils/games';
-import { useBotCheck } from './BotCheck';
-import { CommunityError } from '../utils/communityApi';
-import { Sheet, Spinner } from './Surface';
-import { GamePicker } from './GamePages';
+import {Sheet,Spinner} from './Surface';
+import {GamePicker} from './GamePages';
+import {useOrderedGames} from './GameCatalog';
+import {DraftBox} from './DraftBox';
+import {PhotoEditor} from './PhotoEditor';
+import {PlanSummary,RallyPlan} from './RallyPlan';
+import {Portrait} from './ui/portrait';
 
-const accepted = ['image/jpeg','image/png','image/webp','image/gif'];
-const maxSize = 5 * 1024 * 1024;
-function imageData(file:File) {
-  return new Promise<string>((resolve,reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = reader.onabort = () => reject(reader.error);
-    reader.readAsDataURL(file);
+export function CreatePostDialog(){
+  const {close,user}=useHub();
+  return <PostStudio key={user?.id} close={close}/>;
+}
+
+export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
+  const {user,api,preferred,page,id,language,l,go,refresh,setPosts,errorText,notify}=useHub();
+  const {friends,squad,refreshParty}=useCommunity();
+  const {active,outgoing}=useTeam();
+  const games=useOrderedGames();
+  const game=gameFor(preferred||(page==='game'?id:''))?.id||'';
+  const squadPost=!initial&&page==='squads'&&!!game;
+  const scope='wasd-draft-'+user?.id+(squadPost?'/squad/'+game:'');
+  const feed=page==='forum'||page==='game'||page==='home'?history.state?.feed?.category||id:'';
+  const category=squadPost?'team':['guide','team','highlight'].includes(feed)?feed:'discussion';
+  const [draft,set]=useState<EditorDraft>(()=>{
+    if(initial)return editCopy(initial);
+    const defaults=fresh(game,category);
+    if(category==='team'&&game&&!squadPost)defaults.plan=newPlan(game);
+    return restore(scope,defaults);
   });
-}
-
-export function ImagePicker({ avatar = false, limit, add, setWorking, disabled }: {
-  avatar?:boolean; limit:number; add:(images:string[]) => void; setWorking:(state:boolean) => void; disabled:boolean;
-}) {
-  const { l, api } = useHub();
-  const [failure,setFailure] = useState('');
-  async function change(files:File[]) {
-    if (!files.length) return;
-    if (files.length > limit || files.some(f => !accepted.includes(f.type) || f.size > maxSize || f.size === 0)) {
-      return setFailure(l('请检查图片数量和格式，每张不超过 5 MB。','Check image count and type. Maximum 5 MB each.','請檢查圖片數量和格式，每張不超過 5 MB。'));
-    }
-    setWorking(true); setFailure('');
-    try {
-      const saved = [];
-      for (const file of files) {
-        const { url } = await api<{url:string}>(avatar ? '/upload/avatar' : '/upload/post-image',{image:await imageData(file)});
-        saved.push(url);
-      }
-      add(saved);
-    } catch {
-      setFailure(l('图片上传失败，请更换图片或重试。','Upload failed. Try another image.','圖片上傳失敗，請更換圖片或重試。'));
-    } finally { setWorking(false); }
+  const [error,warn]=useState(''),[posting,send]=useState(false),[uploading,upload]=useState(false),[saving,save]=useState(false);
+  const [box,openBox]=useState(false),[preview,view]=useState(false),[savedLocal,local]=useState(true);
+  const [emoji,emotes]=useState(false),[withLink,link]=useState(!!draft.videoUrl),[withMention,at]=useState(!!draft.mention);
+  const bot=useBotCheck(initial?null:'post');
+  const root=useRef<HTMLFormElement>(null),content=useRef<HTMLTextAreaElement>(null);
+  const busy=posting||uploading||saving;
+  const locked=!!initial&&(initial.planned||initial.recruitment||squad?.recruitment===initial.id);
+  const team=draft.type==='team',guide=draft.type==='guide',g=gameFor(draft.game);
+  const plan=team&&!initial&&!squadPost&&g?draft.plan:undefined;
+  const immediate=!!plan&&plan.starts===null;
+  const occupied=!!(squad||active||outgoing);
+  const title=plan&&g?gameTitle(g,language)+' · '+plan.capacity+l(' 人找搭子',' players',' 人找隊友'):'';
+  const headline=draft.title.trim()||title;
+  const hasBody=!!(draft.content.trim()||draft.videoUrl.trim()||draft.images.length||plan||initial?.planned);
+  const allow=hasBody&&(!guide||!!(draft.title.trim()&&draft.content.trim()));
+  const changed=hasContent(draft)&&(!draft.ref||!!draft.dirty);
+  const patch=(changes:Partial<EditorDraft>)=>{warn('');set(d=>({...d,...changes,dirty:true}));};
+  const tagList=tagsOf(draft.tags);
+  const mentioned=initial?.mention||friends.find(f=>f.id===draft.mention);
+  const modes=[
+    {id:'discussion',label:l('发动态','Post','發動態'),Icon:MessageSquare},
+    {id:'team',label:l('找搭子','Team up','找隊友'),Icon:Users},
+    {id:'highlight',label:l('晒高光','Highlight','曬精彩'),Icon:ImageIcon},
+    {id:'guide',label:l('写攻略','Guide','寫攻略'),Icon:BookOpen}
+  ];
+  useEffect(()=>{
+    if(initial)return;
+    try{
+      if(hasContent(draft))sessionStorage.setItem(scope,JSON.stringify(draft));else sessionStorage.removeItem(scope);
+      local(true);
+    }catch{local(false);}
+  },[scope,draft,initial]);
+  function switchMode(type:string){
+    if(type===draft.type)return;
+    const next=type==='team'&&!initial?(draft.game||games[0].id):draft.game;
+    patch({type,game:next,plan:type==='team'&&!initial?(draft.plan||newPlan(next)):undefined});
   }
-  return <>
-    <label className="btn soft file-picker">
-      <ImagePlus size={17}/>{avatar ? l('上传头像','Upload avatar','上傳頭像') : l('添加图片','Add images','加入圖片')}
-      <input type="file" accept={accepted.join(',')} disabled={disabled || limit === 0} multiple={!avatar}
-        onChange={e => { void change(Array.from(e.target.files || [])); e.target.value = ''; }}/>
-    </label>
-    {failure && <small role="alert" className="form-error">{failure}</small>}
-  </>;
-}
-
-interface Draft {
-  title:string; content:string; tags:string; game:string; type:string; videoUrl:string; images:string[];
-}
-function readDraft(key:string, game:string, type:string): Draft {
-  const empty:Draft = { title:'',content:'',tags:'',game,type,videoUrl:'',images:[] };
-  try { return JSON.parse(sessionStorage.getItem(key) || 'null') || empty; }
-  catch { return empty; }
-}
-
-export function CreatePostDialog() {
-  const { user, api, preferred, page, id, language, l, go, close, refresh, errorText } = useHub();
-  const game = gameFor(preferred || (page === 'game' ? id : ''))?.id || '';
-  // A new squad post must never replace an unrelated unfinished draft.
-  const recruiting=page==='squads'&&!!game;
-  const scope = 'wasd-draft-'+user?.id+(recruiting?'/squad/'+game:'');
-  const inTeams=page==='forum'&&(history.state?.feed?.category??id)==='team';
-  const [draft,setDraft] = useState(() => readDraft(scope,game,recruiting||inTeams?'team':'discussion'));
-  const [posting,setPosting] = useState(false);
-  const [uploading,setUploading] = useState(false);
-  const [error,setError] = useState('');
-  const [withLink,setWithLink] = useState(!!draft.videoUrl);
-  const bot=useBotCheck('post');
-  const busy = uploading || posting;
-  useEffect(() => {
-    try {
-      if (draft.title || draft.content || draft.tags || draft.videoUrl || draft.images.length) sessionStorage.setItem(scope,JSON.stringify(draft));
-      else sessionStorage.removeItem(scope);
-    } catch { /* Posting is still available when storage is full. */ }
-  },[draft,scope]);
-  const patch = (next:Partial<Draft>) => setDraft(prev => ({...prev,...next}));
-  async function publish(e:FormEvent) {
+  function attach(next:string){
+    patch({game:next,plan:!team||initial||!next?undefined:{...(plan||newPlan(next)),rules:{},
+      capacity:Math.min(plan?.capacity||3,maxTeam(next))}});
+  }
+  function insert(value:string){
+    const field=content.current;
+    const a=field?.selectionStart??draft.content.length,b=field?.selectionEnd??a;
+    if(draft.content.length-b+a+value.length>5000)return;
+    patch({content:draft.content.slice(0,a)+value+draft.content.slice(b)});
+    requestAnimationFrame(()=>{field?.focus();field?.setSelectionRange(a+value.length,a+value.length);});
+  }
+  function load(row?:SavedDraft){
+    if(row){
+      const {value,...ref}=row;
+      set({...fresh(),...value,ref,dirty:false});
+    }else set(fresh(game));
+    openBox(false);view(false);emotes(false);at(!!row?.value.mention);link(!!row?.value.videoUrl);warn('');
+    requestAnimationFrame(()=>root.current?.scrollIntoView({block:'start'}));
+  }
+  async function store(){
+    if(busy||!changed)return;
+    save(true);warn('');
+    try{
+      const {ref}=await api<{ref:DraftRef}>('/drafts',{draft:cleanCopy(draft),ref:draft.ref});
+      set(d=>({...d,ref,dirty:false}));
+      notify(l('已同步到草稿箱','Saved to drafts','已同步至草稿匣'));
+    }catch(e){
+      const status=e instanceof CommunityError?e.status:0;
+      warn(status===409?l('云端草稿已变更。再次保存将另存一份。','Draft changed. Save again to make a copy.','雲端草稿已變更，再次儲存將另存新檔。'):
+        status===429?l('最多 12 篇草稿。请清理草稿或稍后重试。','Limit of 12 drafts. Remove a draft or try later.','最多 12 篇，請清理草稿或稍後重試。'):
+        status===403?l('有图片已过期，请重新添加。','Replace expired photos.','圖片已過期，請重新加入。'):errorText);
+      if(status===409)set(d=>({...d,ref:undefined,studioKey:crypto.randomUUID(),dirty:true}));
+    }finally{save(false);}
+  }
+  function valid(){
+    if(tagList.length>5||tagList.some(t=>t.length>20))return l('最多 5 个标签，每个不超过 20 个字。','Use up to 5 tags, 20 characters each.','最多 5 個標籤，每個不超過 20 個字。');
+    if(draft.videoUrl.trim()&&!/^https:\/\//.test(draft.videoUrl.trim()))return l('请使用 HTTPS 视频链接。','Use an HTTPS video URL.','請使用 HTTPS 影片連結。');
+    if(plan?.starts!=null&&(plan.starts<Date.now()-59000||plan.starts>Date.now()+604800000))return l('请重新选择未来 7 天内的时间。','Choose a time in the next 7 days.','請重新選擇未來 7 天內的時間。');
+    return '';
+  }
+  const submit=initial?l('保存修改','Save changes','儲存修改'):immediate?l('发布并开队','Post & open','發佈並開隊'):l('发布','Publish','發佈');
+  async function publish(e:FormEvent){
     e.preventDefault();
-    if (busy || bot.pending || !draft.title.trim() || !draft.content.trim()) return;
-    const tags = [...new Set(draft.tags.split(/[\s,#，、]+/).filter(Boolean))];
-    if (tags.length > 5 || tags.some(tag => tag.length > 20)) return setError(l('最多 5 个标签，每个不超过 20 个字。','Use at most 5 tags, 20 characters each.','最多 5 個標籤，每個不超過 20 個字。'));
-    if (draft.videoUrl && !draft.videoUrl.startsWith('https://')) return setError(l('请使用 HTTPS 链接。','Please use HTTPS.','請使用 HTTPS 連結。'));
-    setPosting(true); setError('');
-    try {
-      const { post } = await api<{post:Post}>('/posts',{
-        title:draft.title.trim(),content:draft.content.trim(),gameName:gameFor(draft.game)?.title || '',type:draft.type,
-        images:draft.images,tags,videoUrl:draft.videoUrl.trim(),turnstile:bot.turnstile,
+    if(busy||bot.pending||!allow||(immediate&&occupied))return;
+    const problem=valid();
+    if(problem){warn(problem);return;}
+    send(true);warn('');
+    try{
+      const common={title:headline,content:draft.content.trim(),tags:tagList,type:draft.type,gameName:g?.title||''};
+      const media={images:draft.images,videoUrl:draft.videoUrl.trim()};
+      if(initial){
+        const {post}=await api<{post:Post}>('/posts/'+encodeURIComponent(initial.id),
+          {...common,gameName:draft.game===gameFor(initial.gameName)?.id?initial.gameName:common.gameName,
+            attachments:media,revision:initial.editedAt||null},'PUT');
+        setPosts(old=>old.map(p=>p.id===post.id?post:p));
+        close();notify(l('已保存修改','Changes saved','已儲存修改'));void refresh();return;
+      }
+      const {post,recovered}=await api<{post:Post;rally?:DetailCard;recovered?:boolean}>('/posts',{
+        ...common,...media,turnstile:bot.turnstile,ref:draft.ref,studioKey:draft.studioKey,mention:draft.mention||null,rally:plan
       });
-      try{sessionStorage.removeItem(scope);}catch{ /* The server has already published the post. */ }
+      try{sessionStorage.removeItem(scope);}catch{ /* Post already committed. */ }
+      if(immediate&&!recovered&&post.rally){
+        try{
+          await api('/squads/enter',{action:'launch',rally:(post.rally as DetailCard).offer,mic:plan!.mic});
+          refreshParty();
+        }catch{notify(l('帖子已发布。请从帖子里重新开队。','Posted. Open the squad from your post.','已發佈，請從貼文重新開隊。'));}
+      }
       await refresh();
       go('post',post.id);
-    } catch(err) {
-      const blocked=contentProblem(err,l);
-      setError(bot.onFailure(err)?l('发帖较频繁，请完成安全验证。','Complete the security check to post.','發帖較頻繁，請完成安全驗證。'):
-        blocked?blocked:
-        err instanceof CommunityError&&err.status===403&&draft.images.length?l('图片已过期或不可用，请移除后重新上传。','An image expired or is unavailable. Remove it and upload again.','圖片已過期或無法使用，請移除後重新上傳。'):
-        err instanceof CommunityError&&err.status===423?l('禁言期间无法发帖。','Posting is paused while muted.','禁言期間無法發文。'):
-        err instanceof CommunityError&&err.status===429?l('发帖较频繁，请稍后再试。','Please wait before posting again.','發文較頻繁，請稍後再試。'):errorText);
-    }
-    finally { setPosting(false); }
+    }catch(e){
+      const status=e instanceof CommunityError?e.status:0;
+      if(status===409){
+        void refresh();
+        if(!initial)set(d=>({...d,ref:undefined,studioKey:crypto.randomUUID(),dirty:true}));
+      }
+      warn(bot.onFailure(e)?l('请完成安全验证后发布。','Complete the security check.','請完成安全驗證後發佈。'):contentProblem(e,l)||
+        (status===409?initial?l('帖子已更新或关联着招募。请检查最新内容，修改分区前先撤下入口。','Post changed or is recruiting. Refresh or unlink it first.','貼文已更新或正在招募，請重新整理或先解除關聯。'):
+          l('原稿已变更，请检查已发帖子。当前内容可另存一份。','Check your recent posts before saving a separate copy.','原稿已變更，請確認已發貼文後另存新檔。'):
+          status===423?l('禁言期间无法发布。','Posting is paused.','禁言期間無法發佈。'):
+          status===429?l('操作频繁，请稍后重试。','Please try again later.','操作頻繁，請稍後再試。'):
+          status===403?l('请检查图片是否过期、提及的玩家是否仍为好友。','Check expired images or the selected friend.','請檢查圖片和提及的好友。'):errorText));
+    }finally{send(false);}
   }
-  return <Sheet title={l('发布新帖','New post','發表新貼文')} onClose={() => { if (!busy) close(); }} className="write-sheet">
-    <form className="stack" onSubmit={publish}>
-      {recruiting?<div className="recruit-context">
-        <b>{gameTitle(gameFor(game)!,language)} · {categoryLabel('team',language)}</b>
-        <p>{l('帖子将公开发布。发布后，可在帖子里确认关联本局小队。','Posts are public. After publishing, choose whether to attach this squad.','貼文將公開發佈。發佈後，可在貼文中確認關聯本局小隊。')}</p>
-      </div>:<div className="form-cols">
-        <GamePicker game={draft.game} onChange={game => patch({game})} optional/>
-        <label>{l('分类','Category','分類')}<select className="field" value={draft.type} onChange={e => patch({type:e.target.value})}>
-          {categories.slice(1).map(key => <option value={key} key={key}>{categoryLabel(key,language)}</option>)}
-        </select></label>
+  function switchPreview(){
+    if(!preview&&valid()){warn(valid());return;}
+    view(!preview);warn('');
+    requestAnimationFrame(()=>root.current?.querySelector('.studio-preview')?.scrollTo(0,0));
+  }
+  const sample:RallyCard|undefined=plan?{...plan,starts:plan.starts||Date.now(),game:draft.game,expires:(plan.starts||Date.now())+7200000,
+    approval:+plan.approval,requireMic:+plan.requireMic,active:true,eligible:true,launched:+immediate,members:1}:initial?.rally;
+  const info=initial?l('编辑帖子','Edit post','編輯貼文'):l('发布新帖','New post','發表新貼文');
+  return <Sheet title={preview?l('发布预览','Preview','發佈預覽'):info} onClose={()=>{if(!busy){if(preview)switchPreview();else close();}}} className="write-sheet studio">
+    <form ref={root} onSubmit={publish}>
+      {!initial&&!squadPost&&!preview&&<div className="studio-top">
+        <button type="button" className="text-link" onClick={()=>openBox(true)} disabled={busy}><Files size={16}/>{l('草稿箱','Drafts','草稿匣')}</button>
       </div>}
-      <label>{l('标题','Title','標題')}
-        <input className="field" required maxLength={100} value={draft.title} onChange={e => patch({title:e.target.value})}
-          placeholder={l('给帖子起个标题','Give your post a title','給貼文取個標題')}/></label>
-      <label>{l('正文','Body','內文')}
-        <textarea className="field" required maxLength={5000} rows={5} value={draft.content} onChange={e => patch({content:e.target.value})}
-          placeholder={l('分享心得，或告诉大家你想找怎样的队友…','Share a tip or find your next teammate…','分享心得，或說說你想找怎樣的隊友…')}/></label>
-      <label>{l('标签','Tags','標籤')}
-        <input className="field" value={draft.tags} onChange={e => patch({tags:e.target.value})}
-          placeholder={l('空格分隔，最多 5 个','Up to 5, separated by spaces','空格分隔，最多 5 個')}/></label>
-      {!!draft.images.length && <div className="upload-strip">{draft.images.map((url,i) => <div key={url}>
-        <img src={url} alt=""/><button className="tool" type="button" disabled={busy}
-          aria-label={l('移除图片','Remove image','移除圖片') + (i+1)}
-          onClick={() => patch({images:draft.images.filter((_,n) => i !== n)})}><X size={13}/></button></div>)}</div>}
-      <div className="upload-tools">
-        <ImagePicker limit={4-draft.images.length} disabled={busy} setWorking={setUploading}
-          add={urls => patch({images:[...draft.images,...urls]})}/>
-        <button className="btn soft" type="button" aria-pressed={withLink} disabled={busy} onClick={() => {
-          setWithLink(!withLink); if (withLink) patch({videoUrl:''});
-        }}><Link size={16}/>{l('视频链接','Video link','影片連結')}</button>
-        <small>{draft.images.length}/4 · 5 MB</small>
-      </div>
-      {withLink && <input type="url" aria-label={l('视频链接','Video link','影片連結')} className="field" maxLength={2048}
-        placeholder="https://" value={draft.videoUrl} onChange={e => patch({videoUrl:e.target.value})}/>}
-      {draft.images.length>0&&<small>{l('图片发帖后公开，未发布的图片会在 24 小时后过期。','Images are public once posted. Draft images expire in 24 hours.','圖片發文後公開，未發表的圖片會在 24 小時後過期。')}</small>}
+      <fieldset disabled={busy} className="studio-main" hidden={preview}>
+        {squadPost?<div className="recruit-context">
+          <b>{g&&gameTitle(g,language)} · {l('找搭子','Team up','找隊友')}</b>
+          <p>{l('公开发帖后，在详情页确认关联本局小队。','Confirm the squad link on the published post.','公開發文後，在詳情頁確認關聯本局小隊。')}</p>
+        </div>:<>
+          <div className="studio-types" role="group" aria-label={l('帖子类型','Post type','貼文類型')}>
+            {modes.map(({id,label,Icon})=><button key={id} type="button" disabled={!!locked} aria-pressed={draft.type===id} onClick={()=>switchMode(id)}>
+              <Icon size={18}/>{label}</button>)}
+          </div>
+          <div className="game-line">
+            {locked?<strong>{g&&gameTitle(g,language)} · {l('已关联招募','Recruitment linked','已關聯招募')}</strong>:
+              <GamePicker optional game={draft.game} onChange={attach}/>}
+            {team&&!initial&&g&&<button className="plan-toggle" type="button" aria-pressed={!!plan}
+              onClick={()=>patch({plan:plan?undefined:newPlan(draft.game)})}><Users size={15}/>{l('招募卡','Recruit card','招募卡')}</button>}
+          </div>
+          {team&&!initial&&!g&&<small>{l('选一款游戏即可添加招募卡。','Choose a game to add a team card.','選擇遊戲即可加入招募卡。')}</small>}
+          {plan&&<RallyPlan game={draft.game} plan={plan} change={next=>patch({plan:{...plan,...next}})}/>}
+        </>}
+        <div className="writing">
+          <input type="text" aria-label={l('标题','Title','標題')} value={draft.title} maxLength={100}
+            placeholder={title||l('给帖子起个标题','Give your post a title','給貼文取個標題')} onChange={e=>patch({title:e.target.value})}/>
+          <small>{guide?l('必填','Required','必填'):plan?l('自动标题','Auto','自動標題'):l('选填','Optional','選填')}</small>
+          <textarea ref={content} aria-label={l('正文','Body','內文')} maxLength={5000} rows={guide?7:4} value={draft.content}
+            placeholder={guide?l('写下适用版本、操作步骤和注意事项…','Version, steps and tips…','適用版本、操作步驟和注意事項…'):
+              team?l('补充想找怎样的队友，或直接用招募卡开队…','What kind of teammate are you looking for?','想找怎樣的隊友？也可直接用招募卡開隊…'):
+              l('分享这一刻，或直接发图…','Share a moment, or just add photos…','分享這一刻，或直接貼圖…')}
+            onChange={e=>patch({content:e.target.value})}/>
+          <div className="studio-tools">
+            <button type="button" aria-label={l('表情','Emoji','表情')} aria-pressed={emoji} onClick={()=>emotes(!emoji)}><Smile size={19}/></button>
+            {!initial&&<button type="button" aria-label={l('提及好友','Mention friend','提及好友')} aria-pressed={withMention} onClick={()=>{at(!withMention);if(withMention)patch({mention:''});}}><AtSign size={19}/></button>}
+            <button type="button" aria-label={l('视频链接','Video URL','影片連結')} aria-pressed={withLink} onClick={()=>{link(!withLink);if(withLink)patch({videoUrl:''});}}><Video size={19}/></button>
+            <span>{draft.content.length} / 5000</span>
+          </div>
+          {emoji&&<div className="emoji-strip">{['🎮','🔥','👍','😂','🥹','🥳','🤝','🎯','💜','🏆'].map(x=>
+            <button key={x} type="button" onClick={()=>insert(x)}>{x}</button>)}</div>}
+        </div>
+        {withMention&&<label className="extra-input"><AtSign size={17}/><select value={draft.mention} aria-label={l('通知一位好友','Notify one friend','通知一位好友')}
+          onChange={e=>patch({mention:e.target.value})}>
+          <option value="">{friends.length?l('选择一位好友，发布后提醒','Notify a friend when posted','選一位好友，發佈後提醒'):l('暂无好友','No friends yet','暫無好友')}</option>
+          {friends.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>}
+        {withMention&&<small>{l('只通知一位好友，提及标记仅彼此可见。','Only the two of you see the mention. One friend is notified.','只通知一位好友，提及標記僅彼此可見。')}</small>}
+        {withLink&&<label className="extra-input"><Link size={17}/><input value={draft.videoUrl} type="url" maxLength={2048} placeholder="https://"
+          aria-label={l('视频地址','Video link','影片網址')} onChange={e=>patch({videoUrl:e.target.value})}/></label>}
+        <label className="extra-input"><Hash size={17}/><input aria-label={l('话题标签','Tags','話題標籤')} value={draft.tags}
+          placeholder={l('添加话题，空格分隔','Add topics, separated by spaces','新增話題，以空格分隔')} maxLength={140} onChange={e=>patch({tags:e.target.value})}/>
+          <span>{tagList.length}/5</span></label>
+        <PhotoEditor images={draft.images} disabled={busy} working={upload} change={images=>patch({images})}/>
+        {draft.images.length>0&&<small>{l('图片发布后公开。未存入草稿箱的临时图片 24 小时后过期。','Photos become public when posted. Unsaved uploads expire in 24 hours.','圖片發佈後公開，未存入草稿匣的圖片 24 小時後過期。')}</small>}
+      </fieldset>
+      {preview&&<div className="studio-preview">
+        <div><Portrait avatar={user?.avatar} name={user?.name} size={34}/><b>{user?.name}</b><small>{g&&gameTitle(g,language)}</small></div>
+        {headline&&<h3>{headline}</h3>}
+        {draft.content&&<p className="story-copy">{draft.content}</p>}
+        {mentioned&&<span className="post-mention">@{mentioned.name}</span>}
+        {sample&&<PlanSummary card={sample}/>}
+        {draft.images.length>0&&<div className="post-gallery" data-count={draft.images.length}>{draft.images.map((url,i)=><img key={i} src={url} alt=""/>)}</div>}
+        {draft.videoUrl&&<small>{draft.videoUrl}</small>}
+        <div className="tag-list">{tagList.map(v=><span key={v}>#{v}</span>)}</div>
+      </div>}
       {bot.check}
-      {error && <p role="alert" className="form-error">{error}</p>}
-      <div className="between"><small>{l('草稿保存在此标签页','Draft saved in this tab','草稿儲存在此分頁')}</small>
-        <button className="btn solid" disabled={busy || bot.pending || !draft.title.trim() || !draft.content.trim()}>
-          {busy ? <Spinner/> : <Send size={16}/>}{l('发布','Publish','發佈')}</button></div>
+      <div className="studio-bottom">
+        {error&&<p role="alert" className="form-error">{error}</p>}
+        {immediate&&occupied&&<small>{l('正在组队中，可改为预约时间或关闭招募卡。','Already in a team. Schedule instead or disable the card.','正在組隊，可改為預約或關閉招募卡。')}</small>}
+        {!initial&&!preview&&<small className="saved-note">{draft.ref&&!draft.dirty?
+          <><Check size={13}/>{l('已存到账号，保留至 ','Saved until ','已儲存至 ')}{displayTime(draft.ref.expires,language)}</>:
+          !savedLocal?l('暂存失败，请先存草稿。','Local storage unavailable. Save a draft.','暫存失敗，請先存草稿。'):
+          squadPost?l('本页暂存','Saved in this tab','本頁暫存'):l('本页暂存 · 存草稿可跨设备续写 30 天','Local until saved. Saved drafts sync for 30 days.','本頁暫存 · 存草稿可跨裝置續寫 30 天')}</small>}
+        <div className="studio-send">
+          {!initial&&!preview&&!squadPost&&<button type="button" className="btn" disabled={busy||!changed} onClick={()=>void store()}>
+            {saving?<Spinner/>:<Cloud size={16}/>}{l('存草稿','Save draft','存草稿')}</button>}
+          <button className="btn soft" type="button" onClick={switchPreview} disabled={busy||(!preview&&!allow)}>
+            {preview?<><ChevronLeft size={16}/>{l('继续编辑','Edit','繼續編輯')}</>:<><Eye size={16}/>{l('预览','Preview','預覽')}</>}</button>
+          <button className="btn solid" type="submit" disabled={busy||bot.pending||!allow||immediate&&occupied}>
+            {posting?<Spinner/>:initial?<Check size={16}/>:<Send size={16}/>}{submit}</button>
+        </div>
+      </div>
     </form>
+    {box&&<DraftBox close={()=>openBox(false)} choose={load} dirty={changed} active={draft.ref} forget={()=>patch({ref:undefined,studioKey:crypto.randomUUID()})}/>}
   </Sheet>;
 }

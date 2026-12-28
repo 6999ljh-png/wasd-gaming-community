@@ -1,13 +1,18 @@
+import {shortenUnused} from './drafts.mjs';
+import {mountRallies,rallyInsert,rallyCards} from './rallies.mjs';
+import {pair,visibleTo} from './social.mjs';
 import {mountComments} from './comments.mjs';
 import { indexPost, pageOfPosts } from './post-search.mjs';
 import { publishChecked } from './screen.mjs';
 import { signal } from './live.mjs';
-import { author, body, clean, first, id, iso, member, ownMedia, rate, requireThat, rows, run, stmt } from './db.mjs';
+import { author, body, clean, first, hash, id, isId, iso, member, ownMedia, rate, requireThat, rows, run, stmt } from './db.mjs';
 
 import { verifyHuman } from './challenge.mjs';
-import { collectImages, deletePost, publishImages } from './images.mjs';
-import { visibleTo } from './social.mjs';
+import { collectImages, deletePost, publishImages,retireReplaced } from './images.mjs';
 const selection=`t.*,p.name,p.avatar,
+  CASE WHEN t.mentioned IS NOT NULL THEN (SELECT m.name FROM players m
+    JOIN friends f ON f.a=min(t.author,m.id) AND f.b=max(t.author,m.id) WHERE m.id=t.mentioned) END AS mention_name,
+  EXISTS(SELECT 1 FROM rallies r WHERE r.post=t.id) AS planned,
   (SELECT count(*) FROM comments WHERE post=t.id) AS comments,
   (SELECT count(*) FROM votes WHERE post=t.id AND vote=1) AS likes,
   (SELECT count(*) FROM votes WHERE post=t.id AND vote=-1) AS dislikes,
@@ -17,13 +22,26 @@ const selection=`t.*,p.name,p.avatar,
 const articles='SELECT '+selection;
 function post(row,uid) {
   return {id:row.id,author:author(row),userId:row.author,type:row.category,gameName:row.game,
-    title:row.title,content:row.content,images:JSON.parse(row.images),tags:JSON.parse(row.tags),
+    ...(row.mention_name&&(uid===row.author||uid===row.mentioned)&&{mention:{id:row.mentioned,name:row.mention_name}}),
+    ...(row.planned&&{planned:true}),...(row.auto_title&&{autoTitle:true}),title:row.title,content:row.content,images:JSON.parse(row.images),tags:JSON.parse(row.tags),
     videoUrl:row.video,createdAt:iso(row.created),...(row.edited&&{editedAt:iso(row.edited)}),views:row.views,comments:row.comments,
     likes:row.likes,dislikes:row.dislikes,likedBy:row.mine===1?[uid]:[],dislikedBy:row.mine===-1?[uid]:[]};
 }
 const notify=`INSERT INTO notices(recipient,actor,target,kind,body,created)
   SELECT author,?,id,?,?,? FROM posts WHERE id=? AND author<>? `;
 const emojis=['👍','😂','😭','🔥','💯','👏'];
+
+function postCopy(input,category,game,images,video,planned){
+  const content=clean(input.content??'',5000,true);
+  const title=clean(input.title??'',100,true);
+  requireThat(['team','discussion','guide','highlight'].includes(category));
+  requireThat(category!=='guide'||(title&&content));
+  requireThat(content||images.length||video||planned);
+  requireThat(!video||(URL.canParse(video)&&new URL(video).protocol==='https:'));
+  const fallback=planned?game+' · 找搭子':
+    Array.from(content.split('\n')[0]).slice(0,45).join('')||[game,video?'视频分享':'图片分享'].filter(Boolean).join(' · ');
+  return {title:title||fallback,auto:+!title,content};
+}
 
 export function mountForum(app) {
   app.use('/posts/:id/*',async(c,next)=>{
@@ -32,6 +50,7 @@ export function mountForum(app) {
       c.req.param('id'),uid,uid),404);
     await next();
   });
+  mountRallies(app);
   app.get('/posts',c=>pageOfPosts(c,selection,post));
   app.get('/forum/counts',async c=>{
     const uid=c.get('user')||'';
@@ -42,53 +61,114 @@ export function mountForum(app) {
     const uid=c.get('user')||'';
     const row=await first(c.env.DB,articles+'WHERE t.id=? AND '+visibleTo('t.author'),uid,c.req.param('id'),uid,uid);
     requireThat(row,404);
-    return c.json({post:post(row,uid)});
+    const item=post(row,uid);
+    if(uid&&row.planned)item.rally=(await rallyCards(c.env.DB,uid,[row.id])).get(row.id);
+    return c.json({post:item});
   });
   app.post('/posts',async c=>{
     const db=c.env.DB,uid=member(c);
     const data=await body(c);
-    const title=clean(data.title,100),content=clean(data.content,5000),game=clean(data.gameName??'',80,true);
+    const {ref,studioKey=null}=data;
+    requireThat(studioKey===null||isId(studioKey));
+    requireThat(!ref||isId(ref.id)&&Number.isSafeInteger(ref.revision));
+    const nonce=ref?.id||studioKey;
+    // A retry of the exact same publish can use a new challenge token. A
+    // changed draft from another device must stay in the editor instead.
+    const digest=nonce?await hash(JSON.stringify([ref?.revision,data.title,data.content,data.type,data.gameName,
+      data.images,data.tags,data.videoUrl,data.mention,data.rally])):null;
+    // Recover a response lost after the publish batch without duplicating a
+    // post, media or notifications. The key is scoped to this author.
+    if(nonce){
+      const existing=await first(db,articles+'WHERE t.studio_key=? AND t.author=?',uid,nonce,uid);
+      if(existing){
+        requireThat(existing.studio_digest===digest,409);
+        const item=post(existing,uid);
+        if(item.planned)item.rally=(await rallyCards(db,uid,[item.id],true)).get(item.id);
+        return c.json({post:item,recovered:true});
+      }
+    }
+    if(ref)requireThat(await first(db,'SELECT 1 FROM post_drafts WHERE id=? AND player=? AND revision=? AND expires>?',
+      ref.id,uid,ref.revision,Date.now()),409);
+    const game=clean(data.gameName??'',80,true);
     const video=clean(data.videoUrl??'',2048,true),category=data.type||'discussion';
-    requireThat(!video || (URL.canParse(video)&&new URL(video).protocol==='https:'));
-    requireThat(['team','discussion','guide','highlight'].includes(category));
     requireThat(Array.isArray(data.tags??[]) && (data.tags??[]).length<=5);
     const tags=[...new Set((data.tags??[]).map(t=>clean(t,20)))],images=data.images??[];
     await ownMedia(db,uid,images);
+    const {title,content,auto}=postCopy(data,category,game,images,video,!!data.rally);
+    const peer=data.mention??null;
+    if(peer!==null){
+      requireThat(isId(peer)&&peer!==uid);
+      requireThat(await first(db,'SELECT 1 FROM friends WHERE a=? AND b=?',...pair(uid,peer)),403);
+    }
     const recent=await rate(db,'posts/'+uid,6);
     if(recent>2||data.turnstile)await verifyHuman(c,data.turnstile,'post');
     const key='post:'+id();
-    const [,,,list]=await publishChecked(c,'post',[title,content,game,video,...tags],[
-      stmt(db,`INSERT INTO posts(id,author,category,game,title,content,images,tags,video,created,search_ready) VALUES(?,?,?,?,?,?,CASE WHEN (SELECT count(*) FROM uploads WHERE player=? AND path IN
-          (SELECT value FROM json_each(?)))=? THEN ? END,?,?,?,1)`,key,uid,category,game,title,content,uid,
-        JSON.stringify(images),new Set(images).size,JSON.stringify(images),JSON.stringify(tags),video,Date.now()),
+    const work=await publishChecked(c,'post',[title,content,game,video,...tags],[
+      stmt(db,`INSERT INTO posts(id,author,category,game,title,content,images,tags,video,created,search_ready,auto_title,mentioned,studio_key,studio_digest)
+        VALUES(?,?,?,?,?,?,CASE WHEN
+          (? IS NULL OR EXISTS(SELECT 1 FROM post_drafts WHERE id=? AND player=? AND revision=? AND expires>?))
+          AND (? IS NULL OR EXISTS(SELECT 1 FROM friends WHERE a=? AND b=?))
+          AND (SELECT count(*) FROM uploads WHERE player=? AND path IN
+          (SELECT value FROM json_each(?)))=? THEN ? END,?,?,?,1,?,?,?,?)`,key,uid,category,game,title,content,
+        ref?.id??null,ref?.id??null,uid,ref?.revision??0,Date.now(),peer,...pair(uid,peer||''),uid,
+        JSON.stringify(images),new Set(images).size,JSON.stringify(images),JSON.stringify(tags),video,Date.now(),auto,peer,nonce,digest),
+      ...(ref?[stmt(db,'DELETE FROM post_drafts WHERE id=? AND player=? AND revision=?',ref.id,uid,ref.revision)]:[]),
       indexPost(db,key),
       publishImages(db,images),
+      ...(ref?[shortenUnused(db,uid)]:[]),
+      ...(data.rally?[rallyInsert(db,key,category,game,data.rally)]:[]),
+      ...(peer?[stmt(db,`INSERT INTO notices(recipient,actor,target,kind,body,created)
+        SELECT ?,?,?,'post_mention',?,? FROM friends f WHERE f.a=? AND f.b=? RETURNING recipient`,
+        peer,uid,key,title,Date.now(),...pair(uid,peer))]:[]),
       stmt(db,articles+'WHERE t.id=?',uid,key)
-    ]);
-    return c.json({post:post(list.results[0],uid)});
+    ]).catch(error=>{
+      // D1's NOT NULL guard on images also rolls back raced draft updates
+      // and friendship changes. A concurrent duplicate can be retried.
+      requireThat(!/constraint failed: posts\.(images|author|studio_key)/i.test(error.message),409);
+      throw error;
+    });
+    if(peer&&work.at(-2).results.length)signal(c,'community',peer);
+    const item=post(work.at(-1).results[0],uid);
+    if(data.rally)item.rally=(await rallyCards(db,uid,[key],true)).get(key);
+    return c.json({post:item});
   });
   app.put('/posts/:id',async c=>{
     const db=c.env.DB,uid=member(c),key=c.req.param('id'),data=await body(c);
     requireThat(!c.get('muted'),423);
-    const title=clean(data.title,100),content=clean(data.content,5000);
     requireThat(Array.isArray(data.tags)&&data.tags.length<=5);
     const tags=[...new Set(data.tags.map(t=>clean(t,20)))];
     requireThat(data.revision===null||typeof data.revision==='string');
-    const previous=await first(db,'SELECT author,game,video,edited FROM posts WHERE id=?',key);
+    const previous=await first(db,'SELECT author,game,category,video,images,edited,EXISTS(SELECT 1 FROM rallies WHERE post=posts.id) AS planned FROM posts WHERE id=?',key);
     requireThat(previous?.author===uid,403);
     requireThat((previous.edited?iso(previous.edited):null)===data.revision,409);
     const now=Math.max(Date.now(),(previous.edited||0)+1);
     await rate(db,'edit-post/'+uid,6);
-    // Only text and tags are editable. Keep media ownership, likes, creation
-    // time and search results consistent even with two open editor tabs.
-    const [updated,,,next]=await publishChecked(c,'post',[title,content,previous.game,previous.video,...tags],[
-      stmt(db,`UPDATE posts SET title=?,content=?,tags=?,edited=?,search_ready=1
-        WHERE id=? AND author=? AND edited IS ? RETURNING id`,title,content,JSON.stringify(tags),now,key,uid,previous.edited),
+    const category=data.type??previous.category;
+    const game=data.gameName===undefined?previous.game:clean(data.gameName,80,true);
+    const changed=category!==previous.category||game!==previous.game;
+    requireThat(!changed||!previous.planned,409);
+    const media=data.attachments;
+    const images=media?media.images:JSON.parse(previous.images);
+    const video=media?clean(media.videoUrl??'',2048,true):previous.video;
+    if(media)await ownMedia(db,uid,images);
+    const {title,content,auto}=postCopy(data,category,game,images,video,previous.planned);
+    const encoded=JSON.stringify(images);
+    const edits=await publishChecked(c,'post',[title,content,game,video,...tags],[
+      stmt(db,`UPDATE posts SET title=?,auto_title=?,content=?,tags=?,edited=?,search_ready=1,category=?,game=?,video=?,
+          images=CASE WHEN (SELECT count(*) FROM uploads WHERE player=? AND path IN (SELECT value FROM json_each(?)))=? THEN ? END
+        WHERE id=? AND author=? AND edited IS ?
+          AND (?=0 OR NOT EXISTS(SELECT 1 FROM squads WHERE recruit_post=posts.id)) RETURNING id`,
+        title,auto,content,JSON.stringify(tags),now,category,game,video,uid,encoded,new Set(images).size,encoded,
+        key,uid,previous.edited,+changed),
+      stmt(db,'DELETE FROM draft_images WHERE changes()>0 AND path IN (SELECT value FROM json_each(?))',encoded),
+      ...retireReplaced(db,uid,previous.images),
       stmt(db,'DELETE FROM post_search WHERE post=?',key),
       indexPost(db,key),
       stmt(db,articles+'WHERE t.id=?',uid,key)
     ],key);
-    requireThat(updated.results.length&&next.results.length,409);
+    const next=edits.at(-1);
+    requireThat(edits[0].results.length&&next.results.length,409);
+    if(media&&previous.images!==encoded)await collectImages(c.env);
     signal(c,'community',uid);
     return c.json({post:post(next.results[0],uid)});
   });

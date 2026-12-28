@@ -1,3 +1,4 @@
+import {withRules} from './game-rules.mjs';
 import { squadUpdates } from './squad-state.mjs';
 import { partyQueries, partySnapshot } from './party.mjs';
 import { publishChecked } from './screen.mjs';
@@ -127,7 +128,7 @@ export function mountPlayers(app) {
       (SELECT max(created) FROM posts) AS post`,uid,uid,uid,uid,now,uid,uid,uid,uid,now-2592000000),
       ...partyQueries(db,uid,now),...squadUpdates(db,uid,now)
     ]);
-    return c.json({...counts.results[0],squad:squad.results[0]||null,teamInvites:teamInvites.results,party:partySnapshot(seat,invites,now),
+    return c.json({...counts.results[0],squad:squad.results[0]||null,teamInvites:teamInvites.results.map(withRules),party:partySnapshot(seat,invites,now),
       slot:c.env.WASD_SLOT,mutedUntil:c.get('muted')||0});
   });
 }

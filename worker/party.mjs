@@ -1,3 +1,4 @@
+import {rulesFor,withRules} from './game-rules.mjs';
 import { clearSquads } from './squad-state.mjs';
 import { body, first, id, isId, member, rate, requireThat, stmt } from './db.mjs';
 import { signal } from './live.mjs';
@@ -15,7 +16,7 @@ export function partyQueries(db,uid,now) {
       FROM seats s WHERE s.player=? AND s.heartbeat>? AND (s.deadline IS NULL OR s.deadline>?)
         AND (s.room IS NULL OR EXISTS(SELECT 1 FROM seats o WHERE o.room=s.room AND o.player<>s.player AND o.heartbeat>?))`,
       uid,now-45000,now,now-45000),
-    stmt(db,`SELECT i.id,i.game,i.mode,i.region,i.mic,i.expires,i.sender=? AS outgoing,
+    stmt(db,`SELECT i.id,i.game,i.rules,i.mode,i.region,i.mic,i.expires,i.sender=? AS outgoing,
         p.id AS peer,p.avatar,p.name
       FROM duo_invites i JOIN players p ON p.id=CASE WHEN i.sender=? THEN i.recipient ELSE i.sender END
       WHERE (i.sender=? OR i.recipient=?) AND i.expires>?
@@ -25,7 +26,7 @@ export function partyQueries(db,uid,now) {
 export function partySnapshot(seat,invitations,now) {
   const mine=seat.results[0];
   return {now,current:mine?{...mine,paired:!!mine.paired,privateRoom:!!mine.privateRoom}:null,
-    invitations:invitations.results.map(row=>({...row,mic:!!row.mic,outgoing:!!row.outgoing}))};
+    invitations:invitations.results.map(row=>({...withRules(row),mic:!!row.mic,outgoing:!!row.outgoing}))};
 }
 
 async function invite(c) {
@@ -44,8 +45,8 @@ async function invite(c) {
   const results=await db.batch([
     ...clearStale(db,now),...clearSquads(db,now),
     stmt(db,'DELETE FROM duo_invites WHERE expires<=?',now),
-    stmt(db,`INSERT OR IGNORE INTO duo_invites(id,sender,recipient,a,b,game,mode,mic,region,created,expires,sender_session)
-      SELECT ?,?,?,?,?,?,?,?,?,?,?,s.token_hash FROM friends f JOIN players p ON p.id=?
+    stmt(db,`INSERT OR IGNORE INTO duo_invites(id,sender,recipient,a,b,game,mode,mic,region,created,expires,rules,sender_session)
+      SELECT ?,?,?,?,?,?,?,?,?,?,?,?,s.token_hash FROM friends f JOIN players p ON p.id=?
         JOIN sessions s ON s.token_hash=? AND s.player=? AND s.expires>?
         WHERE f.a=? AND f.b=? AND p.allow_invites=1
         AND NOT EXISTS (SELECT 1 FROM blocks WHERE (player=f.a AND peer=f.b) OR (player=f.b AND peer=f.a))
@@ -55,7 +56,7 @@ async function invite(c) {
         AND NOT EXISTS (SELECT 1 FROM squad_members WHERE player IN (f.a,f.b))
         AND NOT EXISTS (SELECT 1 FROM duo_invites WHERE a=f.a AND b=f.b)
         AND (SELECT count(*) FROM duo_invites WHERE recipient=?)<5
-        RETURNING id`,key,uid,peer,a,b,game,mode,+mic,region,now,expires,peer,c.get('token'),uid,now,a,b,now,uid,peer)
+        RETURNING id`,key,uid,peer,a,b,game,mode,+mic,region,now,expires,rulesFor(game,input.rules),peer,c.get('token'),uid,now,a,b,now,uid,peer)
   ]);
   requireThat(results.at(-1).results.length,409);
   signal(c,'party',uid,peer);
@@ -90,10 +91,10 @@ async function reply(c) {
           AND NOT EXISTS(SELECT 1 FROM seats WHERE player IN (i.a,i.b))
           AND NOT EXISTS(SELECT 1 FROM squad_members WHERE player IN (i.a,i.b))
     )
-    INSERT INTO seats(player,ticket,game,mode,mic,joined,heartbeat,room,deadline,region,invitation)
+    INSERT INTO seats(player,ticket,game,mode,mic,joined,heartbeat,room,deadline,region,invitation,rules)
     SELECT CASE WHEN guest THEN i.recipient ELSE i.sender END,
       CASE WHEN guest THEN ? ELSE ? END,i.game,i.mode,CASE WHEN guest THEN ? ELSE i.mic END,
-      ?,?,?,?,i.region,i.id FROM invitation i CROSS JOIN (SELECT 0 AS guest UNION ALL SELECT 1)
+      ?,?,?,?,i.region,i.id,CASE WHEN guest THEN json_remove(i.rules,'$.lane') ELSE i.rules END FROM invitation i CROSS JOIN (SELECT 0 AS guest UNION ALL SELECT 1)
     RETURNING player`,key,uid,now,now,ticket,id(),+mic,now,now,room,now+60000),
     stmt(db,`DELETE FROM duo_invites WHERE sender IN (SELECT player FROM seats WHERE room=?)
       OR recipient IN (SELECT player FROM seats WHERE room=?) RETURNING sender,recipient`,room,room),

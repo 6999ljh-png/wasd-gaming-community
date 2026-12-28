@@ -44,8 +44,8 @@ export function SquadRecruitTool({room,busy,run}:Props){
         </button>
         <strong>{l('我的找搭子帖','My team posts','我的找隊友貼文')} · {gameTitle(game,language)}</strong>
         {choices.error?<button className="text-link" onClick={choices.retry}>{errorText}</button>:
-          !choices.ready?<Spinner/>:!choices.items.length?<p>{l('这个游戏还没有可关联的帖子。','No team posts for this game yet.','這個遊戲還沒有可以關聯的貼文。')}</p>:
-          choices.items.map(post=><div className="recruit-choice" key={post.id}>
+          !choices.ready?<Spinner/>:!choices.items.some(p=>!p.planned)?<p>{l('这个游戏还没有可关联的帖子。','No team posts for this game yet.','這個遊戲還沒有可以關聯的貼文。')}</p>:
+          choices.items.filter(p=>!p.planned).map(post=><div className="recruit-choice" key={post.id}>
             <div><b>{post.title}</b><small>{timeAgo(post.createdAt,language)}</small></div>
             <button className="btn soft" disabled={busy} onClick={async()=>{if(await run('recruit',{post:post.id}))show(false);}}>
               <Link2 size={14}/>{l('关联','Attach','關聯')}</button>

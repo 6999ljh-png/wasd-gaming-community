@@ -39,7 +39,7 @@ async function localParty(browser,run,{pollGuest=false,alreadyFriends=true}={}) 
   // swallowing any handler failure.
   const dispatch=async(...args)=>{
     const request=mf.dispatchFetch(...args).then(async res=>res.status===101?res:
-      {status:res.status,body:await res.text()});
+      {status:res.status,contentType:res.headers.get('content-type'),body:Buffer.from(await res.arrayBuffer())});
     pending.add(request);
     try{return await request;}finally{pending.delete(request);}
   };
@@ -80,6 +80,11 @@ async function localParty(browser,run,{pollGuest=false,alreadyFriends=true}={}) 
     await p.route('**/*',async intercept=>{
       const req=intercept.request(),url=new URL(req.url());
       if(url.origin!==site)return intercept.abort();
+      if(url.pathname.startsWith('/media/')){
+        const res=await dispatch(url.href,{headers:actor.headers});
+        if(res.status>=500)problems.push('server error on media');
+        return intercept.fulfill(res);
+      }
       if(!url.pathname.startsWith('/api/'))return intercept.fulfill({path:url.pathname==='/'?'build/index.html':'build'+url.pathname});
       const res=await dispatch(url.href,{method:req.method(),headers:actor.headers,body:req.postDataBuffer()||undefined});
       if(res.status>=500)problems.push('server error '+url.pathname);

@@ -1,3 +1,6 @@
+import {PlanSummary} from './RallyPlan';
+import {MyRallies} from './MyRallies';
+import '../styles/studio.css';
 import {People} from './Connections';
 import { usePostPages } from '../hooks/usePostPages';
 import { useEffect, useLayoutEffect, useState, useRef } from 'react';
@@ -42,21 +45,36 @@ export function PostActions({post, comments}: {post:Post; comments?:()=>void}) {
   </div>;
 }
 
+export function Mention({post}:{post:Post}){
+  const {user,go}=useHub();
+  const tag=post.mention;
+  if(!tag||!user||(user.id!==post.userId&&user.id!==tag.id))return null;
+  return <button className="post-mention" onClick={()=>go('player',tag.id)}>@{tag.name}</button>;
+}
+
 function FeedCard({post}: {post:Post}) {
   const { go, language, l, user } = useHub();
   const view = () => go('post',post.id);
-  const image = post.images?.[0];
+  const gallery=!!post.images?.length&&post.type!=='guide';
+  const image = !gallery&&post.images?.[0];
+  const headline=!post.autoTitle||post.planned||(!post.content&&!gallery);
   return <article className="pane post-card">
     <PostByline post={post}/>
-    <div className="post-preview">
+    {(headline||post.content)&&<div className="post-preview">
       <button className="post-link" onClick={view}>
-        <h3>{post.type === 'team' && <b className="topic team-label">{categoryLabel('team',language)}</b>}{post.title}</h3>
-        <p>{post.content}</p>
+        {headline&&<h3>{post.type === 'team' && <b className="topic team-label">{categoryLabel('team',language)}</b>}{post.title}</h3>}
+        {post.content&&<p>{post.content}</p>}
+        {post.rally&&user&&<PlanSummary card={post.rally}/>}
       </button>
       {(image || typeof post.art === 'number') && <button className="post-thumb" onClick={view} tabIndex={-1} aria-label={post.title}>
         {image ? <img loading="lazy" src={image} alt="" /> : <Sprite sheet="stories" index={post.art!}/>}
       </button>}
-    </div>
+    </div>}
+    <Mention post={post}/>
+    {gallery&&<button className="post-gallery" data-count={post.images.length} onClick={view}
+      aria-label={post.title+' · '+post.images.length}>
+        {post.images.map((src,i)=><img key={i} loading="lazy" src={src} alt=""/>)}
+    </button>}
     <div className="tag-list">
       {post.videoUrl && <Video size={14}/>}
       {(post.tags || []).slice(0,3).map(tag => <button key={tag} onClick={() => go('tag',tag)}>#{tag}</button>)}
@@ -128,6 +146,7 @@ export function PostFeed({ scope = '', filters = true, start = 'all', sortable =
         <Radio size={16}/>{l('只看招募中','Recruiting only','只看招募中')}</button>
       {recruiting&&<button className="tool" onClick={reload} disabled={feed.busy} aria-label={l('刷新招募帖','Refresh recruiting posts','重新整理招募貼文')}>
         <RefreshCw size={16}/></button>}
+      <MyRallies/>
     </div>}
     <div className="feed">
       {feed.error&&<div className="load-error" role="alert">{errorText}

@@ -1,18 +1,20 @@
 import { ArrowRight, CalendarDays, ChevronRight, Flame, Gamepad2, Trophy, UsersRound, Zap } from 'lucide-react';
 import { useHub } from '../contexts/HubContext';
 import { useLanguage } from '../contexts/LanguageContext';
-import { games, gameTitle } from '../utils/games';
+import {useOrderedGames} from './GameCatalog';
+import { gameTitle } from '../utils/games';
 import { GameIcon, Portrait, Sprite } from './ui/portrait';
 import { FriendsSidebar } from './FriendsSidebar';
 import { Panel } from './Surface';
 import { PostFeed } from './PostFeed';
 
 export function GameStrip() {
+  const games=useOrderedGames();
   const { go,language,l } = useHub();
   return <section className="game-section">
     <div className="section-line">
       <h2><Gamepad2/>{l('游戏分区','Game hubs','遊戲分區')}</h2>
-      <button className="more" onClick={() => go('games')}>{l('全部游戏','All games','所有遊戲')}<ChevronRight/></button>
+      <button className="more" onClick={() => go('games')}>{l('全部游戏','All games','所有遊戲')} · {games.length}<ChevronRight/></button>
     </div>
     <div className="game-strip">{games.map(game =>
       <button className="hub-tile" key={game.id} onClick={() => go('game',game.id)}>

@@ -1,3 +1,4 @@
+import type {RallyCard} from '../utils/rally';
 import { setInviteMode, storedTicket } from '../utils/duoPrefs';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { communityApi } from '../utils/communityApi';
@@ -13,6 +14,7 @@ export type Author = Pick<Player,'id'|'name'|'avatar'|'level'>;
 export type Post = {
   id: string; title: string; content: string; userId: string; author: Author | null; type: string;
   gameName: string; likes: number; dislikes: number; likedBy: string[]; dislikedBy: string[]; views: number;
+  planned?:boolean;rally?:RallyCard;autoTitle?:boolean;mention?:{id:string;name:string};
   recruitment?:{members:number;capacity:number}; images: string[]; videoUrl?: string; tags: string[]; createdAt: string; editedAt?:string; comments: number; art?: number;
 };
 export type PostPage = { posts:Post[]; next:string|null };

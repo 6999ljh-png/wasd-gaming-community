@@ -28,6 +28,7 @@ export interface Room extends Options {
   ready: boolean;
   readyUntil: string | null;
   opponent: {
+    rules?:Preferences['rules'];
     id: string;
     name: string;
     avatar: string;

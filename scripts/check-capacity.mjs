@@ -183,6 +183,61 @@ try {
   assert.equal((await db.prepare('SELECT count(*) AS n FROM squad_members').first()).n,0);
   assert.equal((await db.prepare('SELECT count(*) AS n FROM squads').first()).n,0);
   assert.equal((await db.prepare('SELECT count(*) AS n FROM posts').first()).n,posts);
+  // Every pair drafts a new, application-only post. Check that the right
+  // reservation transfers to the right private squad exactly once.
+  const hosts=players.filter(p=>p.n%2===0),guests=players.filter(p=>p.n%2===1);
+  const rally={capacity:2,region:'any',mode:'casual',approval:true,requireMic:false,
+    mic:false,rules:{platform:'pc',chapter:'fresh'},starts:null};
+  await measure('draftAndPublish',hosts,async p=>{
+    const draft={game:'itt',content:'一起通关',type:'team',plan:rally};
+    const {ref}=await request(p,'/drafts',{draft});
+    const payload={type:'team',content:draft.content,gameName:'双人成行',rally,ref,studioKey:id()};
+    const {post}=await request(p,'/posts',payload);
+    const retry=await request(p,'/posts',payload);
+    assert.equal(retry.post.id,post.id);
+    assert.equal(retry.recovered,true);
+    assert.equal((await request(p,'/drafts')).drafts.length,0);
+    p.path='/posts/'+post.id+'/rally';
+    p.plan=post.rally.offer;
+  });
+  await measure('requestPlaces',guests,async p=>{
+    const h=players[p.n-1];
+    const {card}=await request(p,h.path);
+    assert.equal(card.offer,h.plan);
+    await request(p,h.path,{action:'reserve',offer:h.plan,mic:false});
+    const {items}=await request(p,'/rallies/mine');
+    assert.equal(items.length,1);
+    assert.equal(items[0].approved,0);
+  });
+  await measure('approveAndLaunch',hosts,async p=>{
+    const {roster}=await request(p,p.path);
+    assert.equal(roster.length,1);
+    assert.equal(roster[0].id,players[p.n+1].id);
+    await request(p,p.path,{action:'approve',offer:p.plan,request:roster[0].request});
+    const {id}=await request(p,'/squads/enter',{action:'launch',rally:p.plan,mic:false});
+    p.private=id;
+  });
+  await measure('useReservation',guests,async p=>{
+    const h=players[p.n-1];
+    const {card}=await request(p,h.path);
+    assert.equal(card.approved,1);
+    assert.equal(card.members,2);
+    const joined=await request(p,'/squads/enter',{action:'join',rally:h.plan,mic:false});
+    assert.equal(joined.id,h.private);
+    const {room}=await request(p,'/squads/room',{room:joined.id});
+    assert.equal(room.code,null);
+    assert.equal(room.players.length,2);
+  });
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM rally_seats').first()).n,0);
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM post_drafts').first()).n,0);
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM posts').first()).n,posts+hosts.length);
+  await measure('finishRallies',hosts,async p=>{
+    const {room}=await request(p,'/squads/room',{room:p.private});
+    await request(p,p.path,{action:'close',offer:p.plan});
+    await request(p,'/squads/update',{action:'leave',room:p.private,version:room.version});
+  });
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM squad_members').first()).n,0);
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM squads').first()).n,0);
   await measure('growth',players,async p=>{
     const {day}=await request(p,'/growth');
     const result=await request(p,'/growth/claim',{action:'checkin',day});
@@ -191,7 +246,7 @@ try {
     const duplicate=await request(p,'/growth/claim',{action:'checkin',day});
     assert.equal(duplicate.granted,0);
   });
-  console.log(JSON.stringify({requests:total,rooms:rooms.size,squads:groups.size,recruited:captains.length,remainingSeats:0,ok:true}));
+  console.log(JSON.stringify({requests:total,rooms:rooms.size,squads:groups.size,recruited:captains.length,bookings:hosts.length,remainingSeats:0,ok:true}));
 }finally{
   await mf.dispose();
 }

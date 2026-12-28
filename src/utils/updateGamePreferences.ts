@@ -1,3 +1,4 @@
+import { games } from './games';
 import { communityApi } from './communityApi';
 
 export async function updateGamePreferences(gameId: string, token: string, userId: string) {
@@ -11,13 +12,6 @@ export async function updateGamePreferences(gameId: string, token: string, userI
   }
 }
 
-export const GAME_ID_MAPPING: Record<string, string> = {
-  'lol': 'lol',
-  'valorant': 'valorant',
-  'apex': 'apex',
-  'ow2': 'overwatch',
-  'genshin': 'genshin',
-  'minecraft': 'minecraft',
-  'cs2': 'csgo',  // 保留已有玩家资料中的偏好 ID
-  'dota2': 'dota2',
-};
+// Preserve old preference IDs so returning players keep the same library.
+export const GAME_ID_MAPPING:Record<string,string>=Object.fromEntries(
+  games.map(g=>[g.id,g.id==='cs2'?'csgo':g.id==='ow2'?'overwatch':g.id]));

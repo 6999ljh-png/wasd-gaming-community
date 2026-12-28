@@ -1,3 +1,4 @@
+import {RuleFields,RuleText} from './GameRules';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {ArrowRight,ChevronDown,Clock3,Gamepad2,LockKeyhole,Mic,MicOff,Search,Send,UsersRound,Zap} from 'lucide-react';
 import {useCommunity,type Friend,type Invitation} from '../contexts/CommunityContext';
@@ -88,14 +89,14 @@ export function InviteDialog(){
   const incoming=peer&&invitations.find(i=>!i.outgoing&&i.peer===peer);
   const choices=friends.filter(f=>f.name.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a,b)=>Number(b.status==='online')-Number(a.status==='online'));
-  const {game,mode,region,mic}=options;
+  const {game,mode,region,mic,rules}=options;
   const title=l('邀请好友双排','Invite a friend','邀請好友雙排');
   async function send(e:FormEvent) {
     e.preventDefault();
     if(!friend||busy||incoming)return;
     setBusy(true);fail('');
     try {
-      await api('/match/invite',{peer:friend.id,game,mode,region,mic});
+      await api('/match/invite',{peer:friend.id,game,mode,region,mic,rules});
       close();
       notify(sentMessage);
     }catch(err){fail(failure(err));}
@@ -144,6 +145,7 @@ export function InviteDialog(){
                 {regions.map(key=><option value={key} key={key}>{names[key]}</option>)}
               </select><ChevronDown size={16}/></span></label>
           </div>
+          <RuleFields game={game} rules={options.rules} change={rules=>select({...options,rules})}/>
           <Voice mic={mic} onChange={value=>select({...options,mic:value})}/>
           <p className="party-note">{l('邀请 2 分钟内有效。好友接受后直接进入专属房间，不参加随机匹配。',
             'Invitations expire in 2 minutes. Accepting creates a private room outside the public queue.',
@@ -174,7 +176,7 @@ function InvitationCard({item,answer,busy}:{item:Invitation;answer:(action:Answe
     <div className="party-game-summary">
       <GameIcon game={gameFor(item.game)!}/>
       <div><strong>{t('duo.game.'+item.game)}</strong>
-        <small>{t('duo.'+item.mode)} · {item.region==='any'?l('区服不限','Any server','不限區服'):names[item.region]}</small>
+        <small>{t('duo.'+item.mode)} · {item.region==='any'?l('区服不限','Any server','不限區服'):names[item.region]}</small><RuleText game={item.game} rules={item.rules}/>
       </div>
       <span><VoiceIcon size={14}/>{item.mic?l('可开麦','Mic on','可開麥'):l('不开麦','Mic off','不開麥')}</span>
     </div>

@@ -1,0 +1,77 @@
+.game-criteria {padding:10px 12px; border:1px solid var(--duo-border,var(--line)); border-radius:12px; font-size:13px}
+.game-criteria summary {cursor:pointer; font-weight:600; line-height:1.7}
+.game-criteria summary b {font-weight:500; color:var(--primary); font-size:12px; margin-left:5px; overflow-wrap:anywhere}
+.game-criteria[open] summary {margin-bottom:10px}
+.game-criteria small {display:block; font-size:12px; line-height:1.5; margin-top:8px; color:var(--duo-mute,var(--muted))}
+.game-rules {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr)); gap:9px}
+.game-rules label {min-width:0; font-size:13px; display:flex; flex-direction:column; gap:6px}
+.game-rules .field {min-width:0; max-width:100%; height:40px; padding:6px 9px; width:100%}
+.duo-preferences .game-criteria {margin-block:11px}
+.duo-dialog .game-criteria summary b,.duo-dialog .game-rule-text,.duo-dialog button.duo-expand {color:#c9b6ff}
+.duo-dialog .game-criteria .field {background:#1b2038; color:white; border-color:var(--duo-border)}
+.duo-dialog button.duo-expand {display:block; margin:7px auto -5px; padding:7px 12px; min-height:32px; font-size:13px; font-weight:600}
+.duo-games button {overflow-wrap:anywhere; min-width:0; text-align:left; line-height:1.28}
+.game-rule-text {display:block; color:var(--primary); font-size:12px; font-weight:600; line-height:1.55; overflow-wrap:anywhere; margin-top:4px}
+.sq-size button {min-width:0; overflow-wrap:anywhere; padding:4px}
+.directory-tools,.wish-list {display:grid; gap:14px}
+.catalog-filter,.catalog-filter>div,.directory-summary,.directory-summary>span,.wish-input,.wish-row,.game-live,.game-live span {
+  display:flex; align-items:center; gap:7px; min-width:0
+}
+.catalog-filter,.directory-summary,.wish-row {justify-content:space-between; flex-wrap:wrap}
+.catalog-filter>div {background:var(--inset); gap:2px; padding:4px; border-radius:12px; border:1px solid var(--line)}
+.catalog-filter button,.catalog-filter select {border-radius:9px; padding:7px 14px; font-size:14px; font-weight:600; color:var(--body); min-height:36px}
+.catalog-filter select {background:var(--surface); border:1px solid var(--line); max-width:100%}
+.catalog-filter [aria-pressed=true],.wish-row [aria-pressed=true] {background:var(--tint); color:var(--primary)}
+.directory-summary {margin-bottom:-6px; color:var(--muted); font-size:13px}
+.wish-list p,.wish-row {color:var(--body)}
+.wish-row {padding:9px 0; border-top:1px solid var(--line)}
+.wish-row strong,.directory .game-card>strong {overflow-wrap:anywhere}
+.wish-input input {flex:1; min-width:0}
+.directory .catalog {gap:clamp(9px,1vw,16px)}
+.directory .game-card {
+  --tile:clamp(45px,6vw,74px); display:grid; grid-template-columns:var(--tile) minmax(0,1fr);
+  align-content:center; align-items:center; min-width:0; gap:4px 12px; padding:clamp(10px,1.15vw,16px)
+}
+.directory .game-card .cover {grid-row:1/3; width:var(--tile)}
+.directory .game-card > strong {align-self:end; margin:0; font-size:clamp(15px,1.25vw,18px); line-height:1.35}
+.directory .game-card > span:last-child {align-self:start; grid-area:2/2; gap:2px; padding:0; overflow-wrap:anywhere}
+.directory .game-card .saved-flag {top:auto; bottom:0; right:0; width:21px; height:21px}
+.directory .game-live {grid-area:3/1/4/3; margin:6px 0 0}
+.game-live {color:var(--good); flex-wrap:wrap; font-size:12px; font-weight:600; margin:1px 4px 6px}
+.game-live span {gap:4px}
+.game-icon[data-game="itt"],.game-icon[data-game="dst"],.game-icon[data-game="pubg"] {background:#292538}
+.game-icon[data-game="pubg"] img {padding:4%}
+@media(min-width:761px) {
+  .game-section .game-strip {grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); grid-template-columns:none; gap:var(--g); --g:clamp(12px,1.3vw,21px); overflow-x:auto; scroll-snap-type:x proximity; scrollbar-width:thin; scrollbar-color:var(--edge) transparent; padding-bottom:7px}
+  .game-section .game-strip {grid-auto-columns:calc((100% - 7 * var(--g)) / 8)}
+  .game-strip .hub-tile {scroll-snap-align:start}
+}
+@media(max-width:600px) {
+  .catalog-filter button,.catalog-filter select {font-size:13px; padding:5px 10px}
+  .directory .game-card {--tile:clamp(38px,12.4vw,60px); padding:9px 8px; gap:3px 9px; border-radius:12px}
+  .directory .game-card>strong {font-size:14px}
+  .directory .game-card > span:last-child svg {display:none}
+  .directory .game-card>span:last-child {font-size:11px; padding:0 1px}
+  .directory-summary {margin-bottom:-4px}
+}
+@media(max-width:379px){.catalog-filter button,.catalog-filter select {font-size:12px; padding:5px 7px}}
+@media(max-width:369px){
+  .directory .game-card {padding:9px 6px; gap:3px 6px}
+  .directory .game-card>strong {font-size:13px}
+}
+/* Native WebKit controls clip text when constrained by nested labels. */
+.directory .catalog-filter select,.game-rules select.field,.studio-main select.field,.studio-main .extra-input select {
+  -webkit-appearance:none; appearance:none; line-height:1.35; padding-block:0;
+  border:1px solid var(--line); border-radius:10px; padding-inline:10px 23px;
+  background-color:var(--inset); color:var(--ink);
+  background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
+  background-position:calc(100% - 13px) center,calc(100% - 8px) center;
+  background-size:5px 5px; background-repeat:no-repeat; text-overflow:ellipsis
+}
+.directory .catalog-filter select {height:40px}
+.duo-dialog .game-criteria select.field {background-color:#191e34; color:#e4e5ff; border-color:#373d59}
+@media(max-width:680px) {
+  .duo-preferences .game-criteria {margin-block:3px}
+  .game-rules select.field {font-size:16px; height:42px}
+}
+.pair-details span.game-rule-text {padding:0; margin:0; background:none}

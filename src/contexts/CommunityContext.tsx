@@ -22,7 +22,7 @@ export interface FriendRequest {
 }
 export type Blocked=Pick<Friend,'id'|'name'|'avatar'>;
 export type Prefs={presence:boolean;allowRequests:boolean;allowInvites:boolean;allowFollows:boolean;rememberTeammates:boolean};
-export interface Invitation extends Pick<Options,'game'|'mode'|'mic'|'region'> {
+export interface Invitation extends Pick<Options,'game'|'mode'|'mic'|'region'|'rules'> {
   id:string; peer:string; name:string; avatar:string; expires:number; outgoing:boolean;
 }
 export type Party = {
@@ -32,7 +32,7 @@ export type Party = {
 };
 export type SquadBrief={id:string;game:string;capacity:number;members:number;last:number|null;version:number;
   canRecruit?:number;recruitment?:string|null};
-export type TeamInvitation=Pick<Invitation,'game'|'mode'|'region'|'expires'|'name'|'avatar'|'id'>&{capacity:number;requireMic:number};
+export type TeamInvitation=Pick<Invitation,'game'|'mode'|'region'|'rules'|'expires'|'name'|'avatar'|'id'>&{capacity:number;requireMic:number};
 type Social=Prefs&{requests:FriendRequest[];blocked:Blocked[]};
 interface Community {
   social:Social;

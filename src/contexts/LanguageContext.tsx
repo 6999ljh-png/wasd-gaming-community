@@ -1,3 +1,4 @@
+import { gameFor,gameTitle } from '../utils/games';
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 
 export type Language = 'zh-CN' | 'zh-TW' | 'en';
@@ -349,14 +350,6 @@ const translations: Record<Language, Record<string, string>> = {
     'duo.desc': "选择相同游戏和模式的玩家将组成一队。",
     'duo.game': "选择游戏",
     'duo.search': '搜索',
-    'duo.game.lol': "英雄联盟",
-    'duo.game.valorant': "无畏契约",
-    'duo.game.apex': "Apex 英雄",
-    'duo.game.ow2': "守望先锋 2",
-    'duo.game.genshin': "原神",
-    'duo.game.minecraft': "我的世界",
-    'duo.game.cs2': "CS2",
-    'duo.game.dota2': "Dota 2",
     'duo.noGame': "没有匹配的游戏，试试其他名称。",
     'duo.mode': "游戏模式",
     'duo.casual': "休闲娱乐",
@@ -729,14 +722,6 @@ const translations: Record<Language, Record<string, string>> = {
     'duo.desc': "選擇相同遊戲和模式的玩家將組成一隊。",
     'duo.game': "選擇遊戲",
     'duo.search': '搜尋',
-    'duo.game.lol': "英雄聯盟",
-    'duo.game.valorant': "特戰英豪",
-    'duo.game.apex': "Apex 英雄",
-    'duo.game.ow2': "鬥陣特攻 2",
-    'duo.game.genshin': "原神",
-    'duo.game.minecraft': "Minecraft",
-    'duo.game.cs2': "CS2",
-    'duo.game.dota2': "Dota 2",
     'duo.noGame': "沒有符合的遊戲，試試其他名稱。",
     'duo.mode': "遊戲模式",
     'duo.casual': "休閒娛樂",
@@ -1107,14 +1092,6 @@ const translations: Record<Language, Record<string, string>> = {
     'duo.desc': "Find a teammate playing the same game and mode.",
     'duo.game': "Choose a game",
     'duo.search': 'Search',
-    'duo.game.lol': "League of Legends",
-    'duo.game.valorant': "Valorant",
-    'duo.game.apex': "Apex Legends",
-    'duo.game.ow2': "Overwatch 2",
-    'duo.game.genshin': "Genshin Impact",
-    'duo.game.minecraft': "Minecraft",
-    'duo.game.cs2': "CS2",
-    'duo.game.dota2': "Dota 2",
     'duo.noGame': "No games found. Try another name.",
     'duo.mode': "Game mode",
     'duo.casual': "Casual",
@@ -1167,7 +1144,8 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
   const l = (cn: string, en: string, tw = cn) => language === 'en' ? en : language === 'zh-TW' ? tw : cn;
   const t = (key: string): string => {
-    return translations[language][key] || key;
+    const game=key.startsWith('duo.game.')&&gameFor(key.slice(9));
+    return game?gameTitle(game,language):translations[language][key] || key;
   };
 
   return (

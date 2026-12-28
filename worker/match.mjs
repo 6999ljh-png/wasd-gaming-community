@@ -1,3 +1,4 @@
+import {rulesFor,duoFit} from './game-rules.mjs';
 import {compatible,mountFeedback} from './feedback.mjs';
 import { clearSquads } from './squad-state.mjs';
 import { mountRecent, rememberPair, recentWindow } from './recent.mjs';
@@ -18,6 +19,7 @@ const claim=`WITH me AS MATERIALIZED (
   ), candidate AS MATERIALIZED (
     SELECT s.player FROM me JOIN seats s ON s.game=me.game AND s.mode=me.mode AND s.room IS NULL
     WHERE s.player<>me.player AND ${visibleTo('s.player')} AND ${compatible('me.player','s.player')}
+      AND ${duoFit('s.rules','me.rules')}
       AND (s.region=me.region OR s.region='any' OR me.region='any')
       AND (s.mic=me.mic OR (s.same_mic=0 AND me.same_mic=0))
       AND (s.skill=0 OR me.skill=0 OR s.skill=me.skill OR
@@ -70,13 +72,13 @@ export function mountMatch(app) {
       await allowListing(c,listed);
       commands.push(...clearSquads(db,now));
       joined=commands.length;
-      commands.push(sql(`INSERT OR IGNORE INTO seats(player,ticket,game,mode,mic,joined,heartbeat,region,skill,same_mic,style,language,listing,listed_by)
-        SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM closed_seats WHERE ticket=?)
+      commands.push(sql(`INSERT OR IGNORE INTO seats(player,ticket,game,mode,mic,joined,heartbeat,region,skill,same_mic,style,language,listing,listed_by,rules)
+        SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM closed_seats WHERE ticket=?)
           AND NOT EXISTS(SELECT 1 FROM restrictions WHERE player=? AND (kind='ban' OR ?=1) AND expires>?)
           AND NOT EXISTS(SELECT 1 FROM squad_members WHERE player=?)
           AND NOT EXISTS(SELECT 1 FROM duo_invites WHERE sender=? AND expires>?)
           AND EXISTS(SELECT 1 FROM sessions WHERE token_hash=? AND player=? AND expires>?)`,
-        uid,ticket,game,mode,+mic,now,now,region,skill,+sameMic,style,language,listed?id():null,listed?c.get('token'):null,
+        uid,ticket,game,mode,+mic,now,now,region,skill,+sameMic,style,language,listed?id():null,listed?c.get('token'):null,rulesFor(game,input.rules),
         ticket,uid,+listed,now,uid,uid,now,c.get('token'),uid,now));
       // Choosing the public queue withdraws outstanding incoming requests.
       commands.push(sql(`DELETE FROM duo_invites WHERE recipient=? AND changes()>0 RETURNING sender`,uid),
@@ -133,7 +135,7 @@ export function mountMatch(app) {
             SELECT 1 FROM sessions WHERE token_hash=s.listed_by AND player=s.player AND expires>?
           ) ELSE 0 END AS listed,
           o.ready AS other_ready,o.mic AS other_mic,o.skill AS other_skill,o.region AS other_region,
-          o.style AS other_style,o.language AS other_language,
+          o.rules AS peer_rules,o.style AS other_style,o.language AS other_language,
           CASE WHEN s.ready=1 AND o.ready=1 THEN o.tag END AS other_tag,
           CASE WHEN s.ready=1 AND o.ready=1 AND s.keep_recent=1 AND o.keep_recent=1 THEN EXISTS(
             SELECT 1 FROM recent_teammates r WHERE r.player=s.player AND r.peer=o.player
@@ -160,7 +162,7 @@ export function mountMatch(app) {
     }
     if(action==='ready'||action==='message') requireThat(current.room===match,409);
     const settings={ticketId:ticket,game:current.game,mode:current.mode,mic:!!current.mic,serverTime:now,
-      region:current.region,skill:current.skill,sameMic:!!current.same_mic,
+      ...(current.rules!=='{}'&&{rules:JSON.parse(current.rules)}),region:current.region,skill:current.skill,sameMic:!!current.same_mic,
       ...(current.style!=='any'&&{style:current.style}),...(current.language!=='any'&&{language:current.language})};
     if(!current.room) return c.json({...settings,status:'searching',startedAt:iso(current.joined),listed:!!current.listed});
     requireThat(current.peer,409);
@@ -168,7 +170,7 @@ export function mountMatch(app) {
     if(changed)signal(c,'match',current.peer);
     if(action==='ready'&&results[updateIndex+2].meta.changes)signal(c,'friends',uid,current.peer);
     const opponent={id:current.peer,name:current.name,avatar:current.avatar,
-      mic:!!current.other_mic,ready:!!current.other_ready,skill:current.other_skill,region:current.other_region,
+      ...(current.peer_rules!=='{}'&&{rules:JSON.parse(current.peer_rules)}),mic:!!current.other_mic,ready:!!current.other_ready,skill:current.other_skill,region:current.other_region,
       ...(current.other_style!=='any'&&{style:current.other_style}),
       ...(current.other_language!=='any'&&{language:current.other_language})};
     if(current.ready && current.other_ready) opponent.gameTag=current.other_tag;

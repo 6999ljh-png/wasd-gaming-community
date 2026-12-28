@@ -1,0 +1,18 @@
+[
+  {"id":"lol","title":"英雄联盟","tw":"英雄聯盟","en":"League of Legends","genre":"MOBA","platform":["pc"],"tags":["联机","竞技"],"aliases":["英雄联盟端游","撸啊撸","yxlm","yingxionglianmeng"],"rules":["rank","lane"],"maxPlayers":5},
+  {"id":"valorant","title":"无畏契约","tw":"特戰英豪","en":"Valorant","genre":"FPS","platform":["pc","ps","xbox"],"tags":["射击","竞技"],"aliases":["瓦","瓦罗兰特","瓦洛兰特","瓦罗兰","wuweiqiyue","wwqy"],"rules":["agent"],"maxPlayers":5},
+  {"id":"cs2","title":"CS2","tw":"CS2","en":"CS2","genre":"FPS","platform":["pc"],"tags":["射击","竞技"],"aliases":["csgo","cs:go","反恐精英","反恐精英2","fankongjingying","counter-strike2"],"rules":["server","csmap"],"maxPlayers":5},
+  {"id":"apex","title":"Apex 英雄","tw":"Apex 英雄","en":"Apex Legends","genre":"FPS","platform":["pc","ps","xbox","switch"],"tags":["射击","竞技"],"aliases":["apex英雄","apex","legends","yingxiong"],"rules":["apexmode"],"maxPlayers":3},
+  {"id":"genshin","title":"原神","tw":"原神","en":"Genshin Impact","genre":"RPG","platform":["pc","phone","ps","xbox"],"tags":["合作","冒险"],"aliases":["ys","yuanshen"],"rules":["genshin","adventure"],"maxPlayers":4},
+  {"id":"ow2","title":"守望先锋 2","tw":"鬥陣特攻 2","en":"Overwatch 2","genre":"FPS","platform":["pc","ps","xbox","switch"],"tags":["射击","竞技"],"aliases":["overwatch","守望先锋","守望","鬥陣特攻","swxf","shouwangxianfeng"],"rules":["overwatch"],"maxPlayers":5},
+  {"id":"minecraft","title":"我的世界","tw":"Minecraft","en":"Minecraft","genre":"Sandbox","platform":["pc","phone","ps","xbox","switch"],"tags":["合作","生存"],"aliases":["mc","wdsj","wodeshijie"],"rules":["edition","craft"],"maxPlayers":5},
+  {"id":"dota2","title":"Dota 2","tw":"Dota 2","en":"Dota 2","genre":"MOBA","platform":["pc"],"tags":["竞技"],"aliases":["dota","刀塔","刀塔2","daota2","daota"],"rules":["dota"],"maxPlayers":5},
+  {"id":"delta","title":"三角洲行动","tw":"三角洲行動","en":"Delta Force","genre":"FPS","platform":["pc","phone","ps","xbox"],"tags":["射击","竞技"],"aliases":["三角洲","三角","df","sjz","sjzxd","sanjiaozhouxingdong"],"rules":["operation","map"],"maxPlayers":3},
+  {"id":"naraka","title":"永劫无间","tw":"永劫無間","en":"Naraka: Bladepoint","genre":"Action","platform":["pc","ps","xbox"],"tags":["竞技","动作"],"aliases":["永劫","yjwj","yongjiewujian"],"rules":["naraka","arena"],"maxPlayers":3},
+  {"id":"pubg","title":"PUBG","tw":"PUBG","en":"PUBG","genre":"Battle Royale","platform":["pc","ps","xbox"],"tags":["射击","生存","竞技"],"aliases":["绝地求生","絕地求生","吃鸡","jdqs","juediqiusheng","pubg:battlegrounds"],"rules":["view","pubgmap"],"maxPlayers":4},
+  {"id":"honor","title":"王者荣耀","tw":"王者榮耀","en":"Honor of Kings","genre":"MOBA","platform":["phone"],"tags":["竞技"],"aliases":["王者","wzry","hok","wangzherongyao"],"rules":["channel","lane"],"maxPlayers":5},
+  {"id":"peace","title":"和平精英","tw":"和平精英","en":"Game for Peace","genre":"Battle Royale","platform":["phone"],"tags":["射击","生存","竞技"],"aliases":["吃鸡手游","hpjy","hepingjingying","和平"],"rules":["channel","peace"],"maxPlayers":4},
+  {"id":"itt","title":"双人成行","tw":"雙人成行","en":"It Takes Two","genre":"Adventure","platform":["pc","ps","xbox","switch"],"tags":["合作","冒险"],"aliases":["双人","srcx","shuangrenchengxing","itt"],"rules":["chapter"],"maxPlayers":2},
+  {"id":"dst","title":"饥荒联机版","tw":"飢荒聯機版","en":"Don't Starve Together","genre":"Survival","platform":["pc","ps","xbox","switch"],"tags":["合作","生存"],"aliases":["饥荒","飢荒","jhljb","jihuanglianjiban","dontstarvetogether"],"rules":["world","season"],"maxPlayers":5},
+  {"id":"idv","title":"第五人格","tw":"第五人格","en":"Identity V","genre":"Asymmetric","platform":["pc","phone"],"tags":["竞技","合作"],"aliases":["第五","d5","dwrg","diwurenge","identityv"],"rules":["identity","queue"],"maxPlayers":4}
+]

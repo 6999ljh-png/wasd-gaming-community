@@ -32,13 +32,26 @@ export function publishImages(db,paths) {
   return stmt(db,'DELETE FROM draft_images WHERE path IN (SELECT value FROM json_each(?))',JSON.stringify(paths));
 }
 
+// Public media can also be in an independently saved draft. When its last
+// public reference goes away, restore private access for that draft only.
+function protectDrafts(db,uid,retiring,...values){
+  return stmt(db,`INSERT OR REPLACE INTO draft_images(path,expires)
+    SELECT u.path,max(d.expires) FROM post_drafts d JOIN json_each(d.payload,'$.images') j
+      JOIN uploads u ON u.path=j.value AND u.player=d.player
+    WHERE d.player=? AND d.expires>? AND (${retiring}) GROUP BY u.path`,uid,Date.now(),...values);
+}
+const noDraft='NOT EXISTS(SELECT 1 FROM draft_images d WHERE d.path=u.path)';
+const lastPost=`NOT EXISTS (SELECT 1 FROM players WHERE avatar=u.path)
+  AND NOT EXISTS (SELECT 1 FROM posts WHERE author=u.player AND id<>? AND instr(images,u.path)>0)`;
+
 export function deletePost(db,key,author) {
   return [
+    protectDrafts(db,author,`EXISTS(SELECT 1 FROM posts t WHERE t.id=? AND t.author=u.player
+      AND instr(t.images,u.path)>0) AND ${lastPost}`,key,key),
     stmt(db,`INSERT OR IGNORE INTO image_cleanup(path,due)
       SELECT u.path,0 FROM uploads u JOIN posts p ON p.author=u.player
       WHERE p.id=? AND p.author=? AND instr(p.images,u.path)>0
-        AND NOT EXISTS (SELECT 1 FROM players WHERE avatar=u.path)
-        AND NOT EXISTS (SELECT 1 FROM posts WHERE author=u.player AND id<>p.id AND instr(images,u.path)>0)`,key,author),
+        AND ${noDraft} AND ${lastPost}`,key,author,key),
     stmt(db,`DELETE FROM uploads WHERE player=? AND path IN (SELECT path FROM image_cleanup WHERE due=0)
       AND path IN (SELECT j.value FROM posts p, json_each(p.images) j WHERE p.id=? AND p.author=?)`,author,key,author),
     stmt(db,'DELETE FROM notices WHERE target=? AND EXISTS(SELECT 1 FROM posts WHERE id=? AND author=?)',key,key,author),
@@ -48,10 +61,12 @@ export function deletePost(db,key,author) {
 }
 
 export function retireAvatar(db,uid,next) {
+  const retiring=`u.path=(SELECT avatar FROM players WHERE id=u.player) AND u.path<>?
+      AND NOT EXISTS (SELECT 1 FROM posts WHERE author=u.player AND instr(images,u.path)>0)`;
   return [
+    protectDrafts(db,uid,retiring,next),
     stmt(db,`INSERT OR IGNORE INTO image_cleanup(path,due) SELECT u.path,0 FROM uploads u
-      JOIN players p ON p.id=u.player AND p.avatar=u.path WHERE u.player=? AND u.path<>?
-      AND NOT EXISTS (SELECT 1 FROM posts WHERE author=u.player AND instr(images,u.path)>0)`,uid,next),
+      WHERE u.player=? AND ${noDraft} AND ${retiring}`,uid,next),
     stmt(db,`DELETE FROM uploads WHERE player=? AND path=(SELECT avatar FROM players WHERE id=?)
       AND path<>? AND path IN (SELECT path FROM image_cleanup WHERE due=0)`,uid,uid,next)
   ];
@@ -64,6 +79,7 @@ export async function collectImages({DB,IMAGES}) {
   try {
     // Only automatically retire new uploads that never left the draft state.
     await DB.batch([
+      stmt(DB,'DELETE FROM post_drafts WHERE id IN (SELECT id FROM post_drafts WHERE expires<=? LIMIT 50)',Date.now()),
       stmt(DB,`INSERT OR IGNORE INTO image_cleanup(path,due) SELECT u.path,0
         FROM draft_images d JOIN uploads u ON d.path=u.path WHERE d.expires<=? AND NOT ${referenced} LIMIT 16`,Date.now()),
       stmt(DB,`DELETE FROM uploads WHERE path IN (SELECT d.path FROM draft_images d JOIN image_cleanup c ON c.path=d.path
@@ -83,4 +99,17 @@ export async function collectImages({DB,IMAGES}) {
   } catch {
     console.warn(JSON.stringify({event:'image_cleanup_delayed'}));
   }
+}
+
+// This follows a successful optimistic edit. Never retire an image still
+// referenced by another post, an avatar or an unexpired private draft.
+export function retireReplaced(db,uid,previous){
+  return [
+    protectDrafts(db,uid,`u.path IN (SELECT value FROM json_each(?)) AND NOT ${referenced}`,previous),
+    stmt(db,`INSERT OR IGNORE INTO image_cleanup(path,due)
+      SELECT u.path,0 FROM uploads u WHERE u.player=? AND u.path IN (SELECT value FROM json_each(?))
+        AND NOT ${referenced} AND ${noDraft}`,uid,previous),
+    stmt(db,`DELETE FROM uploads WHERE player=? AND path IN (SELECT value FROM json_each(?))
+      AND path IN (SELECT path FROM image_cleanup WHERE due=0)`,uid,previous)
+  ];
 }

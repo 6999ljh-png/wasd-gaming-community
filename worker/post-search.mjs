@@ -1,4 +1,5 @@
-import {gameKey} from './game-key.mjs';
+import {activeRallies,rallyCards} from './rallies.mjs';
+import {gameKey,namesForGames} from './game-key.mjs';
 import {recruitmentCards,recruitingPosts} from './squads.mjs';
 import { clean, isId, member, requireThat, rows, stmt } from './db.mjs';
 import { visibleTo } from './social.mjs';
@@ -62,7 +63,7 @@ export async function pageOfPosts(c,selection,format) {
   if(recruiting){
     // Restrict before sorting and pagination, including older posts.
     const active=recruitingPosts(uid,Date.now());
-    filters.push(active.sql);params.push(...active.args);
+    filters.push('('+active.sql+' OR '+activeRallies+')');params.push(...active.args,Date.now(),uid);
   }
   if(following){
     filters.push('EXISTS (SELECT 1 FROM follows f WHERE f.player=? AND f.author=t.author)');
@@ -79,7 +80,7 @@ export async function pageOfPosts(c,selection,format) {
     requireThat(names.length<=10);
     const compact=names.map(n=>clean(n,80).replace(/\s/g,'').toLowerCase());
     filters.push("lower(replace(t.game,' ','')) IN (SELECT value FROM json_each(?))");
-    params.push(JSON.stringify(compact));
+    params.push(JSON.stringify(namesForGames(compact)));
   }
   if(category!=='all'){
     const legacy=category==='highlight'?'video':category==='discussion'?'text':category;
@@ -119,10 +120,12 @@ export async function pageOfPosts(c,selection,format) {
   // visitors only see the original post.
   const team=uid?list.filter(p=>p.category==='team').map(p=>p.id):[];
   const cards=team.length?await recruitmentCards(db,uid,team):new Map();
+  const plans=await rallyCards(db,uid,list.filter(row=>row.planned).map(row=>row.id));
   const posts=list.map(row=>{
     const item=format(row,uid),card=cards.get(row.id);
+    if(plans.has(row.id))item.rally=plans.get(row.id);
     if(card)item.recruitment={members:card.members,capacity:card.capacity};
     return item;
   });
-  return c.json({posts:recruiting?posts.filter(p=>p.recruitment):posts,next});
+  return c.json({posts:recruiting?posts.filter(p=>p.recruitment||p.rally?.active&&p.rally.eligible&&p.rally.members<p.rally.capacity):posts,next});
 }

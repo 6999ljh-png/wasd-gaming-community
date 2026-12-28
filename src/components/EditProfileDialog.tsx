@@ -9,7 +9,7 @@ import { GAME_ID_MAPPING } from '../utils/updateGamePreferences';
 import { Sheet, Spinner } from './Surface';
 import { Portrait } from './ui/portrait';
 import { ConfirmGoogle } from './GoogleSignIn';
-import { ImagePicker } from './CreatePostDialog';
+import { ImagePicker } from './ImagePicker';
 
 export function EditProfileDialog() {
   const { user, close, api, setCurrentUser, refresh, l, language, byId, notify, errorText } = useHub();
@@ -67,7 +67,7 @@ export function EditProfileDialog() {
     } catch(err) { setFailure(contentProblem(err,l)||errorText); }
     finally { setBusy(false); }
   }
-  const presets = [...games.map(g => [GAME_ID_MAPPING[g.id],gameTitle(g,language)]),['pubg','PUBG'],['fortnite','Fortnite']];
+  const presets = [...games.map(g => [GAME_ID_MAPPING[g.id],gameTitle(g,language)]),['fortnite','Fortnite']];
   return <Sheet title={t('personal.editProfile')} onClose={() => { if (!busy) close(); }}>
     <form className="stack" onSubmit={update}>
       <div className="profile-photo">

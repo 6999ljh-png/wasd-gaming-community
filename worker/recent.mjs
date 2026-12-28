@@ -41,7 +41,7 @@ export function rememberPair(db,room,now) {
 export function rememberSquad(db,room,now){
   return [
     stmt(db,`UPDATE squads SET completed=version WHERE id=? AND changes()=1 AND completed<version
-      AND capacity=(SELECT count(*) FROM squad_members m WHERE m.room=squads.id AND m.ready_for=squads.version)`,room),
+      AND capacity-duo=(SELECT count(*) FROM squad_members m WHERE m.room=squads.id AND m.ready_for=squads.version)`,room),
     stmt(db,`INSERT INTO recent_teammates(player,peer,game,mode,region,paired_at)
       SELECT a.player,b.player,s.game,s.mode,s.region,? FROM squads s
         JOIN squad_members a ON a.room=s.id AND a.keep_recent=1

@@ -1,3 +1,5 @@
+import {RuleFields,RuleText,type Rules} from './GameRules';
+import {maxTeam} from '../utils/games';
 import {SquadRecruitTool} from './SquadRecruitTool';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {ArrowRight,Check,ChevronRight,Crown,Gamepad2,LockKeyhole,LogOut,MessageCircle,Mic,MicOff,MoreHorizontal,Plus,Radio,RefreshCw,Send,ShieldCheck,UserPlus,UsersRound,Zap} from 'lucide-react';
@@ -13,10 +15,10 @@ import {Panel,Sheet,Copy,Spinner} from './Surface';
 import {BlockButton,ReportButton} from './SafetyActions';
 import {GameIcon,Portrait} from './ui/portrait';
 
-type Card={game:string;mode:string;capacity:number;region:Region;requireMic:number};
+type Card={rules?:Rules;game:string;mode:string;capacity:number;region:Region;requireMic:number};
 type Listed=Card&{id:string;members:number};
 type Seat={id:string;name:string;avatar:string;ready:number;mic:number;gameTag?:string};
-type Room=Card&{id:string;version:number;recruitment:string|null;offer:string|null;code:string|null;owner:string;hidden:number;players:Seat[];invited:string[];
+type Room=Card&{id:string;rally:string|null;version:number;recruitment:string|null;offer:string|null;code:string|null;owner:string;hidden:number;players:Seat[];invited:string[];
   messages:{id:string;senderId:string;text:string;seq:number;created:number}[]};
 type Target={item:Card;proof:Record<string,string>};
 type Run=(action:string,data?:object)=>Promise<boolean>;
@@ -26,7 +28,7 @@ export function SquadLabel({item}:{item:Card}){
   const {l,names}=useDuoLabels();
   return <div className="sq-label"><GameIcon game={gameFor(item.game)!}/><div>
     <strong>{t('duo.game.'+item.game)} · {item.capacity}{l(' 人队',' players',' 人隊')}</strong>
-    <small>{t('duo.'+item.mode)} · {names[item.region]} · {item.requireMic?l('需要开麦','Mic required','需要開麥'):l('开麦不限','Mic optional','開麥不限')}</small>
+    <small>{t('duo.'+item.mode)} · {names[item.region]} · {item.requireMic?l('需要开麦','Mic required','需要開麥'):l('开麦不限','Mic optional','開麥不限')}</small><RuleText game={item.game} rules={item.rules}/>
   </div></div>;
 }
 
@@ -64,7 +66,7 @@ export function SquadPage(){
   const [entered,set]=useState('');
   const current=squad?.id||entered;
   if(!user)return <div className="sq-page"><h1>{l('多人组队','Squads','多人組隊')}</h1>
-    <Panel className="board-blank"><LockKeyhole/><p>{l('登录后可以加入 3–5 人小队。','Sign in to join squads of 3–5.','登入後可以加入 3–5 人小隊。')}</p>
+    <Panel className="board-blank"><LockKeyhole/><p>{l('登录后可以加入 2–5 人小队。','Sign in to join squads of 2–5.','登入後可以加入 2–5 人小隊。')}</p>
       <button className="btn solid" onClick={()=>open('auth')}>{l('登录 / 注册','Sign in / join','登入 / 註冊')}</button>
       <button className="text-link" onClick={()=>go('lobby')}>{l('返回双排大厅','Back to duos','返回雙排大廳')}</button></Panel></div>;
   return current?<SquadRoom key={current} roomId={current} clear={()=>set('')}/>:<SquadList onJoin={set} initial={id}/>;
@@ -83,6 +85,7 @@ function SquadList({onJoin,initial}:{onJoin:(id:string)=>void;initial:string}){
   const [sheet,show]=useState<'create'|'quick'|'code'|'join'|''>(/^[A-F0-9]{12}$/.test(initial)?'code':'');
   const [target,select]=useState<Target>();
   const [game,setGame]=useState(filter||gameFor(user?.gamePreferences?.[0])?.id||games[0].id);
+  const [rules,setRules]=useState<Rules>({});
   const [capacity,setCapacity]=useState(3),[mode,setMode]=useState('casual');
   const [region,setRegion]=useState<Region>('any');
   const [mic,setMic]=useState(true),[required,setRequired]=useState(false),[hidden,hide]=useState(false);
@@ -109,7 +112,9 @@ function SquadList({onJoin,initial}:{onJoin:(id:string)=>void;initial:string}){
     return ()=>{live=false;clearInterval(timer);document.removeEventListener('visibilitychange',load);};
   },[api,filter,size,play,server,refresh]);
   function configure(kind:'create'|'quick'|'code'){
-    setGame(filter||game);setCapacity(size||capacity);setMode(play||mode);setRegion(server||region);
+    const next=filter||game;
+    if(next!==game)setRules({});
+    setGame(next);setCapacity(Math.min(size||capacity,maxTeam(next)));setMode(play||mode);setRegion(server||region);
     warn('');show(kind);
   }
   function pick(item:Card,proof:Target['proof']){
@@ -126,7 +131,7 @@ function SquadList({onJoin,initial}:{onJoin:(id:string)=>void;initial:string}){
       }
       const data=await api<{id:string}>('/squads/enter',sheet==='join'?
         {action:'join',...target?.proof,mic}:
-        {action:sheet,game,mode,mic,capacity,region,requireMic:required&&mic,hidden:sheet==='create'&&hidden});
+        {action:sheet,game,rules,mode,mic,capacity,region,requireMic:required&&mic,hidden:sheet==='create'&&hidden});
       if(initial===code&&code)history.replaceState({},'',location.pathname+'#/squads');
       refreshParty();onJoin(data.id);
     }catch(e){
@@ -145,9 +150,9 @@ function SquadList({onJoin,initial}:{onJoin:(id:string)=>void;initial:string}){
   return <div className="sq-page">
     <div className="page-title"><h1>{l('组队大厅','Squad lobby','組隊大廳')}</h1>
       <button className="btn soft" disabled={anyBusy} onClick={()=>configure('code')}><LockKeyhole size={15}/>{l('房间码加入','Room code','房間碼加入')}</button></div>
-    <nav className="squad-tabs">
+    <nav className="squad-tabs" data-view="teams">
       <button onClick={()=>go('lobby',filter)}><UsersRound size={16}/>{l('双排','Duos','雙排')}</button>
-      <button aria-current="page"><Gamepad2 size={16}/>{l('多人组队','Squads','多人組隊')}<small>3–5</small></button>
+      <button aria-current="page"><Gamepad2 size={16}/>{l('多人组队','Squads','多人組隊')}<small>2–5</small></button>
     </nav>
     {anyBusy?<button className="board-own" onClick={()=>active?showMatch(current?.ticketId):showInvites()}>
       {l('请先结束双排或已发邀请','Finish your duo or invite first','請先結束雙排或已發邀請')}<ChevronRight size={16}/></button>:
@@ -170,7 +175,7 @@ function SquadList({onJoin,initial}:{onJoin:(id:string)=>void;initial:string}){
         {games.map(g=><option key={g.id} value={g.id}>{gameTitle(g,language)}</option>)}</select>
       <select className="field" aria-label={l('筛选人数','Size filter','篩選人數')} value={size} onChange={e=>setSize(+e.target.value)}>
         <option value="0">{l('全部人数','All sizes','全部人數')}</option>
-        {[3,4,5].map(n=><option key={n} value={n}>{n}{l(' 人队',' players',' 人隊')}</option>)}</select>
+        {[2,3,4,5].map(n=><option key={n} value={n}>{n}{l(' 人队',' players',' 人隊')}</option>)}</select>
       <select className="field" aria-label={l('筛选模式','Mode filter','篩選模式')} value={play} onChange={e=>setPlay(e.target.value)}>
         <option value="">{l('全部模式','All modes','全部模式')}</option>
         {['casual','competitive'].map(m=><option key={m} value={m}>{t('duo.'+m)}</option>)}</select>
@@ -194,9 +199,9 @@ function SquadList({onJoin,initial}:{onJoin:(id:string)=>void;initial:string}){
         {sheet==='code'?<label>{l('输入 12 位房间码','Enter 12-character code','輸入 12 位房間碼')}
           <input autoComplete="off" className="field" maxLength={18} required value={code} onChange={e=>edit(e.target.value)} placeholder="XXXX XXXX XXXX"/></label>:
         sheet==='join'&&target?<SquadLabel item={target.item}/>:<>
-          <label>{l('游戏','Game','遊戲')}<select className="field" value={game} onChange={e=>setGame(e.target.value)}>
+          <label>{l('游戏','Game','遊戲')}<select className="field" value={game} onChange={e=>{setGame(e.target.value);setRules({});setCapacity(Math.min(capacity,maxTeam(e.target.value)));}}>
             {games.map(g=><option key={g.id} value={g.id}>{gameTitle(g,language)}</option>)}</select></label>
-          <div className="squad-tabs">{[3,4,5].map(n=><button type="button" key={n} aria-pressed={n===capacity} onClick={()=>setCapacity(n)}>
+          <div className="squad-tabs sq-size">{[2,3,4,5].filter(n=>n<=maxTeam(game)).map(n=><button type="button" key={n} aria-pressed={n===capacity} onClick={()=>setCapacity(n)}>
             {n}{l(' 人',' players',' 人')}</button>)}</div>
           <div className="sq-fields">
             <label>{l('游戏模式','Mode','遊戲模式')}<select className="field" value={mode} onChange={e=>setMode(e.target.value)}>
@@ -204,6 +209,7 @@ function SquadList({onJoin,initial}:{onJoin:(id:string)=>void;initial:string}){
             <label>{l('区服','Server','區服')}<select className="field" value={region} onChange={e=>setRegion(e.target.value as Region)}>
               {regions.map(r=><option key={r} value={r}>{names[r]}</option>)}</select></label>
           </div>
+          <RuleFields game={game} rules={rules} change={setRules} team/>
           {sheet==='create'&&<label className="sq-check"><input type="checkbox" checked={hidden} onChange={e=>hide(e.target.checked)}/>
             {l('私密小队，仅凭房间码或好友邀请加入','Private squad by code or invite','私密小隊，僅憑房間碼或好友邀請加入')}</label>}
         </>}
@@ -314,7 +320,7 @@ function SquadRoom({roomId,clear}:{roomId:string;clear:()=>void}){
   const remove=l('移出小队','Remove player','移出小隊'),transfer=l('转让队长','Pass leadership','轉讓隊長');
   return <div className="sq-page">
     <div className="page-title"><h1>{name}</h1><div className="sq-actions">
-      {host&&<button className="tool" aria-label={options} onClick={()=>show('options')}><MoreHorizontal size={20}/></button>}
+      {host&&!room.rally&&<button className="tool" aria-label={options} onClick={()=>show('options')}><MoreHorizontal size={20}/></button>}
       <button className="btn soft" onClick={()=>show('leave')}><LogOut size={15}/>{leave}</button>
     </div></div>
     {lost&&<button onClick={trigger} className="load-error" role="alert">{l('连接中断，点此重试','Connection lost. Retry','連線中斷，點此重試')}</button>}
@@ -323,7 +329,9 @@ function SquadRoom({roomId,clear}:{roomId:string;clear:()=>void}){
         <div className="sq-bar"><SquadLabel item={room}/><span className="sq-badge">{room.hidden?<LockKeyhole size={14}/>:<Radio size={14}/>}
           {room.hidden?l('私密','Private','私密'):l('公开','Open','公開')}</span></div>
         <div className="sq-bar"><b>{l('队伍成员','Players','隊伍成員')} · {room.players.length}/{room.capacity}</b>
-          {host&&!full&&<button className="text-link" onClick={()=>show('friends')}><UserPlus size={15}/>{invite}</button>}</div>
+          {host&&!full&&!room.rally&&<button className="text-link" onClick={()=>show('friends')}><UserPlus size={15}/>{invite}</button>}</div>
+        {room.rally&&<button className="text-link" onClick={()=>go('post',room.rally!)}>
+          <Radio size={16}/>{host?l('管理申请与留位','Applications & seats','管理申請和留位'):l('查看招募帖','View recruitment','查看招募貼文')}<ChevronRight size={15}/></button>}
         <div className="sq-roster">{room.players.map(p=><div key={p.id} className="sq-seat">
           <Portrait size={39} avatar={p.avatar} name={p.name}/>
           <div><strong>{room.owner===p.id&&<Crown size={15}/>}<span>{p.name}</span>{p.id===me.id&&<em>{l('我','Me','我')}</em>}</strong>
@@ -371,7 +379,7 @@ function SquadRoom({roomId,clear}:{roomId:string;clear:()=>void}){
           <p>{l('连续 2 分钟未连接会离队，房主离开或创建满 4 小时后自动解散。','Disconnected players leave after 2 minutes. Rooms close after 4 hours or when the host leaves.','連續 2 分鐘未連線會離隊，房主離開或建立滿 4 小時後自動解散。')}</p>
         </>:panel==='peer'&&other?<>
           <button className="btn soft" onClick={()=>go('player',other.id)}>{l('查看资料','Player profile','查看資料')}</button>
-          {host&&<><button className="btn soft" onClick={()=>show('transfer')}>{transfer}</button>
+          {host&&<>{!room.rally&&<button className="btn soft" onClick={()=>show('transfer')}>{transfer}</button>}
             <button className="btn soft" onClick={()=>show('kick')}>{remove}</button></>}
           <div className="sq-actions"><ReportButton kind="player" target={other.id} peer={other.id}/><BlockButton peer={other.id} name={other.name}/></div>
         </>:<>

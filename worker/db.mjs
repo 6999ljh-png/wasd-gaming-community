@@ -1,3 +1,4 @@
+import catalog from '../src/utils/catalog.json' with {type:'json'};
 import {selectedTitle} from './progression.mjs';
 import { HTTPException } from 'hono/http-exception';
 
@@ -7,8 +8,8 @@ export function requireThat(valid, status = 400) {
 export const id = () => crypto.randomUUID();
 export const isId = value => typeof value === 'string' && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(value);
 export const iso = time => new Date(time).toISOString();
-export const games = ['lol','valorant','apex','ow2','genshin','minecraft','cs2','dota2'];
-export const preferences = [...games,'csgo','overwatch','pubg','fortnite'];
+export const games = catalog.map(g=>g.id);
+export const preferences = [...games,'csgo','overwatch','fortnite'];
 export const clean = (value, length, allowEmpty = false) => {
   requireThat(typeof value === 'string' && value.length <= length && (allowEmpty || value.trim()));
   return value.trim();
@@ -70,7 +71,7 @@ export function media(path) {
   return typeof path === 'string' && /^\/media\/[a-f0-9-]{36}\.(png|jpg|gif|webp)$/.test(path);
 }
 export async function ownMedia(db, uid, files) {
-  requireThat(Array.isArray(files) && files.length<=4 && files.every(media));
+  requireThat(Array.isArray(files) && files.length<=9 && files.every(media));
   if (!files.length) return;
   const result = await first(db,`SELECT COUNT(*) AS n FROM uploads u WHERE u.player=?
     AND u.path IN (SELECT value FROM json_each(?))

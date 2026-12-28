@@ -8,26 +8,36 @@ import ow2Icon from '../assets/games/ow2.png';
 import minecraftIcon from '../assets/games/minecraft.jpg';
 import dota2Icon from '../assets/games/dota2.png';
 
-export const games = [
-  { id: 'lol', icon: lolIcon, title: '英雄联盟', tw:'英雄聯盟', en:'League of Legends', genre:'MOBA' },
-  { id: 'valorant', icon: valorantIcon, title: '无畏契约', tw:'特戰英豪', en:'Valorant', genre:'FPS' },
-  { id: 'cs2', icon: cs2Icon, title: 'CS2', tw:'CS2', en:'CS2', genre:'FPS' },
-  { id: 'apex', icon: apexIcon, title: 'Apex 英雄', tw:'Apex 英雄', en:'Apex Legends', genre:'FPS' },
-  { id: 'genshin', icon: genshinIcon, title: '原神', tw:'原神', en:'Genshin Impact', genre:'RPG' },
-  { id: 'ow2', icon: ow2Icon, title: '守望先锋 2', tw:'鬥陣特攻 2', en:'Overwatch 2', genre:'FPS' },
-  { id: 'minecraft', icon: minecraftIcon, title: '我的世界', tw:'Minecraft', en:'Minecraft', genre:'Sandbox' },
-  { id: 'dota2', icon: dota2Icon, title: 'Dota 2', tw:'Dota 2', en:'Dota 2', genre:'MOBA' },
-];
+import delta from '../assets/games/delta.png';
+import naraka from '../assets/games/naraka.png';
+import pubg from '../assets/games/pubg.png';
+import honor from '../assets/games/honor.jpg';
+import peace from '../assets/games/peace.jpg';
+import idv from '../assets/games/idv.jpg';
+import dst from '../assets/games/dst.png';
+import itt from '../assets/games/itt.png';
+import catalog from './catalog.json';
+const icons:Record<string,string>={lol:lolIcon,valorant:valorantIcon,cs2:cs2Icon,apex:apexIcon,genshin:genshinIcon,
+  ow2:ow2Icon,minecraft:minecraftIcon,dota2:dota2Icon,delta,naraka,pubg,honor,peace,idv,dst,itt};
+export const games = catalog.map(g=>({...g,icon:icons[g.id]}));
 export type Game = typeof games[number];
-const compact = (s: string) => s.toLowerCase().replace(/\s/g, '');
-export function gameFor(value?: string) {
-  if (!value) return;
-  const normalized = compact(value);
-  const key = ({ csgo:'cs2','cs:go':'cs2',overwatch:'ow2','守望先锋':'ow2',apexlegends:'apex',瓦罗兰特:'valorant',瓦洛兰特:'valorant' } as Record<string, string>)[normalized] || normalized;
-  return games.find(g => [g.id, g.title, g.en, g.tw].some(name => compact(name) === key));
-}
+const compact = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[\s:：'’._-]/g, '');
+const lookup=new Map(games.flatMap(g=>[g.id,g.title,g.en,g.tw,...g.aliases].map(n=>[compact(n),g] as const)));
+export const gameFor=(value?:string)=>value?lookup.get(compact(value)):undefined;
 export const gameTitle = (game: Game, language: Language) => language === 'en' ? game.en : language === 'zh-TW' ? game.tw : game.title;
-export const gameMatches = (game: Game, search: string) => compact([game.title, game.id, game.tw, game.genre, game.en].join(' ')).includes(compact(search));
+const genres:Record<string,[string,string]>={
+  Sandbox:['沙盒','沙盒'],Action:['动作','動作'],'Battle Royale':['战术竞技','戰術競技'],
+  Adventure:['合作冒险','合作冒險'],Survival:['生存','生存'],Asymmetric:['非对称对抗','非對稱對抗']
+};
+export const genreLabel=(g:Game,language:Language)=>
+  language==='en'?g.genre:genres[g.genre]?.[language==='zh-CN'?0:1]??g.genre;
+const matchWords:Record<string,string>={phone:'手游手机手遊手機mobile',pc:'电脑電腦端游端遊',ps:'主机主機playstation',xbox:'主机主機',switch:'主机主機',
+  '合作':'coop co-op 合作', '射击':'射擊shooterfps','竞技':'競技competitive','冒险':'冒險adventure','动作':'動作action','生存':'survival'};
+export const gameMatches=(g:Game,search:string)=>{
+  const terms=[g.title,g.id,g.tw,g.genre,g.en,...genres[g.genre]||[],...g.aliases,...g.tags,...g.platform,...[...g.platform,...g.tags].map(v=>matchWords[v]||'')].map(compact);
+  return search.toLowerCase().trim().split(/\s+/).every(w=>terms.some(name=>name.includes(compact(w))));
+};
+export const maxTeam=(game:string)=>gameFor(game)?.maxPlayers??5;
 export const categories = ['all','team','guide','discussion','highlight'] as const;
 export type Category = typeof categories[number];
 export function categoryLabel(key: string, language: Language) {

@@ -1,3 +1,5 @@
+import {canEnterRally} from './rallies.mjs';
+import {maxTeam,rulesFor,squadFit,withRules} from './game-rules.mjs';
 import {gameKey} from './game-key.mjs';
 import {compatible} from './feedback.mjs';
 import {body,clean,first,games,id,isId,member,rate,requireThat,rows,stmt} from './db.mjs';
@@ -16,12 +18,12 @@ const normalize=value=>{
 };
 const roomSize=`(SELECT count(*) FROM squad_members m JOIN sessions active ON active.token_hash=m.joined_session
     WHERE m.room=s.id AND m.heartbeat>? AND active.expires>?)`;
-const card=`SELECT s.id,s.game,s.mode,s.region,s.capacity,s.require_mic AS requireMic,${roomSize} AS members FROM squads s`;
+const card=`SELECT s.id,s.game,s.mode,s.region,s.rules,(s.capacity-s.duo) AS capacity,s.require_mic AS requireMic,${roomSize} AS members FROM squads s`;
 const eligible=`NOT EXISTS(SELECT 1 FROM squad_removed k WHERE k.room=s.id AND k.player=?)
   AND NOT EXISTS(SELECT 1 FROM squad_members z JOIN blocks b
     ON (b.peer=z.player AND b.player=?) OR (b.player=z.player AND b.peer=?) WHERE z.room=s.id)
   AND NOT EXISTS(SELECT 1 FROM restrictions r WHERE r.player=s.owner AND r.expires>?)`;
-const open=`${fresh} AND ${eligible} AND ${roomSize}<s.capacity`;
+const open=`${fresh} AND ${eligible} AND ${roomSize}<(s.capacity-s.duo)`;
 const publicFit=`NOT EXISTS(SELECT 1 FROM squad_members z WHERE z.room=s.id AND NOT ${compatible('?','z.player')})`;
 const openArgs=(uid,now)=>[...hostArgs(now),uid,uid,uid,now,now-grace,now];
 const free=`EXISTS(SELECT 1 FROM sessions WHERE player=? AND token_hash=? AND expires>?)
@@ -47,11 +49,17 @@ export function recruitingPosts(uid,now){
 export async function recruitmentCards(db,uid,posts){
   const now=Date.now();
   const matches=await rows(db,`SELECT s.recruit_post AS post,s.recruit_offer AS offer,
-      s.game,s.mode,s.region,s.capacity,s.require_mic AS requireMic,${roomSize} AS members
+      s.game,s.mode,s.region,s.rules,(s.capacity-s.duo) AS capacity,s.require_mic AS requireMic,${roomSize} AS members
     FROM squads s WHERE s.recruit_post IN (SELECT value FROM json_each(?))
       AND ${recruiting}`,
     now-grace,now,JSON.stringify(posts),...recruitArgs(uid,now));
-  return new Map(matches.map(({post,...card})=>[post,card]));
+  return new Map(matches.map(({post,...card})=>[post,withRules(card)]));
+}
+
+export function countSquads(db,uid,now){
+  return stmt(db,`SELECT s.game,count(*) AS n FROM squads s WHERE s.hidden=0 AND ${open} AND ${publicFit}
+    AND NOT EXISTS(SELECT 1 FROM squad_members x WHERE x.player=? AND x.room=s.id) GROUP BY s.game`,
+    ...openArgs(uid,now),uid,uid,now,uid);
 }
 
 async function list(c) {
@@ -59,27 +67,27 @@ async function list(c) {
   const args=[now-grace,now,...openArgs(uid,now),uid,uid,now,uid];
   let sql=card+` WHERE s.hidden=0 AND ${open} AND ${publicFit} AND NOT EXISTS(SELECT 1 FROM squad_members x WHERE x.player=? AND x.room=s.id)`;
   if(game){requireThat(games.includes(game));sql+=' AND s.game=?';args.push(game);}
-  if(capacity){requireThat(/^[345]$/.test(capacity));sql+=' AND s.capacity=?';args.push(+capacity);}
+  if(capacity){requireThat(/^[2345]$/.test(capacity));sql+=' AND (s.capacity-s.duo)=?';args.push(+capacity);}
   if(mode){requireThat(['competitive','casual'].includes(mode));sql+=' AND s.mode=?';args.push(mode);}
   if(region){requireThat(regions.includes(region));sql+=' AND s.region=?';args.push(region);}
   const rooms=await rows(db,sql+' ORDER BY members DESC,s.created,s.id LIMIT 37',...args);
-  return c.json({rooms:rooms.slice(0,36),more:rooms.length>36});
+  return c.json({rooms:rooms.slice(0,36).map(withRules),more:rooms.length>36});
 }
 
 async function preview(c){
   const uid=member(c),db=c.env.DB;
   const token=normalize((await body(c)).code),now=Date.now();
   await rate(db,'squad-code/'+uid,10);
-  const found=await first(db,card+` WHERE s.code=? AND ${open}`,now-grace,now,token,...openArgs(uid,now));
+  const found=await first(db,card+` WHERE s.code=? AND s.rally_post IS NULL AND ${open}`,now-grace,now,token,...openArgs(uid,now));
   requireThat(found,409);
-  return c.json({room:found});
+  return c.json({room:withRules(found)});
 }
 
 async function enter(c){
   const uid=member(c),db=c.env.DB,now=Date.now(),input=await body(c);
   const {action,capacity,game,mode,mic,region='any',requireMic=false,hidden=false}=input;
-  const create=action==='create',quick=action==='quick';
-  requireThat(typeof mic==='boolean'&&(create||quick||action==='join'));
+  const launch=action==='launch',create=action==='create',quick=action==='quick';
+  requireThat(typeof mic==='boolean'&&(create||launch||quick||action==='join'));
   requireThat(!c.get('muted'),423);
   await rate(db,'squad-entry/'+uid,12);
   const commands=[...clearStale(db,now),...clearSquads(db,now)];
@@ -87,25 +95,49 @@ async function enter(c){
   const memberFields=`INSERT OR IGNORE INTO squad_members(player,room,joined_session,mic,joined,heartbeat,admission,since_message)
     SELECT ?,s.id,?,?,?,?,?,coalesce((SELECT max(seq) FROM squad_messages WHERE room=s.id),0) FROM squads s WHERE `;
   const values=[uid,stamp,+mic,now,now,nonce];
-  if(create||quick) {
+  if(launch){
+    // The post, not the caller, supplies every room condition. A second
+    // launch cannot take over the room or silently change its access mode.
+    requireThat(isId(input.rally));
+    commands.push(
+      stmt(db,`INSERT OR IGNORE INTO squads(id,owner,owner_session,game,mode,region,capacity,require_mic,hidden,code,
+          created,expires,duo,rules,rally_post)
+        SELECT ?,?,?,r.game,r.mode,r.region,max(3,r.capacity),r.require_mic,1,?,?,?,r.capacity=2,r.rules,r.post
+        FROM rallies r JOIN posts p ON p.id=r.post
+        WHERE r.offer=? AND p.author=? AND r.launched=0 AND r.closed=0 AND r.expires>? AND r.starts<=?
+          AND (r.require_mic=0 OR ?=1) AND ${free}`,
+        nonce,uid,stamp,code(),now,now+4*3600000,input.rally,uid,now,now+1800000,+mic,...freeArgs(uid,c,now)),
+      stmt(db,memberFields+'s.id=? AND s.owner=?',...values,nonce,uid),
+      stmt(db,`UPDATE rallies SET launched=1 WHERE post=(SELECT rally_post FROM squads WHERE id=?)`,nonce),
+      stmt(db,`INSERT INTO notices(recipient,actor,target,kind,body,created)
+        SELECT a.player,?,p.id,'rally_open',substr(p.title,1,100),? FROM rally_seats a JOIN posts p ON p.id=a.post
+        WHERE a.approved=1 AND a.post=(SELECT rally_post FROM squads WHERE id=?) RETURNING recipient`,uid,now,nonce)
+    );
+  }else if(create||quick) {
     validateDuo(input);
-    requireThat([3,4,5].includes(capacity)&&typeof requireMic==='boolean'&&(!requireMic||mic)
+    const rules=rulesFor(game,input.rules);
+    requireThat(!input.rules?.lane&&!input.rules?.naraka);
+    requireThat([2,3,4,5].includes(capacity)&&capacity<=maxTeam(game)&&typeof requireMic==='boolean'&&(!requireMic||mic)
       &&typeof hidden==='boolean'&&(!quick||!hidden));
     // Claim the best eligible squad first. Only if still free in the SAME
     // transaction does quick matching create a new, visibly recruiting room.
-    if(quick)commands.push(stmt(db,memberFields+`s.hidden=0 AND s.game=? AND s.mode=? AND s.capacity=?
-        AND (s.region=? OR ?='any') AND (s.require_mic=0 OR ?=1) AND (?=0 OR s.require_mic=1)
+    if(quick)commands.push(stmt(db,memberFields+`s.hidden=0 AND s.game=? AND s.mode=? AND (s.capacity-s.duo)=?
+        AND ${squadFit} AND (s.region=? OR ?='any') AND (s.require_mic=0 OR ?=1) AND (?=0 OR s.require_mic=1)
         AND ${open} AND ${publicFit} AND ${free} ORDER BY (SELECT count(*) FROM squad_members WHERE room=s.id) DESC,s.created,s.id LIMIT 1`,
-      ...values,game,mode,capacity,region,region,+mic,+requireMic,...openArgs(uid,now),uid,uid,now,...freeArgs(uid,c,now)));
+      ...values,game,mode,capacity,rules,region,region,+mic,+requireMic,...openArgs(uid,now),uid,uid,now,...freeArgs(uid,c,now)));
     commands.push(
-      stmt(db,`INSERT OR IGNORE INTO squads(id,owner,owner_session,game,mode,region,capacity,require_mic,hidden,code,created,expires)
-        SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE ${free}`,
-        nonce,uid,stamp,game,mode,region,capacity,+requireMic,+hidden,code(),now,now+4*3600000,...freeArgs(uid,c,now)),
+      stmt(db,`INSERT OR IGNORE INTO squads(id,owner,owner_session,game,mode,region,capacity,require_mic,hidden,code,created,expires,duo,rules)
+        SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE ${free}`,
+        nonce,uid,stamp,game,mode,region,Math.max(3,capacity),+requireMic,+hidden,code(),now,now+4*3600000,+(capacity===2),rules,...freeArgs(uid,c,now)),
       stmt(db,memberFields+'s.id=? AND s.owner=?',...values,nonce,uid));
   } else {
     const {room,invite}=input;
     let clause,args;
-    if(input.offer!==undefined){
+    if(input.rally!==undefined){
+      requireThat(isId(input.rally)&&input.offer===undefined&&room===undefined&&invite===undefined&&input.code===undefined);
+      clause=`s.rally_post IS NOT NULL AND ${canEnterRally} AND ${publicFit}`;
+      args=[now,uid,input.rally,uid,uid,now];
+    }else if(input.offer!==undefined){
       requireThat(isId(input.offer)&&room===undefined&&invite===undefined&&input.code===undefined);
       clause=`s.recruit_offer=? AND s.recruit_post IS NOT NULL AND s.hidden=0 AND ${publicFit}`;
       args=[input.offer,uid,uid,now];
@@ -121,6 +153,7 @@ async function enter(c){
       requireThat(isId(room));
       clause=`s.id=? AND s.hidden=0 AND ${publicFit}`;args=[room,uid,uid,now];
     }
+    if(input.rally===undefined)clause+=' AND s.rally_post IS NULL';
     commands.push(stmt(db,memberFields+`${clause} AND (s.require_mic=0 OR ?=1) AND ${open} AND ${free}`,
       ...values,...args,+mic,...openArgs(uid,now),...freeArgs(uid,c,now)));
   }
@@ -130,21 +163,24 @@ async function enter(c){
   const membership=[uid,nonce];
   const result=await db.batch([
     ...commands,
+    stmt(db,`DELETE FROM rally_seats WHERE player=? AND post IN
+      (SELECT rally_post FROM squads WHERE id IN (${accepted}) AND rally_post IS NOT NULL)`,uid,...membership),
     // End recruitment on the first full roster. A later departure must
     // not silently reopen an earlier campaign or revive saved links.
     stmt(db,`UPDATE squads SET recruit_post=NULL,recruit_offer=NULL WHERE id IN (${accepted})
-      AND recruit_post IS NOT NULL AND capacity=(SELECT count(*) FROM squad_members WHERE room=squads.id)`,...membership),
+      AND recruit_post IS NOT NULL AND capacity-duo=(SELECT count(*) FROM squad_members WHERE room=squads.id)`,...membership),
     stmt(db,`UPDATE squads SET version=version+1 WHERE id IN (${accepted}) RETURNING id`,...membership),
     stmt(db,`UPDATE squad_members SET tag='',ready_for=0,keep_recent=0 WHERE room IN (${accepted}) RETURNING player`,...membership),
     stmt(db,`DELETE FROM duo_invites WHERE recipient=? AND EXISTS(${accepted}) RETURNING sender`,uid,...membership),
     stmt(db,`DELETE FROM squad_invites WHERE recipient=? AND EXISTS(${accepted}) RETURNING sender`,uid,...membership),
     stmt(db,`DELETE FROM squad_invites WHERE room IN (${accepted}) AND
       (SELECT count(*) FROM squad_members x WHERE x.room=squad_invites.room)>=
-        (SELECT capacity FROM squads s WHERE s.id=squad_invites.room) RETURNING recipient`,...membership)
+        (SELECT capacity-duo FROM squads s WHERE s.id=squad_invites.room) RETURNING recipient`,...membership)
   ]);
   const joined=result.at(-5).results[0];
   requireThat(joined,409);
   notify(c,result.slice(-4));
+  if(launch)notify(c,[result[commands.length-1]]);
   return c.json({id:joined.id});
 }
 
@@ -158,14 +194,14 @@ async function readRoom(c){
     ...clearSquads(db,now),
     stmt(db,`UPDATE squad_members SET heartbeat=? WHERE room=? AND player=? AND heartbeat<=?
       AND ${authorized}`,now,room,uid,now-12000,...auth(c,uid,now)),
-    stmt(db,`SELECT s.id,s.owner,s.game,s.mode,s.capacity,s.region,s.require_mic AS requireMic,s.hidden,
-      s.version,s.expires,CASE WHEN s.owner=m.player THEN s.code END AS code,
+    stmt(db,`SELECT s.id,s.owner,s.game,s.mode,s.rules,(s.capacity-s.duo) AS capacity,s.region,s.require_mic AS requireMic,s.hidden,
+      s.version,s.expires,s.rally_post AS rally,CASE WHEN s.owner=m.player AND s.rally_post IS NULL THEN s.code END AS code,
       CASE WHEN s.owner=m.player THEN s.recruit_post END AS recruitment,
       CASE WHEN s.owner=m.player AND s.recruit_post IS NOT NULL THEN s.recruit_offer END AS offer
       FROM squads s JOIN squad_members m ON m.room=s.id WHERE m.player=? AND s.id=? AND ${authorized}`,
       uid,room,...auth(c,uid,now)),
     stmt(db,`SELECT p.id,p.name,p.avatar,m.mic,m.ready_for=s.version AS ready,
-        CASE WHEN (SELECT count(*) FROM squad_members z WHERE z.room=s.id AND z.ready_for=s.version)=s.capacity THEN m.tag END AS gameTag
+        CASE WHEN (SELECT count(*) FROM squad_members z WHERE z.room=s.id AND z.ready_for=s.version)=(s.capacity-s.duo) THEN m.tag END AS gameTag
       FROM squad_members m JOIN players p ON p.id=m.player JOIN squads s ON s.id=m.room
       WHERE s.id=? AND EXISTS(SELECT 1 FROM squad_members mine WHERE mine.room=s.id AND mine.player=?)
       ORDER BY s.owner=m.player DESC,m.joined,m.player`,room,uid),
@@ -177,7 +213,7 @@ async function readRoom(c){
   const meta=result.at(-4).results[0];
   requireThat(meta,410);
   const players=result.at(-3).results.map(({gameTag,...r})=>({...r,...(gameTag==null?{}:{gameTag})}));
-  return c.json({room:{...meta,players,messages:result.at(-2).results.reverse(),
+  return c.json({room:{...withRules(meta),players,messages:result.at(-2).results.reverse(),
     invited:result.at(-1).results.map(x=>x.recipient)},now});
 }
 
@@ -187,7 +223,7 @@ async function update(c) {
   requireThat(isId(room)&&Number.isSafeInteger(version)&&version>0);
   const head=`SELECT id FROM squads WHERE id=? AND version=? AND ${authorized}`;
   const params=[room,version,...auth(c,uid,now)];
-  const host=head+' AND owner=?',ownerArgs=[...params,uid];
+  const host=head+' AND owner=?'+(['privacy','rotate','transfer','recruit'].includes(action)?' AND rally_post IS NULL':''),ownerArgs=[...params,uid];
   const before=[...clearSquads(db,now),roster(db,room)];
   const commands=[];
   if(action==='ready'){
@@ -225,9 +261,9 @@ async function update(c) {
     commands.push(stmt(db,`UPDATE squads SET recruit_post=?,recruit_offer=?
       WHERE id IN (${host}) AND hidden=0 AND recruit_post IS NULL
         AND NOT EXISTS(SELECT 1 FROM restrictions r WHERE r.player=squads.owner AND r.expires>?)
-        AND capacity>(SELECT count(*) FROM squad_members WHERE room=squads.id)
+        AND capacity-duo>(SELECT count(*) FROM squad_members WHERE room=squads.id)
         AND EXISTS(SELECT 1 FROM posts p WHERE p.id=? AND p.author=squads.owner
-          AND p.category='team' AND (${gameKey('p.game')})=squads.game) RETURNING id`,
+          AND p.category='team' AND NOT EXISTS(SELECT 1 FROM rallies r WHERE r.post=p.id) AND (${gameKey('p.game')})=squads.game) RETURNING id`,
       data.post,id(),...ownerArgs,now,data.post));
   } else if(action==='unlist'){
     requireThat(isId(data.offer));
@@ -279,7 +315,7 @@ async function invite(c) {
     stmt(db,`INSERT OR IGNORE INTO squad_invites(id,room,sender,recipient,a,b,expires)
       SELECT ?,s.id,s.owner,?,f.a,f.b,? FROM squads s JOIN friends f ON f.a=? AND f.b=?
         JOIN players p ON p.id=? AND p.allow_invites=1
-        WHERE s.id=? AND s.owner=? AND ${open} AND ${authorized}
+        WHERE s.id=? AND s.owner=? AND s.rally_post IS NULL AND ${open} AND ${authorized}
         AND NOT EXISTS(SELECT 1 FROM squad_members WHERE player=?)
         AND NOT EXISTS(SELECT 1 FROM seats WHERE player=? AND heartbeat>?)
         AND NOT EXISTS(SELECT 1 FROM duo_invites WHERE sender=? AND expires>?)

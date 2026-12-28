@@ -48,7 +48,7 @@ test('each game has its own local icon on the home page and in the catalog', asy
   await page.goto('https://wasd.test/');
   const iconsByTitle = async selector => {
     const cards = page.locator(selector);
-    await expect(cards).toHaveCount(8);
+    await expect(cards).toHaveCount(16);
     return cards.evaluateAll(elements => Promise.all(elements.map(async card => {
       const image = card.querySelector('img');
       if (!image) throw Error('Missing game icon for ' + card.innerText);
@@ -64,7 +64,7 @@ test('each game has its own local icon on the home page and in the catalog', asy
     })));
   };
   const home = await iconsByTitle('.game-strip .hub-tile');
-  expect(new Set(home.map(([, src]) => src)).size).toBe(8);
+  expect(new Set(home.map(([, src]) => src)).size).toBe(16);
   await page.locator('.game-section .more').click();
   const catalog = await iconsByTitle('.catalog .game-card');
   expect(Object.fromEntries(catalog)).toEqual(Object.fromEntries(home));

@@ -1,3 +1,4 @@
+import {useOrderedGames} from './GameCatalog';
 import { Sheet } from './Surface';
 import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -37,8 +38,8 @@ function BoardOption({listed,change,disabled,waiting=false}:{
     </div>
     {(listed||waiting)&&<small>{waiting&&listed?
       l('关闭只撤下招募，保留排队进度。','Switch off to unlist and keep your place.','關閉只撤下招募，保留排隊進度。'):
-      l('登录玩家可看到游戏、模式、区服、开麦和熟练度，直接加入双排。','Signed-in players see game, mode, server, voice and skill and can join you directly.',
-        '登入玩家可看到遊戲、模式、區服、開麥和熟練度，直接加入雙排。')}</small>}
+      l('登录玩家可看到游戏、模式、区服、开麦、熟练度和专属条件，直接加入双排。','Signed-in players see game, mode, server, voice, skill and game options and can join you directly.',
+        '登入玩家可看到遊戲、模式、區服、開麥、熟練度和專屬條件，直接加入雙排。')}</small>}
   </div>;
 }
 
@@ -51,7 +52,9 @@ function Setup({ join, pending }: { join: (settings: Options,listed:boolean) => 
   const [options, setOptions] = useState(() => ({...loadOptions(preferred,uid),...recruitment}));
   const [listed,setListed]=useState(!!recruitment&&!muted);
   const [query, setQuery] = useState('');
-  const filtered = games.filter(game => gameMatches(game,query));
+  const [expanded,expand]=useState(false);
+  const matching=useOrderedGames().filter(game=>gameMatches(game,query));
+  const filtered=expanded||query?matching:matching.filter((g,i)=>g.id===options.game||i<(matching.slice(0,8).some(x=>x.id===options.game)?8:7));
 
   function select(changes: Partial<Options>) {
     const next = { ...options, ...(changes.game?readPrefs(uid,changes.game):{}), ...changes };
@@ -65,7 +68,7 @@ function Setup({ join, pending }: { join: (settings: Options,listed:boolean) => 
         <fieldset className="duo-options-body" disabled={pending}>
           <div className="duo-section">
             <button type="button" className="switch-squad" onClick={()=>go('squads',options.game)}>
-              <UsersRound size={16}/>{l('多人组队','Squads','多人組隊')} · 3–5
+              <UsersRound size={16}/>{l('多人组队','Squads','多人組隊')} · 2–5
             </button>
             <div className="duo-section-label">
               <h3>{t('duo.game')}</h3>
@@ -86,6 +89,8 @@ function Setup({ join, pending }: { join: (settings: Options,listed:boolean) => 
               ))}
               {!filtered.length && <p>{t('duo.noGame')}</p>}
             </div>
+            {!query&&<button type="button" className="duo-expand" onClick={()=>expand(!expanded)}>
+              {expanded?l('收起','Show less','收起'):l('全部游戏','All games','全部遊戲')+' · '+games.length}</button>}
           </div>
           <div className="duo-section">
             <h3>{t('duo.mode')}</h3>
