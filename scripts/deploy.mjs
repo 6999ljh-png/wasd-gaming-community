@@ -3,7 +3,7 @@
 import { appendFile, readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { matchesFile } from './verify-file.mjs';
-import { waitForBuild } from '../deploy/builds.mjs';
+import { waitForBuild, publishPrepared } from '../deploy/builds.mjs';
 import { managed } from '../worker/production.mjs';
 import { checkHistory, migrations, validate } from '../deploy/migrations.mjs';
 import { audience, checkFiles, endpoint, maxBytes, repository, site } from '../worker/release-format.mjs';
@@ -28,7 +28,7 @@ async function assertMain() {
   if (head.object?.sha !== commit) throw Error('main has moved, refusing to deploy an older commit');
 }
 
-async function activate(bytes, digest) {
+async function deliver(bytes, digest) {
   const idURL = new URL(env.ACTIONS_ID_TOKEN_REQUEST_URL);
   idURL.searchParams.set('audience', audience(digest));
   const {value: token} = await json(idURL, {
@@ -36,17 +36,10 @@ async function activate(bytes, digest) {
   });
   if (!token) throw Error('GitHub did not return an identity token');
   console.log('::add-mask::' + token);
-  const result = await request(site + endpoint, {
+  return request(site + endpoint, {
     method:'POST', body:bytes,
     headers:{'Authorization':'Bearer ' + token, 'Content-Type':'application/json', 'X-WASD-SHA256':digest},
   });
-  if (!result.ok) {
-    const reason = (await result.json().catch(() => ({}))).error;
-    if (reason === 'existing_data_or_concurrent_publish') {
-      throw Error('Cutover blocked. Check for existing Sites accounts or a concurrent deploy. Migrate existing data before switching.');
-    }
-    throw Error('Publication refused (HTTP ' + result.status + ', ' + String(reason || 'gateway').slice(0,40) + ')');
-  }
 }
 
 async function verify({files, backend, schema, target}, digest, marker) {
@@ -109,12 +102,11 @@ async function main() {
     if (active.run===run) throw Error('Start a new release for this commit.');
     console.log('Waiting for Cloudflare to stage the tested API on the inactive Worker.');
     data.target = await waitForBuild(active,commit,data);
-    await assertMain();
   }
   const bytes = Buffer.from(JSON.stringify(data));
   if (bytes.length > maxBytes) throw Error('Release too large');
   const digest = sha(bytes);
-  if (!alreadyLive) await activate(bytes,digest);
+  if (!alreadyLive) await publishPrepared({checkMain:assertMain,deliver:()=>deliver(bytes,digest)});
   await verify(data,digest,marker);
 }
 

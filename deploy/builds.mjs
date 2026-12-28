@@ -53,3 +53,28 @@ export async function waitForBuild(active,commit,data,options={}) {
   } while (Date.now()<deadline);
   throw Error('Matching API artifact unavailable at ' + target.origin + '. Check Cloudflare Workers Builds. Live release unchanged.');
 }
+
+// A candidate can be visible to the runner before the gateway can reach it.
+// Both errors are returned before publication. The signed D1 plan is immutable
+// and safe to replay. Stop on an unknown outcome, a different build or a new head.
+export async function publishPrepared({checkMain,deliver,wait=ms=>new Promise(done=>setTimeout(done,ms))}) {
+  const delays=[5000,15000,30000];
+  for (let attempt=0;;attempt++) {
+    await checkMain();
+    const result=await deliver();
+    if (result.ok) return;
+    const {error:reason}=await result.json().catch(()=>({})) ?? {};
+    if (result.status===503 && ['database_prepare_failed','backend_unavailable'].includes(reason)
+        && attempt<delays.length) {
+      const delay=delays[attempt];
+      console.log('Candidate readiness check failed (' + reason + '). Retrying in ' + delay/1000 + 's.');
+      await wait(delay);
+      continue;
+    }
+    if (reason==='existing_data_or_concurrent_publish') {
+      throw Error('Cutover blocked. Check for existing Sites accounts or a concurrent deploy. Migrate existing data before switching.');
+    }
+    const code=/^[a-z_]{1,48}$/.test(reason) ? reason : 'gateway';
+    throw Error('Publication refused (HTTP ' + result.status + ', ' + code + ')');
+  }
+}

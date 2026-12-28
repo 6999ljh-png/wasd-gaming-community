@@ -40,5 +40,6 @@ node deploy/check.mjs
 
 - 前端位于 `src/`，业务接口从 `worker/app.mjs` 挂载。Cloudflare Builds 独立运行 `node scripts/build-worker.mjs --api-only`，避免依赖前端 Vite 构建。
 - 在 `drizzle/` 追加依次编号的 `NNNN_description.sql`，每条语句用 `--> statement-breakpoint` 分隔。只允许新增表、索引、兼容字段。必填新列须有常量默认值。保留已执行的所有文件及原内容。D1 的 `d1_migrations` 表记录文件名和哈希，待应用语句与记录在同一事务中提交。
-- 构建、迁移或预检失败时保留当前版本。若 Cloudflare 构建失败，先在对应 Worker 的 Builds 页面重试当前主分支，再重跑同一提交的 GitHub 发布。回退业务代码使用新提交，并保留已应用的兼容迁移，不重置数据库。
+- 候选后端准备 D1 或健康检查临时返回 `503` 时，发布任务最多自动重试三次，分别等待 5、15 和 30 秒。每次重新核对 `main` 的最新提交并取得短期签名。提交变更、权限错误或构建不匹配时立即停止。
+- 构建、迁移或切换前的预检最终失败时保留当前版本。若 Cloudflare 构建失败，先在对应 Worker 的 Builds 页面重试当前主分支，再重跑同一提交的 GitHub 发布。回退业务代码使用新提交，并保留已应用的兼容迁移，不重置数据库。
 - Sites 的固定入口负责登录、路由、媒体存储及签名。更改网关自身、`.openai/hosting.json`、平台绑定或签名密钥时要通过 Sites 另行更新入口。`WASD_GATEWAY_JWK` 只在 Sites 的加密环境中，`deploy/gateway-public.json` 只含公钥。

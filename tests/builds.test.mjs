@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { generateKeyPair, exportJWK } from 'jose';
-import { buildsConfig,canStage,storageFor,waitForBuild } from '../deploy/builds.mjs';
+import { buildsConfig,canStage,storageFor,waitForBuild,publishPrepared } from '../deploy/builds.mjs';
 import { migrationName } from '../deploy/cloudflare.mjs';
 import { migrations } from '../deploy/migrations.mjs';
 import { managed,nextTarget } from '../worker/production.mjs';
@@ -50,7 +50,7 @@ test('stale, mismatched and incomplete candidates never pass GitHub validation',
 
 test('bundled migrations are atomic, immutable and safe to replay',async()=>{
   const {DB}=bindings({empty:true});
-  assert.equal(await migrate(DB,plan),2);
+  assert.equal(await migrate(DB,plan),plan.length);
   assert.equal(await migrate(DB,plan),0);
   const extra={name:'extra',statements:['CREATE TABLE test_migrate(id TEXT)','no such SQL']};
   await assert.rejects(migrate(DB,[...plan,extra]));
@@ -60,6 +60,44 @@ test('bundled migrations are atomic, immutable and safe to replay',async()=>{
   await assert.rejects(migrate(DB,[{...plan[0],name:'wrong'},plan[1]]),/history/);
   await assert.rejects(migrate(bindings().DB,plan),/unrelated/);
   assert.equal(await migrate(DB,[...plan,{...extra,statements:extra.statements.slice(0,1)}]),1);
+});
+
+test('a database upgrade keeps existing accounts and indexes match cleanup',async()=>{
+  const {DB}=bindings({empty:true});
+  const prefix=plan.slice(0,2);
+  await migrate(DB,prefix);
+  await DB.prepare("INSERT INTO players(id,site_identity,name,avatar,created,seen) VALUES ('x','test','X','a',1,1)").run();
+  assert.equal(await migrate(DB,plan),plan.length-prefix.length);
+  assert.equal(await migrate(DB,plan),0);
+  assert.equal((await DB.prepare("SELECT name FROM players WHERE id='x'").first()).name,'X');
+  const query=await DB.prepare("EXPLAIN QUERY PLAN DELETE FROM seats WHERE player='x'").all();
+  assert.ok(query.results.some(r=>r.detail.includes('room_messages_ticket')));
+});
+
+test('retry temporary readiness failures only after rechecking main',async()=>{
+  const calls=[];
+  const answers=[Response.json({error:'database_prepare_failed'},{status:503}),
+    Response.json({error:'backend_unavailable'},{status:503}),Response.json({ok:true})];
+  const ops={
+    checkMain:async()=>calls.push('head'),
+    deliver:async()=>{calls.push('publish');return answers.shift()},
+    wait:async delay=>calls.push(delay),
+  };
+  await publishPrepared(ops);
+  assert.deepEqual(calls,['head','publish',5000,'head','publish',15000,'head','publish']);
+  let sent=0;
+  const fail=async()=>{sent++;return Response.json({error:'database_prepare_failed'},{status:503})};
+  await assert.rejects(publishPrepared({...ops,deliver:fail,checkMain:async()=>{if(sent)throw Error('moved')}}),/moved/);
+  assert.equal(sent,1);
+  sent=0;
+  await assert.rejects(publishPrepared({...ops,deliver:fail}),/database_prepare_failed/);
+  assert.equal(sent,4);
+  for(const [status,error] of [[403,'identity'],[409,'stale_run'],[409,'existing_data_or_concurrent_publish'],
+      [503,'candidate_mismatch'],[503,'publication_unavailable']]){
+    sent=0;
+    await assert.rejects(publishPrepared({...ops,deliver:async()=>{sent++;return Response.json({error},{status})}}));
+    assert.equal(sent,1);
+  }
 });
 
 test('the media ticket cannot touch a different upload or published assets',async()=>{
