@@ -11,7 +11,10 @@
 .studio-main,.studio-preview {margin:0; padding:18px var(--pad); display:flex; flex-direction:column; gap:15px; overflow:auto;
   min-height:0; min-width:0; scrollbar-width:thin; overscroll-behavior:contain; border:0; scroll-padding:15px}
 .studio-main[hidden] {display:none}
-.studio-main>*,.studio-preview>* {flex:none; min-width:0}
+/* Chromium can let a shrinking fieldset overflow onto the send buttons.
+   Keep native form disabling on the fieldset and scroll its parent instead. */
+.studio-main>fieldset {display:flex; flex-direction:column; flex:none; min-width:0; margin:0; padding:0; border:0; gap:inherit}
+.studio-main>fieldset>*,.studio-preview>* {flex:none; min-width:0}
 .studio-main small,.studio-preview small,.saved-note,.rally-panel small,.rally-plan small {color:var(--muted); font-weight:400; font-size:12px; line-height:1.55; overflow-wrap:anywhere}
 .studio-main .form-error {color:var(--red)}
 .studio-types {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:9px}

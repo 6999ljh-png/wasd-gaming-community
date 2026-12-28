@@ -1,16 +1,16 @@
-import {useEffect,useRef,useState,type FormEvent} from 'react';
+import {useEffect,useRef,useState,type FormEvent,type KeyboardEvent} from 'react';
 import {Clip,ClipField,localClip} from './Clips';
 import {GuideArticle,GuideTools} from './Guide';
 import {PollForm,PollPreview} from './Polls';
 import {sections} from '../utils/guide';
-import {newPoll,validPoll} from '../utils/poll';
+import {newPoll,validPoll,type PollDraft} from '../utils/poll';
 import {AtSign,ChartNoAxesColumn,BookOpen,Check,ChevronLeft,Cloud,Eye,Files,Hash,Image as ImageIcon,Link,MessageSquare,Send,Smile,Users,Video,X} from 'lucide-react';
 import {useHub,type Post} from '../contexts/HubContext';
 import {useCommunity} from '../contexts/CommunityContext';
 import {useTeam} from '../contexts/DuoContext';
 import {gameFor,gameTitle,maxTeam} from '../utils/games';
 import {newPlan,displayTime,type DetailCard,type RallyCard} from '../utils/rally';
-import {cleanCopy,editCopy,fresh,hasContent,restore,tagsOf,type DraftRef,type EditorDraft,type SavedDraft} from '../utils/studio';
+import {cleanCopy,editCopy,fresh,hasContent,restore,resumeDraft,tagsOf,type DraftRef,type EditorDraft,type SavedDraft} from '../utils/studio';
 import {CommunityError} from '../utils/communityApi';
 import {useBotCheck} from './BotCheck';
 import {contentProblem} from './ContentChecks';
@@ -40,9 +40,10 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
   const category=squadPost?'team':['guide','team','highlight'].includes(feed)?feed:shortcut==='video'?'highlight':'discussion';
   const [draft,set]=useState<EditorDraft>(()=>{
     if(initial)return editCopy(initial);
-    const defaults=fresh(game,category);
-    if(['voting','poll'].includes(shortcut))defaults.poll=newPoll();
-    if(category==='team'&&game&&!squadPost)defaults.plan=newPlan(game);
+    const poll=['voting','poll'].includes(shortcut);
+    const defaults=fresh(game,poll?'discussion':category);
+    if(poll)defaults.poll=newPoll();
+    else if(category==='team'&&game&&!squadPost)defaults.plan=newPlan(game);
     return restore(scope,defaults);
   });
   const [error,warn]=useState(''),[posting,send]=useState(false),[uploading,upload]=useState(false),[saving,save]=useState(false);
@@ -50,6 +51,9 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
   const [emoji,emotes]=useState(false),[withLink,link]=useState(!!draft.videoUrl&&!localClip(draft.videoUrl)),[withMention,at]=useState(!!draft.mention);
   const bot=useBotCheck(initial?null:'post');
   const root=useRef<HTMLFormElement>(null),content=useRef<HTMLTextAreaElement>(null);
+  // Keep unfinished choices only in this editor while a different mode is active.
+  const parkedPoll=useRef<PollDraft>();
+  const mode=draft.poll?'poll':draft.type;
   const [clipping,clipBusy]=useState(false);
   const busy=posting||uploading||saving||clipping;
   const locked=!!initial&&(initial.planned||initial.recruitment||squad?.recruitment===initial.id);
@@ -70,7 +74,8 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
     {id:'discussion',label:l('发动态','Post','發動態'),Icon:MessageSquare},
     {id:'team',label:l('找搭子','Team up','找隊友'),Icon:Users},
     {id:'highlight',label:l('晒高光','Highlight','曬精彩'),Icon:ImageIcon},
-    {id:'guide',label:l('写攻略','Guide','寫攻略'),Icon:BookOpen}
+    {id:'guide',label:l('写攻略','Guide','寫攻略'),Icon:BookOpen},
+    ...(!initial?[{id:'poll',label:l('发投票','Poll','發投票'),Icon:ChartNoAxesColumn}]:[])
   ];
   useEffect(()=>{
     if(initial)return;
@@ -79,11 +84,26 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
       local(true);
     }catch{local(false);}
   },[scope,draft,initial]);
-  function switchMode(type:string){
-    if(type===draft.type)return;
+  function switchMode(nextMode:string){
+    const type=nextMode==='poll'?'discussion':nextMode;
     if(type!=='guide'&&draft.content.length>5000){warn(l('其他类型最多 5000 字，请先精简正文。','Shorten to 5,000 characters first.','其他類型限 5000 字，請先精簡內文。'));return;}
+    if(nextMode==='poll'){
+      requestAnimationFrame(()=>root.current?.querySelector<HTMLInputElement>('.poll-build input')?.focus());
+    }
+    if(nextMode===mode)return;
+    if(draft.poll)parkedPoll.current=draft.poll;
     const next=type==='team'&&!initial?(draft.game||games[0].id):draft.game;
-    patch({type,game:next,plan:type==='team'&&!initial?(draft.plan||newPlan(next)):undefined});
+    patch({type,game:next,plan:type==='team'&&!initial?newPlan(next):undefined,
+      poll:nextMode==='poll'?(parkedPoll.current||newPoll()):undefined});
+  }
+  function pollKeyDown(e:KeyboardEvent<HTMLFormElement>){
+    if(e.key!=='Enter'||e.nativeEvent.isComposing||e.nativeEvent.keyCode===229||
+      !(e.target instanceof HTMLInputElement)||!['text','url'].includes(e.target.type))return;
+    // Enter in a poll must not trigger the form's implicit submit button.
+    e.preventDefault();
+    const fields=Array.from(e.currentTarget.querySelectorAll<HTMLInputElement>('.poll-build input:not([type=checkbox])'));
+    const index=fields.indexOf(e.target);
+    if(index>=0)fields[index+1]?.focus();
   }
   function attach(next:string){
     patch({game:next,plan:!team||initial||!next?undefined:{...(plan||newPlan(next)),rules:{},
@@ -97,9 +117,10 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
     requestAnimationFrame(()=>{field?.focus();field?.setSelectionRange(a+value.length,a+value.length);});
   }
   function load(row?:SavedDraft){
+    parkedPoll.current=undefined;
     if(row){
       const {value,...ref}=row;
-      set({...fresh(),...value,ref,dirty:false});
+      set(resumeDraft({...fresh(),...value,ref,dirty:false}));
     }else set(fresh(game));
     openBox(false);view(false);emotes(false);at(!!row?.value.mention);link(!!row?.value.videoUrl&&!localClip(row?.value.videoUrl));warn('');
     requestAnimationFrame(()=>root.current?.scrollIntoView({block:'start'}));
@@ -186,22 +207,18 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
   const remaining=embedded?draft.images.filter(path=>!embedded.has(path)):draft.images;
   const info=initial?l('编辑帖子','Edit post','編輯貼文'):l('发布新帖','New post','發表新貼文');
   return <Sheet title={preview?l('发布预览','Preview','發佈預覽'):info} onClose={()=>{if(!busy){if(preview)switchPreview();else close();}}} className="write-sheet studio">
-    <form ref={root} onSubmit={publish}>
+    <form ref={root} onSubmit={publish} onKeyDown={draft.poll?pollKeyDown:undefined}>
       {!initial&&!squadPost&&!preview&&<div className="studio-top">
         <button type="button" className="text-link" onClick={()=>openBox(true)} disabled={busy}><Files size={16}/>{l('草稿箱','Drafts','草稿匣')}</button>
       </div>}
-      <fieldset disabled={busy&&!clipping} className="studio-main" hidden={preview}>
+      <div className="studio-main" hidden={preview}><fieldset disabled={busy&&!clipping}>
         {squadPost?<div className="recruit-context">
           <b>{g&&gameTitle(g,language)} · {l('找搭子','Team up','找隊友')}</b>
           <p>{l('公开发帖后，在详情页确认关联本局小队。','Confirm the squad link on the published post.','公開發文後，在詳情頁確認關聯本局小隊。')}</p>
         </div>:<>
           <div className={'studio-types'+(!initial?' has-poll':'')} role="group" aria-label={l('帖子类型','Post type','貼文類型')}>
-            {modes.map(({id,label,Icon})=><button key={id} type="button" disabled={!!locked} aria-pressed={draft.type===id&&!(id==='discussion'&&draft.poll)} onClick={()=>switchMode(id)}>
+            {modes.map(({id,label,Icon})=><button key={id} type="button" disabled={!!locked} aria-pressed={mode===id} onClick={()=>switchMode(id)}>
               <Icon size={18}/>{label}</button>)}
-            {!initial&&<button type="button" aria-pressed={!!draft.poll} onClick={()=>{
-              if(!draft.poll)patch({poll:newPoll()});
-              requestAnimationFrame(()=>root.current?.querySelector<HTMLInputElement>('.poll-build input')?.focus());
-            }}><ChartNoAxesColumn size={18}/>{l('发投票','Poll','發投票')}</button>}
           </div>
           <div className="game-line">
             {locked?<strong>{g&&gameTitle(g,language)} · {l('已关联招募','Recruitment linked','已關聯招募')}</strong>:
@@ -212,7 +229,10 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
           {team&&!initial&&!g&&<small>{l('选一款游戏即可添加招募卡。','Choose a game to add a team card.','選擇遊戲即可加入招募卡。')}</small>}
           {plan&&<RallyPlan game={draft.game} plan={plan} change={next=>patch({plan:{...plan,...next}})}/>}
         </>}
-        {draft.poll&&<PollForm value={draft.poll} change={poll=>patch({poll})}/>}
+        {draft.poll&&<PollForm value={draft.poll} change={poll=>{
+          if(!poll)parkedPoll.current=undefined;
+          patch({poll});
+        }}/>}
         {initial?.poll&&<><PollPreview poll={initial.poll}/><small>{l('已发布的投票无法修改。','Published polls cannot be edited.','已發佈的投票無法修改。')}</small></>}
         {initial&&(initial.featured||initial.pinnedUntil)&&<small>{l('编辑后将取消社区置顶和精选。','Editing clears community pins and featured status.','編輯後將取消社群置頂及精選。')}</small>}
         <div className="writing">
@@ -247,7 +267,7 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
         {!withLink&&<ClipField url={draft.videoUrl} change={videoUrl=>patch({videoUrl})} disabled={busy} busy={clipBusy}/>}
         <PhotoEditor images={draft.images} disabled={busy} working={upload} change={images=>patch({images})}/>
         {draft.images.length>0&&<small>{l('图片发布后公开。未存入草稿箱的临时图片 24 小时后过期。','Photos become public when posted. Unsaved uploads expire in 24 hours.','圖片發佈後公開，未存入草稿匣的圖片 24 小時後過期。')}</small>}
-      </fieldset>
+      </fieldset></div>
       {preview&&<div className="studio-preview">
         <div><Portrait avatar={user?.avatar} name={user?.name} size={34}/><b>{user?.name}</b><small>{g&&gameTitle(g,language)}</small></div>
         {headline&&<h3>{headline}</h3>}

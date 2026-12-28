@@ -16,11 +16,19 @@ export function editCopy(post:Post):EditorDraft{
   return {...fresh(gameFor(post.gameName)?.id||'',type),title:post.autoTitle?'':post.title,
     content:post.content,tags:post.tags.join(' '),images:post.images,videoUrl:post.videoUrl||''};
 }
+// Older editors could save two active modes. A poll is stored as a discussion
+// and must never inherit a guide requirement or a team launch on reopening.
+export function resumeDraft(draft:EditorDraft):EditorDraft{
+  if(draft.poll&&(draft.type!=='discussion'||draft.plan)){
+    return {...draft,type:'discussion',plan:undefined,dirty:true};
+  }
+  return draft;
+}
 export function restore(key:string,defaults:EditorDraft):EditorDraft{
   try{
     const data=JSON.parse(sessionStorage.getItem(key)||'null');
     if(!data||!Array.isArray(data.images)||!['team','discussion','highlight','guide'].includes(data.type))return defaults;
-    return {...defaults,poll:undefined,...data};
+    return resumeDraft({...defaults,poll:undefined,plan:undefined,...data});
   }catch{return defaults;}
 }
 export function hasContent(d:PostDraft){

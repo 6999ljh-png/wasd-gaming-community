@@ -57,6 +57,164 @@ test('phone users compose, save, preview, vote, change and close a multi-select 
   });
 });
 
+test('poll is a single post mode, restores choices on tab switches and never starts a team',async({browser})=>{
+  await localParty(browser,async({a,b,host})=>{
+    const s=await write(a),tabs=s.locator('.studio-types');
+    const active=tabs.locator('[aria-pressed=true]');
+    await btn(tabs,'找搭子').click();
+    await expect(btn(s,'发布并开队')).toBeVisible();
+    await btn(tabs,'发投票').click();
+    await expect(active).toHaveText(['发投票']);
+    await expect(s.locator('.rally-plan')).toHaveCount(0);
+    await expect(btn(s,'发布并开队')).toHaveCount(0);
+    await s.getByLabel('投票问题').fill('周末哪天开黑？');
+    await s.getByLabel('选项 1',{exact:true}).fill('周六');
+    await s.getByLabel('选项 2',{exact:true}).fill('周日');
+    await s.getByLabel('投票时长').selectOption('6');
+    for(const label of ['发动态','找搭子','晒高光','写攻略']){
+      await btn(tabs,label).click();
+      await expect(active).toHaveText([label]);
+      await expect(s.locator('.poll-build')).toHaveCount(0);
+      await expect(s.locator('.rally-plan')).toHaveCount(label==='找搭子'?1:0);
+      await btn(tabs,'发投票').click();
+      await expect(active).toHaveText(['发投票']);
+      await expect(s.getByLabel('投票问题')).toHaveValue('周末哪天开黑？');
+      await expect(s.getByLabel('投票时长')).toHaveValue('6');
+      await expect(btn(s,'发布')).toBeEnabled();
+    }
+    await btn(s,'预览').click();
+    await expect(s.locator('.studio-preview .poll-option')).toHaveCount(2);
+    await expect(s.locator('.studio-preview .plan-summary')).toHaveCount(0);
+    await btn(s,'发布').click();
+    await goPost(a,b);
+    await expect(b.locator('.poll-panel')).toContainText('周末哪天开黑？');
+    const {posts}=await host.ask('/posts?media=poll');
+    expect(posts).toHaveLength(1);
+    expect(posts[0].type).toBe('discussion');
+    expect(posts[0].poll.hours).toBe(6);
+    expect(posts[0].rally).toBeFalsy();
+    await expect(b.locator('.rally-panel')).toHaveCount(0);
+  });
+});
+
+test('editing poll text with Enter cannot publish, and switching to an ordinary post omits the poll',async({browser})=>{
+  await localParty(browser,async({a,host})=>{
+    const s=await write(a);
+    const posted=[];
+    a.on('request',r=>{if(r.method()==='POST'&&new URL(r.url()).pathname==='/api/1/posts')posted.push(r.postDataJSON())});
+    await btn(s,'发投票').click();
+    const question=s.getByLabel('投票问题'),one=s.getByLabel('选项 1',{exact:true}),two=s.getByLabel('选项 2',{exact:true});
+    await question.fill('队伍分工');
+    await question.press('Enter');await expect(one).toBeFocused();
+    await one.fill('做饭');await one.press('Enter');await expect(two).toBeFocused();
+    await two.fill('切菜');await two.press('Enter');
+    await btn(s,'发动态').click();
+    await expect(s.locator('.poll-build')).toHaveCount(0);
+    await s.getByLabel('正文',{exact:true}).fill('今晚一起练习分工。');
+    await btn(s,'预览').click();
+    await expect(s.locator('.studio-preview .poll-panel')).toHaveCount(0);
+    expect(posted).toHaveLength(0);
+    await btn(s,'发布').click();
+    await expect(a).toHaveURL(/#\/post\//);
+    expect(posted).toHaveLength(1);
+    expect(posted[0].poll).toBeUndefined();
+    expect((await host.ask('/posts?media=poll')).posts).toHaveLength(0);
+  });
+});
+
+test('poll can be removed explicitly and must not reappear in a saved post or a new draft',async({browser})=>{
+  await localParty(browser,async({a,host})=>{
+    const s=await write(a);
+    await btn(s,'发投票').click();
+    await s.getByLabel('投票问题').fill('只留在这篇的投票');
+    await btn(s,'预览').click();
+    await expect(s.getByRole('alert')).toContainText('选项');
+    await btn(s,'发动态').click();
+    await expect(s.getByRole('alert')).toHaveCount(0);
+    await s.getByLabel('正文',{exact:true}).fill('只保存动态');
+    await btn(s,'存草稿').click();
+    await expect(s.locator('.saved-note')).toContainText('已存到账号');
+    expect((await host.ask('/drafts')).drafts[0].value.poll).toBeUndefined();
+    await btn(s,'草稿箱').click();
+    await btn(a,'写新帖').click();
+    await btn(s,'发投票').click();
+    await expect(s.getByLabel('投票问题')).toHaveValue('');
+    await s.getByLabel('投票问题').fill('清除之前的选项');
+    await btn(s,'发动态').click();await btn(s,'发投票').click();
+    await btn(s,'移除投票').click();
+    await expect(btn(s,'发动态')).toHaveAttribute('aria-pressed','true');
+    await btn(s,'发投票').click();
+    await expect(s.getByLabel('投票问题')).toHaveValue('');
+  });
+});
+
+test('legacy combined poll drafts open without an automatic squad or guide requirement',async({browser})=>{
+  await localParty(browser,async({a,host})=>{
+    const poll={question:'请选择分路',options:['中路','下路'],multiple:false,hours:24};
+    const plan={capacity:2,requireMic:false,approval:false,rules:{},mode:'casual',region:'any',starts:null,mic:false};
+    await host.ask('/drafts',{draft:{type:'team',game:'lol',poll,plan}});
+    await a.evaluate(({id,poll})=>sessionStorage.setItem('wasd-draft-'+id,JSON.stringify({
+      type:'guide',images:[],poll:{...poll,question:'攻略里的旧投票'}
+    })),{id:host.id,poll});
+    const s=await write(a);
+    await expect(s.locator('.studio-types [aria-pressed=true]')).toHaveText(['发投票']);
+    await expect(s.getByLabel('投票问题')).toHaveValue('攻略里的旧投票');
+    await expect(btn(s,'发布')).toBeEnabled();
+    await btn(s,'草稿箱').click();
+    await a.locator('.draft-row').getByText(poll.question).click();
+    await expect(a.getByText('放弃当前未保存的内容？')).toBeVisible();
+    await btn(a,'确认').click();
+    await expect(s.locator('.studio-types [aria-pressed=true]')).toHaveText(['发投票']);
+    await expect(s.locator('.rally-plan')).toHaveCount(0);
+    await expect(s.getByLabel('投票问题')).toHaveValue(poll.question);
+    await expect(btn(s,'发布')).toBeEnabled();
+    await btn(s,'存草稿').click();
+    await expect(s.locator('.saved-note')).toContainText('已存到账号');
+    const {value}= (await host.ask('/drafts')).drafts[0];
+    expect(value.type).toBe('discussion');expect(value.plan).toBeUndefined();
+    expect(value.poll).toEqual(poll);
+  });
+});
+
+test('desktop poll content scrolls without covering draft, preview or publish actions',async()=>{
+  const browser=await chromium.launch({executablePath:process.env.WASD_CHROMIUM});
+  try{
+    await localParty(browser,async({visit,host})=>{
+      const p=await visit(host,'forum',{isMobile:false,hasTouch:false,viewport:{width:1280,height:760}});
+      const s=await write(p),main=s.locator('.studio-main');
+      const blocked=()=>s.locator('.studio-send button').evaluateAll(buttons=>buttons.filter(button=>{
+        const box=button.getBoundingClientRect();
+        return !button.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2));
+      }).map(button=>button.textContent));
+      await btn(s,'发投票').click();
+      await s.getByLabel('投票问题').fill('哪张地图适合练习？');
+      await s.getByLabel('选项 1',{exact:true}).fill('海岛');
+      await s.getByLabel('选项 2',{exact:true}).fill('沙漠');
+      expect(await blocked()).toEqual([]);
+      await btn(s,'表情').click();await btn(s,'🎮').click();
+      await btn(s,'视频链接').click();
+      await s.getByLabel('视频地址').fill('https://example.org/maps');
+      await s.locator('.photo-editor input[type=file]').setInputFiles('src/assets/games/cook.png');
+      await expect(s.locator('.photo-select img')).toHaveCount(1);
+      expect(await main.evaluate(el=>{el.scrollTop=el.scrollHeight;return el.scrollTop})).toBeGreaterThan(0);
+      await expect(s.locator('.photo-select')).toBeInViewport();
+      expect(await blocked()).toEqual([]);
+      await btn(s,'存草稿').click();
+      await expect(s.locator('.saved-note')).toContainText('已存到账号');
+      await btn(s,'预览').click();
+      await expect(s.locator('.studio-preview .poll-option')).toHaveCount(2);
+      await btn(s,'继续编辑').click();
+      await btn(s,'发动态').click();
+      await expect(s.locator('.poll-build')).toHaveCount(0);
+      await btn(s,'发投票').click();
+      await expect(s.getByLabel('投票问题')).toHaveValue('哪张地图适合练习？');
+      expect(await blocked()).toEqual([]);
+      await btn(s,'发布').click();
+      await expect(p.locator('.full-story .poll-panel')).toBeVisible();
+    });
+  }finally{await browser.close();}
+});
+
 test('rich guide insertion, safe preview, directory links, publication and profile placement',async({browser})=>{
   await localParty(browser,async({a,b,host})=>{
     await jump(a,'forum/guide');
