@@ -55,7 +55,7 @@ async function verify(files, release, marker) {
     const actual = Buffer.from(await response.arrayBuffer());
     const original = Buffer.from(expected, 'base64');
     const sameCommit = response.headers.get('x-wasd-commit') === commit;
-    if (!response.ok || !matchesFile(path, original, actual) || (path.endsWith('.html') && !sameCommit)) {
+    if (!response.ok || !matchesFile(path, original, actual) || !sameCommit) {
       const offset = actual.findIndex((byte, i) => original[i] !== byte);
       const detail = {status:response.status, size:actual.length, expected:original.length, offset,
         sameCommit, hasMarker:actual.includes(marker), edgeScript:actual.includes('/cdn-cgi/challenge-platform/')};
@@ -66,6 +66,10 @@ async function verify(files, release, marker) {
   if (!result.ok || result.headers.get('X-WASD-API-Commit') !== commit) throw Error('Unexpected live API revision');
   const health = await result.json();
   if (health.status !== 'ok' || !health.database || !health.images) throw Error('API health check failed');
+  const guest=await request(site+'/api/1/session');
+  const session=await guest.json();
+  if (!guest.ok || guest.headers.get('X-WASD-API-Commit')!==commit ||
+      session.id!==null || guest.headers.has('set-cookie')) throw Error('Unexpected anonymous session');
   console.log('Verified ' + commit + ' at ' + site + ' (' + Object.keys(files).length + ' files and API)');
   const scope = 'Cloudflare Workers, Static Assets, D1 and KV verified against main.';
   console.log(scope);

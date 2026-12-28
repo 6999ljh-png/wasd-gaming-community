@@ -64,13 +64,14 @@ try {
   const candidate=await (await ask('/_wasd/candidate')).json();
   assert.deepEqual(candidate,{...release,slot:'a'});
   assert.equal((await ask(endpoint,{method:'POST'})).status,401);
-  const token=await new SignJWT({
+  const sign=async(slot,run)=>new SignJWT({
     repository,repository_id:'1096243462',repository_owner_id:'243164141',ref:'refs/heads/main',
     workflow_ref:repository+'/.github/workflows/deploy.yml@refs/heads/main',workflow_sha:commit,
-    runner_environment:'github-hosted',environment:'production',event_name:'push',sha:commit,run_number:'1',
-  }).setProtectedHeader({alg:'RS256',kid}).setAudience(audience(candidate))
+    runner_environment:'github-hosted',environment:'production',event_name:'push',sha:commit,run_number:String(run),
+  }).setProtectedHeader({alg:'RS256',kid}).setAudience(audience({...candidate,slot}))
     .setIssuer('https://token.actions.githubusercontent.com').setIssuedAt().setNotBefore('0s').setExpirationTime('120s').sign(privateKey);
-  const publish=()=>ask(endpoint,{method:'POST',headers:{Authorization:'Bearer '+token}});
+  const token=await sign('a',1);
+  const publish=(approval=token)=>ask(endpoint,{method:'POST',headers:{Authorization:'Bearer '+approval}});
   const launched=await publish();
   assert.equal(launched.status,200,'Activation HTTP '+launched.status+' '+(await launched.text()).slice(0,110));
   assert.equal((await publish()).status,403);
@@ -102,9 +103,16 @@ try {
   const bytes=await ask(url);
   assert.equal(bytes.status,200);
   assert.equal(Buffer.from(await bytes.arrayBuffer()).toString('base64'),image.split(',')[1]);
+  // Simulate the next promotion with the second service and the same test
+  // fixture. D1 and KV must still serve the existing session and avatar.
+  assert.equal((await publish(await sign('b',2))).status,200);
+  assert.equal((await (await ask('/version.json')).json()).slot,'b');
+  assert.equal((await (await ask('/api/1/session',{headers})).json()).id,id);
+  assert.equal(Buffer.from(await (await ask(url)).arrayBuffer()).toString('base64'),image.split(',')[1]);
+  assert.equal(await migrate(db,plan),0);
   const close=await ask('/api/1/account',{method:'DELETE',headers,body:JSON.stringify({confirm:id,password})});
   assert.equal(close.status,200);
   assert.equal((await ask(url)).status,404);
   assert.equal(await images.get(url),null);
-  console.log('Verified signed release, private Workers, Static Assets, D1 migration, sessions, KV upload and deletion.');
+  console.log('Verified signed cutovers, private Workers, Static Assets, D1 migration, sessions, KV upload and deletion.');
 } finally {await mf.dispose()}
