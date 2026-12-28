@@ -21,7 +21,7 @@ export function mountUploads(app,root) {
     for(let i=0;i<buffer.length;i++) buffer[i]=raw.charCodeAt(i);
     await rate(db,'upload/'+uid,30,3600000);
     await rate(db,'daily/'+uid,80,86400000);
-    const path='/media/'+id()+'.'+ext;
+    const path='/media/'+(c.env.BUCKET.uploadId || id())+'.'+ext;
     await c.env.BUCKET.put(path,buffer,{httpMetadata:{contentType:types[ext]}});
     try {
       await run(db,'INSERT INTO uploads(path,player,created) VALUES(?,?,?)',path,uid,Date.now());

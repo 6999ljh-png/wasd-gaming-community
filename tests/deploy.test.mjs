@@ -7,6 +7,9 @@ import { deploy } from '../worker/releases.mjs';
 import { currentPublication } from '../worker/publication.mjs';
 import { bindings } from './site-db.mjs';
 import { cloudFetch } from '../worker/cloud.mjs';
+import { nextTarget } from '../worker/production.mjs';
+import { migrations, validate } from '../deploy/migrations.mjs';
+import { migrationName } from '../deploy/cloudflare.mjs';
 import { audience, endpoint, repository, site } from '../worker/release-format.mjs';
 
 const {privateKey, publicKey} = await generateKeyPair('RS256');
@@ -166,4 +169,30 @@ test('an authenticated push switches frontend and API together only after a sign
   assert.equal((await publish(store,second,next)).status,200);
   assert.deepEqual((await currentPublication(store.DB)).target,b);
   assert.match(await (await read(store,'/')).text(),/main-two/);
+});
+
+test('only a matching release prepares the inactive production D1 before serving traffic',async()=>{
+  const pair=await generateKeyPair('ES256',{extractable:true});
+  const pub=await exportJWK(pair.publicKey);
+  const store=bucket();
+  store.gateway={WASD_GATEWAY_JWK:JSON.stringify(await exportJWK(pair.privateKey))};
+  const target=nextTarget(null);
+  const sql=await migrations();
+  const plan=sql.map(f=>({name:migrationName(f),statements:f.sql.split('--> statement-breakpoint')}));
+  const packet={...build('cloud'),target,api:hash('worker'),schema:validate(sql)};
+  const {DB}=bindings({empty:true});
+  const service={DB,WASD_COMMIT:commit,WASD_STORAGE:target.storage,WASD_ORIGIN:target.origin,
+    WASD_MEDIA:'sites',WASD_MIGRATIONS:String(plan.length),WASD_API:packet.api,
+    WASD_SCHEMA:packet.schema.hash,WASD_CONTRACT:packet.backend};
+  const calls=[];
+  store.send=req=>{calls.push(new URL(req.url).pathname);return cloudFetch(req,service,{},pub,plan)};
+  assert.equal((await publish(store,{...packet,api:hash('different')})).status,503);
+  assert.equal(await currentPublication(store.DB),null);
+  assert.equal((await DB.prepare("SELECT name FROM sqlite_master WHERE name='players'").first()),null);
+  assert.equal((await publish(store,packet)).status,200);
+  assert.deepEqual(calls,['/_wasd/prepare','/_wasd/prepare','/api/1/health']);
+  assert.deepEqual((await currentPublication(store.DB)).target,target);
+  assert.deepEqual((await DB.prepare('SELECT name FROM d1_migrations ORDER BY id').all()).results.map(r=>r.name),plan.map(p=>p.name));
+  assert.equal((await publish(store,packet)).status,200);
+  assert.equal(calls.length,3);
 });

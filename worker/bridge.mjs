@@ -1,10 +1,13 @@
 import { importJWK, SignJWT, jwtVerify } from 'jose';
 import { hash, hex } from './db.mjs';
 import { site } from './release-format.mjs';
+import { managed } from './production.mjs';
+import { mediaGrant } from './site-media.mjs';
 
 const originPattern = /^https:\/\/wasd-1096243462-[ab]\.[a-z0-9][a-z0-9-]{0,62}\.workers\.dev$/;
 const fingerprint = /^[a-f0-9]{64}$/;
 export function validTarget(target) {
+  if (managed(target)) return true;
   return !!target && typeof target.origin === 'string' && originPattern.test(target.origin) &&
     typeof target.storage === 'string' && fingerprint.test(target.storage);
 }
@@ -60,6 +63,7 @@ export async function relay(request, target, env, send=fetch) {
     rate:ip ? await hash('edge:' + ip) : 'unknown',
   };
   const key = await importJWK(JSON.parse(env.WASD_GATEWAY_JWK), 'ES256');
+  if (managed(target)) claims.media = await mediaGrant(request.method,url.pathname,key);
   const token = await new SignJWT(claims).setProtectedHeader({alg:'ES256'})
     .setIssuer(site).setAudience(target.origin).setIssuedAt().setExpirationTime('30s').sign(key);
   headers.set('Authorization', 'Bearer ' + token);
@@ -95,6 +99,6 @@ export async function receive(request, publicKey) {
   if (cookie(request.headers)) headers.set('Cookie',cookie(request.headers));
   return {
     request:new Request(site + url.pathname + url.search,{method:request.method,headers,body}),
-    identity:payload.player, rate:payload.rate,
+    identity:payload.player, rate:payload.rate, media:payload.media,
   };
 }

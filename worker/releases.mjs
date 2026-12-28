@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { activate, currentPublication } from './publication.mjs';
 import { relay, validTarget } from './bridge.mjs';
+import { managed } from './production.mjs';
 import { audience, checkFiles, maxBytes, repository, site } from './release-format.mjs';
 
 const issuer = 'https://token.actions.githubusercontent.com';
@@ -123,6 +124,21 @@ export async function deploy(request, env, embedded, key = keys, send = fetch) {
       return reply(409, {error:'storage_or_slot_mismatch'});
     }
     if (target) {
+      if (managed(target)) {
+        // Only this authenticated release path can sign a migration request.
+        // Sites accepts no SQL, scripts or storage credentials from the caller.
+        if (!/^[a-f0-9]{64}$/.test(data.api)) return reply(400,{error:'invalid_api'});
+        if (previous?.target && !managed(previous.target)) return reply(409,{error:'storage_or_slot_mismatch'});
+        await env.BUCKET.head('wasd/readiness');
+        const prepared = await relay(new Request(site + '/_wasd/prepare',{
+          method:'POST',headers:{Origin:site,'Content-Type':'application/json'},
+          body:JSON.stringify({commit:release.commit,backend:data.backend,api:data.api,
+            storage:target.storage,schema:data.schema}),
+        }),target,env,send);
+        if (prepared.status!==204) {
+          return reply(503,{error:prepared.status===409?'candidate_mismatch':'database_prepare_failed'});
+        }
+      }
       // Verify the new slot through the same signed path that players will use.
       const probe = await relay(new Request(site + '/api/1/health'),target,env,send);
       if (!probe.ok || probe.headers.get('X-WASD-API-Commit') !== release.commit) {

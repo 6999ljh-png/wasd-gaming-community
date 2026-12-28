@@ -28,21 +28,17 @@ node deploy/check.mjs
 
 ## main 自动发布
 
-推送或合并到 `main` 后，[WASD production](https://github.com/6999ljh-png/wasd-gaming-community/actions/workflows/deploy.yml) 会检查类型、运行测试、打包页面与 API，并在隔离的 Cloudflare 本地环境重放迁移、验证注册及会话。发布任务只接收通过检查的构建产物和同一提交的迁移。请仅让可信人员写入 `main`。
+推送或合并到 `main` 后，GitHub Actions 和 Cloudflare Workers Builds 会同时开始工作。正式网址为 [WASD 游戏社区](https://wasd-gaming.shiningorchid8.chatgpt.site)。只允许可信人员写入主分支。Cloudflare 使用项目已有的构建令牌，GitHub 仅用短期 OIDC 凭据发布，无需在 GitHub 保存 Cloudflare API 令牌。
 
-[原网址](https://wasd-gaming.shiningorchid8.chatgpt.site) 保留 Sites 入口和 ChatGPT 登录。[线上版本](https://wasd-gaming.shiningorchid8.chatgpt.site/version.json) 的 `commit` 和 `run` 对应 GitHub 提交及工作流编号。`target` 有值时，业务 API、玩家 D1 和上传 R2 已切换到绑定的 Cloudflare 账号。未连接时，兼容的页面仍可自动更新，涉及接口或数据库变更的版本会在切换前停止。
+1. [WASD production](https://github.com/6999ljh-png/wasd-gaming-community/actions/workflows/deploy.yml) 检查类型、测试业务接口、打包前后端，在隔离 D1 上验证迁移、登录和上传。
+2. 两个 Cloudflare 构建都跟踪此仓库的 `main`。它们独立打包同一份 API，只有当前未接收流量的 Worker 可以更新。构建命令为 `node deploy/worker-build.mjs build a`，部署命令为 `node deploy/worker-build.mjs deploy a`。第二个 Worker 把两个命令末尾的 `a` 改为 `b`。构建环境使用 Node 24 和 `WASD_D1_ID`，后者是共享数据库 `wasd-1096243462-data` 的 UUID。生产地址和存储校验值在 `deploy/production.json`。预览分支不使用生产库。
+3. GitHub 等待候选 API 的提交、代码摘要、服务配置和存储标识均一致，再向 Sites 发送与发布内容绑定的凭据。入口验证仓库、工作流、分支、环境和提交，签名通知候选 API 执行代码中打包的增量迁移。不会接收外部 SQL。
+4. 新 API 通过探测后，Sites 原子切换前端和后端地址。首次切换时，若原站已有玩家、帖子、活动或上传记录，须先安排受控迁移。不要清空原库。图片保留在原站 R2，头像和帖子图片通过短时授权操作。原网址和 ChatGPT 登录保持不变。
+5. 查看 [线上版本](https://wasd-gaming.shiningorchid8.chatgpt.site/version.json) 的 `commit`、`target` 和 [接口状态](https://wasd-gaming.shiningorchid8.chatgpt.site/api/1/health) 的 `X-WASD-API-Commit` 响应头。重复运行已上线提交只做校验。
 
-### 首次连接 Cloudflare
+### 开发和恢复
 
-1. 在希望托管 WASD 的 Cloudflare 账号上启用 Workers 的 `workers.dev` 子域和 R2，确认该账号的用量与费用设置。记录账号 ID。在 [API Tokens](https://dash.cloudflare.com/profile/api-tokens) 创建只限此账号的令牌，授予 Workers Scripts、D1 和 Workers R2 Storage 的编辑权限。
-2. 在 [GitHub Actions Secrets](https://github.com/6999ljh-png/wasd-gaming-community/settings/secrets/actions) 新建两项仓库密钥 `CLOUDFLARE_ACCOUNT_ID` 和 `CLOUDFLARE_API_TOKEN`。也可使用同名 `production` 环境密钥。不要使用 Global API Key，不要把令牌提交到 Git 或发到聊天里。
-3. 打开 [WASD production](https://github.com/6999ljh-png/wasd-gaming-community/actions/workflows/deploy.yml)，选择 **Run workflow** 和 `main` 发起新运行，或等下一次推送。不要重跑旧任务。查看发布摘要、线上版本和 `/api/1/health` 返回的 `X-WASD-API-Commit`。
-
-首次运行会按需创建 `wasd-1096243462-data` 和 `wasd-1096243462-media`。后端分别使用 `wasd-1096243462-a` 和 `wasd-1096243462-b`，两个版本共享同一套 D1 和 R2。新后端就绪并通过网关签名验证后，Sites 的 D1 才会一次性改写当前页面版本和后端地址。首次切换前如原站已有玩家、帖子、活动或上传记录，流程会停止。先安排受控迁移和核对数据，切勿清空原库。切换后若授权丢失，流程会停止，保留已启用的服务。
-
-### 开发和回退
-
-- 页面改动在 `src/`。业务接口从 `worker/app.mjs` 挂载，通过 `worker/cloud.mjs` 打包为 `dist/api.mjs`。GitHub 不向网站发送可执行后端代码或 SQL。数据库和后端由 Wrangler 使用 Cloudflare 官方接口部署。
-- 在 `drizzle/` 追加顺序编号的 `NNNN_description.sql`，每条语句用 `--> statement-breakpoint` 分隔。自动迁移允许新增表、索引和兼容字段。必填新列须有常量默认值。已执行的文件不能改名、改内容或删除。D1 的迁移记录名包含文件摘要，迁移完成后即使切换失败也要保留这份文件。
-- 构建、迁移或新后端检查失败时，线上继续使用原版本。已完成的兼容迁移会保留。若上线后的核验失败，先看 `version.json` 和运行日志。回退业务代码时，用新提交还原有问题的代码并保留已执行的迁移，不要对生产库做重置。
-- Sites 上的固定入口负责静态文件、登录、路由与签名验证。其部署逻辑、`.openai/hosting.json`、站点绑定和签名密钥变更仍需要站点所有者通过 Sites 发布。`WASD_GATEWAY_JWK` 只保存在 Sites 的加密环境变量中，`deploy/gateway-public.json` 只含公钥。GitHub 通过与生产工作流、分支和发布包绑定的短期 OIDC 凭证切换版本。
+- 前端位于 `src/`，业务接口从 `worker/app.mjs` 挂载。Cloudflare Builds 独立运行 `node scripts/build-worker.mjs --api-only`，避免依赖前端 Vite 构建。
+- 在 `drizzle/` 追加依次编号的 `NNNN_description.sql`，每条语句用 `--> statement-breakpoint` 分隔。只允许新增表、索引、兼容字段。必填新列须有常量默认值。保留已执行的所有文件及原内容。D1 的 `d1_migrations` 表记录文件名和哈希，待应用语句与记录在同一事务中提交。
+- 构建、迁移或预检失败时保留当前版本。若 Cloudflare 构建失败，先在对应 Worker 的 Builds 页面重试当前主分支，再重跑同一提交的 GitHub 发布。回退业务代码使用新提交，并保留已应用的兼容迁移，不重置数据库。
+- Sites 的固定入口负责登录、路由、媒体存储及签名。更改网关自身、`.openai/hosting.json`、平台绑定或签名密钥时要通过 Sites 另行更新入口。`WASD_GATEWAY_JWK` 只在 Sites 的加密环境中，`deploy/gateway-public.json` 只含公钥。

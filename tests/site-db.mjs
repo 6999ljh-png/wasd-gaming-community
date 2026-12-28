@@ -16,10 +16,10 @@ class Statement {
   async run() {return this.sync();}
   async all() {return this.sync();}
 }
-export function bindings() {
+export function bindings({empty=false}={}) {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys=ON');
-  for(const file of readdirSync('drizzle').filter(f=>f.endsWith('.sql')).sort()){
+  if (!empty) for(const file of readdirSync('drizzle').filter(f=>f.endsWith('.sql')).sort()){
     for(const sql of readFileSync('drizzle/'+file,'utf8').split('--> statement-breakpoint')) db.exec(sql);
   }
   const store=new Map();

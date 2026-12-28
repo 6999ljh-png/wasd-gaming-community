@@ -62,11 +62,7 @@ jobs:
         with:
           name: wasd-release
           path: dist
-      - name: Install pinned deployment tools without package scripts
-        run: npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
-      - name: Migrate D1, deploy the API, switch the release and verify WASD
+      - name: Verify the Cloudflare build, migrate D1, activate and check WASD
         env:
           GH_TOKEN: ${{ github.token }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/deploy.mjs

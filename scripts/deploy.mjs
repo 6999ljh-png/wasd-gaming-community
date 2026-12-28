@@ -3,13 +3,13 @@
 import { appendFile, readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { matchesFile } from './verify-file.mjs';
-import { productionCredentials, provision } from '../deploy/cloudflare.mjs';
+import { waitForBuild } from '../deploy/builds.mjs';
+import { managed } from '../worker/production.mjs';
 import { checkHistory, migrations, validate } from '../deploy/migrations.mjs';
 import { audience, checkFiles, endpoint, maxBytes, repository, site } from '../worker/release-format.mjs';
 
 const env = process.env;
 const commit = env.GITHUB_SHA;
-const missing = 'Automatic API and D1 updates require CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN (GitHub Actions secrets).';
 const request = (url, options) => fetch(url,{redirect:'error',signal:AbortSignal.timeout(60000),...options});
 const sha = data => createHash('sha256').update(data).digest('hex');
 const versionURL = site + '/version.json?run=' + env.GITHUB_RUN_ID + '-' + env.GITHUB_RUN_ATTEMPT;
@@ -76,7 +76,7 @@ async function verify({files, backend, schema, target}, digest, marker) {
   const health = await result.json();
   if (health.status !== 'ok' || !health.database || !health.images) throw Error('API health check failed');
   console.log('Verified ' + commit + ' at ' + site + ' (' + Object.keys(files).length + ' files and API)');
-  const scope = target ? 'Frontend, API and D1 on Cloudflare' : 'Frontend deployed. API and D1 remain on Sites until Cloudflare is connected.';
+  const scope = 'Frontend, API and D1 verified. Cloudflare Workers Builds and GitHub Actions use the same commit. Media stays on Sites R2.';
   console.log(scope);
   if (env.GITHUB_STEP_SUMMARY) await appendFile(env.GITHUB_STEP_SUMMARY,
     '### WASD production\n' + scope + '\n\n[Website](' + site + ') · [Release](' + site + '/version.json) · ' + commit + '\n');
@@ -99,24 +99,22 @@ async function main() {
   await assertMain();
   const active = await json(versionURL);
   checkHistory(sql, active.schema);
-  const auth = productionCredentials(env);
   const run = Number(env.GITHUB_RUN_NUMBER);
   if (active.run > run || (active.run === run && active.commit !== commit)) throw Error('Stale run');
-  if (active.run === run) {
-    // A rerun after a verification error must not deploy to the other slot.
-    if (active.target) data.target = active.target;
-  } else if (auth) {
-    data.target = await provision({auth,previous:active.target,commit,backend,schema,files:sql});
-    await assertMain();
+  const alreadyLive = active.commit===commit && managed(active.target);
+  if (alreadyLive) {
+    // A repeated dispatch of a live commit verifies it without toggling slots.
+    data.target = active.target;
   } else {
-    if (active.target || active.backend !== backend) throw Error(missing + ' The previous release remains active.');
-    console.log('::notice::' + missing + ' Publishing the compatible frontend only.');
-    if ((await json(healthURL)).status !== 'ok') throw Error('API is unavailable, aborting');
+    if (active.run===run) throw Error('Start a new release for this commit.');
+    console.log('Waiting for Cloudflare to stage the tested API on the inactive Worker.');
+    data.target = await waitForBuild(active,commit,data);
+    await assertMain();
   }
   const bytes = Buffer.from(JSON.stringify(data));
   if (bytes.length > maxBytes) throw Error('Release too large');
   const digest = sha(bytes);
-  if (active.run !== run) await activate(bytes,digest);
+  if (!alreadyLive) await activate(bytes,digest);
   await verify(data,digest,marker);
 }
 
