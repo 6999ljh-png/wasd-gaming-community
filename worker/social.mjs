@@ -15,23 +15,25 @@ const requestsRead=`SELECT r.id,r.sender,r.recipient,r.created,p.id AS peer,p.na
 
 export async function socialInfo(db,uid) {
   const [prefs,requests,blocked]=await db.batch([
-    stmt(db,`SELECT show_presence,allow_requests FROM players WHERE id=?`,uid),
+    stmt(db,`SELECT show_presence,allow_requests,allow_invites FROM players WHERE id=?`,uid),
     stmt(db,requestsRead,uid,uid,uid,Date.now()),
     stmt(db,`SELECT p.id,p.name,p.avatar FROM blocks b JOIN players p ON p.id=b.peer
       WHERE b.player=? ORDER BY b.created DESC`,uid)
   ]);
   const me=prefs.results[0];
   requireThat(me,401);
-  return {presence:!!me.show_presence,allowRequests:!!me.allow_requests,blocked:blocked.results,
+  return {presence:!!me.show_presence,allowRequests:!!me.allow_requests,allowInvites:!!me.allow_invites,blocked:blocked.results,
     requests:requests.results.map(r=>({id:r.id,userId:r.peer,name:r.name,avatar:r.avatar,
       incoming:r.recipient===uid,createdAt:iso(r.created)}))};
 }
 
 // Used for blocking any existing pairing and for suspending a player. Tickets
 // expire in the same transaction as the two seats and associated room chat.
-export function evict(db,uid,peer) {
+export function evict(db,uid,peer,privateOnly=false) {
   const now=Date.now();
-  const seat=peer ? 'room IN (SELECT a.room FROM seats a JOIN seats b ON a.room=b.room WHERE a.player=? AND b.player=?)'
+  const seat=peer
+    ? 'room IN (SELECT a.room FROM seats a JOIN seats b ON a.room=b.room WHERE a.player=? AND b.player=?'+
+      (privateOnly?' AND a.invitation IS NOT NULL':'')+')'
     : '(player=? OR room=(SELECT room FROM seats WHERE player=?))';
   return [
     stmt(db,`INSERT OR IGNORE INTO closed_seats(ticket,expires) SELECT ticket,? FROM seats WHERE ${seat}`,
@@ -90,14 +92,24 @@ export function mountSocial(app) {
   });
   app.delete('/friends/:peer',async c=>{
     const uid=member(c),peer=c.req.param('peer');
-    const removed=await run(c.env.DB,'DELETE FROM friends WHERE a=? AND b=?',...pair(uid,peer));
+    requireThat(isId(peer)&&uid!==peer);
+    const [removed,,left]=await c.env.DB.batch([
+      stmt(c.env.DB,'DELETE FROM friends WHERE a=? AND b=?',...pair(uid,peer)),
+      ...evict(c.env.DB,uid,peer,true)
+    ]);
     if(removed.meta.changes)signal(c,'friends',uid,peer);
+    if(left.results.length)signal(c,'match',uid,peer);
     return c.json({success:true});
   });
   app.put('/privacy',async c=>{
-    const uid=member(c),{presence,allowRequests}=await body(c);
-    requireThat(typeof presence==='boolean'&&typeof allowRequests==='boolean');
-    await run(c.env.DB,'UPDATE players SET show_presence=?,allow_requests=? WHERE id=?',+presence,+allowRequests,uid);
+    const uid=member(c),db=c.env.DB,{presence,allowRequests,allowInvites}=await body(c);
+    requireThat(typeof presence==='boolean'&&typeof allowRequests==='boolean'&&
+      (allowInvites===undefined||typeof allowInvites==='boolean'));
+    const commands=[stmt(db,`UPDATE players SET show_presence=?,allow_requests=?,allow_invites=COALESCE(?,allow_invites)
+      WHERE id=?`,+presence,+allowRequests,allowInvites===undefined?null:+allowInvites,uid)];
+    if(allowInvites===false)commands.push(stmt(db,'DELETE FROM duo_invites WHERE recipient=? RETURNING sender',uid));
+    const [,removed]=await db.batch(commands);
+    if(removed?.results.length)signal(c,'party',...removed.results.map(row=>row.sender));
     signal(c,'friends',uid);
     return c.json({success:true});
   });

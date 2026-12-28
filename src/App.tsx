@@ -3,6 +3,8 @@ import { BellOff, RefreshCw } from 'lucide-react';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { LanguageProvider } from './contexts/LanguageContext';
 import { UserProvider } from './contexts/UserContext';
+import { DuoProvider } from './contexts/DuoContext';
+import { InviteDialog, PartyInbox, PartyDock } from './components/Party';
 import { CommunityProvider } from './contexts/CommunityContext';
 import { HubProvider, useHub } from './contexts/HubContext';
 import { registerServiceWorker } from './utils/registerServiceWorker';
@@ -69,7 +71,9 @@ function Dialogs() {
     case 'notifications': return <NotificationsDialog/>;
     case 'event': return <EventDialog/>;
     case 'add': return <AddFriendDialog open onOpenChange={next => { if (!next) close(); }}/>;
-    case 'match': return user?.accessToken ? <RandomMatchDialog token={user.accessToken} userId={user.id} onClose={close}/> : null;
+    case 'invite': return user?<InviteDialog/>:null;
+    case 'party': return user?<PartyInbox/>:null;
+    case 'match': return user?.accessToken ? <RandomMatchDialog/> : null;
     default: return null;
   }
 }
@@ -96,6 +100,7 @@ function Shell() {
       </div>}
       <Content/>
     </main>
+    {user&&<PartyDock/>}
     <Dialogs/>
     <FriendChatDialog/>
     {toast && <div className="toast" role="status">{toast}</div>}
@@ -105,6 +110,6 @@ function Shell() {
 export default function App() {
   useEffect(() => { registerServiceWorker(); },[]);
   return <ThemeProvider><LanguageProvider><UserProvider>
-    <HubProvider><CommunityProvider><Shell/></CommunityProvider></HubProvider>
+    <HubProvider><CommunityProvider><DuoProvider><Shell/></DuoProvider></CommunityProvider></HubProvider>
   </UserProvider></LanguageProvider></ThemeProvider>;
 }

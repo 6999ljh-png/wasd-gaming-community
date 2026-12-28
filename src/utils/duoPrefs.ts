@@ -4,6 +4,17 @@ import { games } from './games';
 export const regions=['any','cn','asia','na','eu','oce'] as const;
 export type Region=typeof regions[number];
 export type Preferences={region:Region;skill:number;sameMic:boolean};
+export const sessionKey=(uid:string)=>'wasd-duo:'+uid;
+export function storedTicket(uid:string) {
+  try{return uid?sessionStorage.getItem(sessionKey(uid)):null;}
+  catch{return null;}
+}
+export function storeTicket(uid:string,ticket:string|null) {
+  try{
+    if(ticket)sessionStorage.setItem(sessionKey(uid),ticket);
+    else sessionStorage.removeItem(sessionKey(uid));
+  }catch{ /* The authenticated updates endpoint can also restore a seat. */ }
+}
 const prefKey=(uid:string,game:string)=>'wasd-duo-pref:'+uid+':'+game;
 export function readPrefs(uid:string,game:string):Preferences & {mic:boolean} {
   let mic=true;

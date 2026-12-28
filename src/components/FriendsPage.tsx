@@ -5,6 +5,7 @@ import { useHub } from '../contexts/HubContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { gameFor, gameTitle } from '../utils/games';
 import { Blank, Copy, Spinner } from './Surface';
+import { InviteButton } from './Party';
 import { SyncMode } from './SyncMode';
 import { Portrait } from './ui/portrait';
 
@@ -76,6 +77,7 @@ export function FriendsPage() {
             <span><strong>{friend.name}</strong><small>{t(friend.status === 'offline' ? 'friends.offline' : 'friends.online')}
               {game ? ' · ' + gameTitle(game,language) : ' · LV. ' + friend.level}</small></span>
           </button>
+          <InviteButton friend={friend}/>
           <button className="tool message-friend" onClick={() => openChat(friend.id)} aria-label={t('friends.chat') + ' ' + friend.name}>
             <MessageCircle size={19}/>{unread[friend.id] > 0 && <b className="bubble">{unread[friend.id]}</b>}</button>
           <button className="tool remove-friend" aria-label={t('friends.remove') + ' ' + friend.name} disabled={busy.includes(friend.id)}

@@ -1,7 +1,7 @@
 import { apiBase } from './runtime';
 
-export type Topic = 'friends'|'message'|'inbox'|'match'|'account'|'community';
-const topics = new Set<string>(['friends','message','inbox','match','account','community']);
+export type Topic = 'friends'|'message'|'inbox'|'party'|'match'|'account'|'community';
+const topics = new Set<string>(['friends','message','inbox','party','match','account','community']);
 
 // The HttpOnly session cookie accompanies the same-origin upgrade. The channel
 // carries fixed hints only: views always reload data using their usual APIs.

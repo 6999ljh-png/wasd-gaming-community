@@ -1,0 +1,81 @@
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useDuo, type Options } from '../hooks/useDuo';
+import { loadOptions } from '../utils/duoPrefs';
+import { useHub } from './HubContext';
+import { useCommunity } from './CommunityContext';
+
+function useDuoState() {
+  const { user, open, close, modal, preferred, l, notify, toast } = useHub();
+  const { party, refreshParty, openChat, chatWith } = useCommunity();
+  const duo=useDuo(user?.id||'',user?.accessToken||'',close);
+  const [draft,setDraft]=useState<{peer:string; options:Options}>();
+  const [priorityPeer,setPriorityPeer]=useState('');
+  const [clock,setClock]=useState(Date.now);
+  const invitations=party.invitations.filter(i=>i.expires>Math.max(clock,party.now));
+  const outgoing=invitations.find(i=>i.outgoing);
+  const {match,ended,resume,pending}=duo;
+  const current=party.current?.ticketId===ended?null:party.current;
+  const active=match.status!=='idle'||!!current||!!pending;
+  const roomId=match.status==='found'?match.matchId:null;
+  // Drafts live only in this mounted account and room, never in localStorage.
+  const drafts=useMemo(()=>({tag:'',message:''}),[roomId]);
+  const previousInvite=useRef(outgoing);
+  const [acceptedTicket,setAcceptedTicket]=useState<string>();
+  const sentMessage=l('邀请已发送，等待好友接受','Invite sent. Waiting for your friend.','已送出邀請，等待好友接受');
+  const nextChange=Math.min(...invitations.map(i=>i.expires),current?.readyUntil||Infinity);
+  useEffect(()=>{
+    if(!Number.isFinite(nextChange))return;
+    const timer=window.setTimeout(()=>{
+      setClock(Date.now());
+      refreshParty();
+    },Math.max(0,nextChange-Date.now()+150));
+    return ()=>window.clearTimeout(timer);
+  },[nextChange,refreshParty]);
+  useEffect(()=>{
+    // Keep the sender present for the full ready countdown while browsing.
+    // Never open a dialog automatically or interrupt another conversation.
+    const sent=previousInvite.current;
+    previousInvite.current=outgoing;
+    const accepted=sent&&!outgoing&&current?.privateRoom;
+    if(modal==='match')setAcceptedTicket(undefined);
+    else if(accepted)setAcceptedTicket(current.ticketId);
+    if(current&&(modal==='match'||accepted)&&match.status==='idle'&&!pending)resume(current.ticketId);
+    if(sent&&!outgoing&&!active&&!modal&&!chatWith&&(!toast||toast===sentMessage)){
+      notify(Date.now()>=sent.expires?l('双排邀请已过期','Duo invite expired','雙排邀請已過期'):
+        l('邀请已结束，可以继续匹配','Invitation closed. You can match again.','邀請已結束，可以繼續配對'));
+    }
+  },[current,modal,match.status,pending,resume,outgoing,active,chatWith,toast,notify,sentMessage,l]);
+
+  function showMatch(ticketId?:string) {
+    openChat(null);
+    if(ticketId)resume(ticketId);
+    open('match');
+  }
+  function showInvites(peer='') {
+    setPriorityPeer(peer);
+    openChat(null);
+    open('party');
+    refreshParty();
+  }
+  function invite(peer='',options?:Options) {
+    if(!user)return;
+    if(active)return showMatch(current?.ticketId);
+    if(outgoing||invitations.some(i=>i.peer===peer))return showInvites(peer);
+    setDraft({peer,options:options??loadOptions(preferred,user.id)});
+    openChat(null);
+    open('invite');
+  }
+  return {duo,current,active,invitations,outgoing,invite,showInvites,showMatch,draft,drafts,sentMessage,acceptedTicket,priorityPeer};
+}
+const DuoContext=createContext<ReturnType<typeof useDuoState>|null>(null);
+
+export function DuoProvider({children}:{children:ReactNode}) {
+  const state=useDuoState();
+  return <DuoContext.Provider value={state}>{children}</DuoContext.Provider>;
+}
+
+export function useTeam() {
+  const team=useContext(DuoContext);
+  if(!team)throw Error('DuoProvider missing');
+  return team;
+}

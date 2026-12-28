@@ -24,10 +24,10 @@ export function Navigation() {
   const { t, language, setLanguage } = useLanguage();
   const { theme, toggleTheme } = useTheme();
   const { logout } = useUser();
-  const { friends, unread, social } = useCommunity();
+  const { friends, unread, social, party } = useCommunity();
   const [menu, setMenu] = useState(false);
   const area = useRef<HTMLDivElement>(null);
-  const count = social.requests.filter(r=>r.incoming).length+friends.reduce((sum, f) => sum + (unread[f.id] || 0),0);
+  const count = party.invitations.filter(i=>!i.outgoing&&i.expires>Date.now()).length+social.requests.filter(r=>r.incoming).length+friends.reduce((sum, f) => sum + (unread[f.id] || 0),0);
   const alerts = notes.filter(n => !n.read).length;
   useEffect(() => {
     const outside = (e: PointerEvent) => { if (!area.current?.contains(e.target as Node)) setMenu(false); };

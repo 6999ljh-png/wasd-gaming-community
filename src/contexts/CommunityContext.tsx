@@ -1,4 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { storedTicket } from '../utils/duoPrefs';
+import type { Options } from '../hooks/useDuo';
 import { openLive, type Topic } from '../utils/live';
 import { communityApi, CommunityError } from '../utils/communityApi';
 import { useUser } from './UserContext';
@@ -19,10 +21,20 @@ export interface FriendRequest {
   id:string;userId:string;name:string;avatar:string;incoming:boolean;createdAt:string;
 }
 export type Blocked=Pick<Friend,'id'|'name'|'avatar'>;
-export type Prefs={presence:boolean;allowRequests:boolean};
+export type Prefs={presence:boolean;allowRequests:boolean;allowInvites:boolean};
+export interface Invitation extends Pick<Options,'game'|'mode'|'mic'|'region'> {
+  id:string; peer:string; name:string; avatar:string; expires:number; outgoing:boolean;
+}
+export type Party = {
+  now:number;
+  current:null|{game:string;mode:Options['mode'];ticketId:string;paired:boolean;privateRoom:boolean;readyUntil:number|null};
+  invitations:Invitation[];
+};
 type Social=Prefs&{requests:FriendRequest[];blocked:Blocked[]};
 interface Community {
   social:Social;
+  party:Party;
+  refreshParty:()=>void;
   answer:(id:string,action:'accept'|'decline'|'cancel')=>Promise<void>;
   block:(peer:string,blocking:boolean)=>Promise<void>;
   privacy:(next:Prefs)=>Promise<void>;
@@ -59,7 +71,10 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
 
 function AccountCommunity({ userId, token, children }: { userId?: string; token?: string; children: ReactNode }) {
   const { refresh: refreshHub, setCurrentUser } = useHub();
-  const [social,setSocial]=useState<Social>({requests:[],blocked:[],presence:true,allowRequests:true});
+  const [social,setSocial]=useState<Social>({requests:[],blocked:[],presence:true,allowRequests:true,allowInvites:true});
+  const [party,setParty]=useState<Party>({now:0,current:null,invitations:[]});
+  const checkRef=useRef<()=>void>(()=>{});
+  const refreshParty=useCallback(()=>checkRef.current(),[]);
   const [friends, setFriends] = useState<Friend[]>([]);
   const [loading, setLoading] = useState(Boolean(token));
   const [loadFailed, setLoadFailed] = useState(false);
@@ -79,7 +94,7 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
       const data = await communityApi<Social&{ friends: Friend[] }>(token, '/friends');
       if (request !== friendsRequest.current) return;
       setFriends(data.friends);
-      setSocial({requests:data.requests||[],blocked:data.blocked||[],presence:data.presence??true,allowRequests:data.allowRequests??true});
+      setSocial({requests:data.requests||[],blocked:data.blocked||[],presence:data.presence??true,allowRequests:data.allowRequests??true,allowInvites:data.allowInvites??true});
       setLoadFailed(false);
       openChat(id => data.friends.some(f => f.id === id) ? id : null);
     } catch {
@@ -141,7 +156,7 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
       if (type === 'match') setMatchVersion(n => n + 1);
       if (type === 'friends') { void refresh(); void refreshInbox(); }
       if (type === 'inbox') void refreshInbox();
-      if (type === 'account') void check();
+      if (type === 'account'||type==='party') void check();
       if (type === 'community' && !communityTimer) {
         communityTimer = setTimeout(() => {
           communityTimer = undefined;
@@ -153,17 +168,26 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
         void refreshInbox();
       }
     };
-    type Update = {slot?:string;mutedUntil:number;friends:number;requests:number;latest:number|null;unread:number;notice:number|null;post:number|null};
+    type Update = {party?:Party;slot?:string;mutedUntil:number;friends:number;requests:number;latest:number|null;unread:number;notice:number|null;post:number|null};
     let prior:Update|undefined;
-    let waiting=false;
+    let waiting=false,checkAgain=false;
     const check=async()=>{
-      if(document.hidden || waiting || !active) return;
+      if(document.hidden || !active) return;
+      if(waiting){checkAgain=true;return;}
       waiting=true;
       try {
         const next=await communityApi<Update>(token,'/updates');
         if(!active)return;
         lastUpdate=Date.now();
         channel.follow(next.slot);
+        if(next.party) {
+          // Translate server timestamps once, even if a phone clock is off.
+          const offset=lastUpdate-next.party.now;
+          setParty({...next.party,now:lastUpdate,
+            invitations:next.party.invitations.map(i=>({...i,expires:i.expires+offset})),
+            current:next.party.current&&{...next.party.current,
+              readyUntil:next.party.current.readyUntil?next.party.current.readyUntil+offset:null}});
+        }
         if(prior?.mutedUntil!==next.mutedUntil) {
           setCurrentUser(prev=>prev?.id===userId&&prev.mutedUntil!==next.mutedUntil?{...prev,mutedUntil:next.mutedUntil}:prev);
         }
@@ -174,8 +198,12 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
         }
         prior=next;
       } catch { /* The next refresh retries transient errors. */ }
-      finally {waiting=false;}
+      finally {
+        waiting=false;
+        if(checkAgain){checkAgain=false;void check();}
+      }
     };
+    checkRef.current=check;
     // Merge bursts from a room, multiple tabs and the user's own writes.
     // Never rely on the stream for delivery or keep credentials in JS.
     const pending = new Set<Topic>();
@@ -186,6 +214,9 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
       flush=window.setTimeout(()=>{
         flush=undefined;
         if(pending.has('message')||pending.has('friends'))pending.delete('inbox');
+        // A different device may be in the room. Update its return card
+        // without fetching room messages or renewing its heartbeat here.
+        if(pending.has('friends')||(pending.has('match')&&!storedTicket(userId)))pending.add('party');
         pending.forEach(signal);
         pending.clear();
       },100);
@@ -201,11 +232,12 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
     });
     void check();
     const updates=setInterval(()=>{
-      if(!live||Date.now()-lastUpdate>=24500)void check();
+      if(!live||prior?.party?.invitations.length||Date.now()-lastUpdate>=24500)void check();
     },6500);
     document.addEventListener('visibilitychange',check);
     return () => {
       active = false;
+      checkRef.current=()=>{};
       channel.close();
       window.clearTimeout(flush);
       clearInterval(presenceTimer);
@@ -228,6 +260,8 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
   const remove = async (id: string) => {
     if (!token) throw new CommunityError(401);
     await communityApi(token, '/friends/' + encodeURIComponent(id), undefined, 'DELETE');
+    refreshParty();
+    setMatchVersion(n=>n+1);
     await refresh();
   };
 
@@ -241,15 +275,17 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
     if(blocking)await communityApi(token,'/blocks',{peer});
     else await communityApi(token,'/blocks/'+peer,undefined,'DELETE');
     setMatchVersion(n=>n+1);
+    refreshParty();
     await Promise.all([refresh(),refreshInbox(),refreshHub()]);
   };
   const privacy:Community['privacy']=async next=>{
     if(!token)throw new CommunityError(401);
     await communityApi(token,'/privacy',next,'PUT');
+    refreshParty();
     await refresh();
   };
   return <CommunityContext.Provider value={{
-    social,answer,block,privacy,
+    social,answer,block,privacy,party,refreshParty,
     friends, loading, loadFailed, refresh, add, remove, unread, openChat, markRead,
     chatWith: friends.find(f => f.id === chatId), matchVersion, messageVersion, connected,
   }}>{children}</CommunityContext.Provider>;

@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 
-const topics=new Set(['friends','message','inbox','match','account','community']);
+const topics=new Set(['friends','message','inbox','party','match','account','community']);
 
 export class PlayerSignals extends DurableObject {
   constructor(ctx,env) {

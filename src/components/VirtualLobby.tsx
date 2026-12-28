@@ -7,6 +7,7 @@ import type { Room } from '../hooks/useDuo';
 import { PairDetails } from './MatchOptions';
 import { MatchChat, type OutgoingMessage } from './MatchChat';
 import { BlockButton,ReportButton } from './SafetyActions';
+import { useTeam } from '../contexts/DuoContext';
 import { AddFriendButton } from './AddFriendDialog';
 
 interface VirtualLobbyProps {
@@ -83,7 +84,11 @@ function SharedTag({ tag }: { tag?: string }) {
 export function VirtualLobby({ room, onReady, onSend, onLeave, confirming, leaving }: VirtualLobbyProps) {
   const { t } = useLanguage();
   const { currentUser } = useUser();
-  const [tag, setTag] = useState('');
+  const {drafts}=useTeam();
+  const [tag, setTag] = useState(drafts.tag);
+  useEffect(()=>{
+    if(room.ready){drafts.tag='';setTag('');}
+  },[room.ready,drafts]);
   if (!currentUser) return null;
   const bothReady = room.ready && room.opponent.ready;
   const muted=!!currentUser.mutedUntil&&currentUser.mutedUntil>Date.now();
@@ -105,7 +110,7 @@ export function VirtualLobby({ room, onReady, onSend, onLeave, confirming, leavi
             : room.ready ? <p className="duo-hint">{t('duo.waitPeer')}</p>
             : <form onSubmit={e => { e.preventDefault(); onReady(muted?'':tag.trim()); }}>
               {!muted&&<><input aria-label={t('duo.tag')} placeholder={t('duo.tag')} value={tag}
-                autoComplete="off" onChange={e => setTag(e.target.value)} maxLength={64} disabled={confirming || leaving} />
+                autoComplete="off" onChange={e => {drafts.tag=e.target.value;setTag(e.target.value);}} maxLength={64} disabled={confirming || leaving} />
               <p className="duo-hint">{t('duo.privacy')}</p></>}
               <button type="submit" className="duo-primary" disabled={confirming || leaving}>
                 <Check size={17} />{t('duo.ready')}
@@ -123,7 +128,7 @@ export function VirtualLobby({ room, onReady, onSend, onLeave, confirming, leavi
         <BlockButton name={room.opponent.name} peer={room.opponent.id} onBlocked={onLeave}/>
         </div>
       </section>
-      <MatchChat room={room.matchId} messages={room.messages} send={onSend} disabled={leaving} />
+      <MatchChat drafts={drafts} room={room.matchId} messages={room.messages} send={onSend} disabled={leaving} />
     </div>
   );
 }

@@ -151,6 +151,8 @@ async function decide(c) {
   if(apply) {
     commands.push(stmt(db,`INSERT INTO restrictions(player,kind,expires) VALUES(?,?,?)
       ON CONFLICT(player,kind) DO UPDATE SET expires=excluded.expires`,subject,action,until));
+    commands.push(stmt(db,`DELETE FROM duo_invites WHERE sender=? OR (recipient=? AND ?='ban') RETURNING sender,recipient`,
+      subject,subject,action));
     if(action==='mute') commands.push(stmt(db,"UPDATE seats SET tag='' WHERE player=?",subject));
     if(action==='ban') commands.push(
       ...evict(db,subject),
@@ -169,6 +171,10 @@ async function decide(c) {
     throw error;
   }
   if(changesUser)signal(c,'account',subject);
+  if(apply) {
+    const invites=results.flatMap(r=>r.results).filter(r=>r.sender&&r.recipient);
+    if(invites.length)signal(c,'party',...invites.flatMap(r=>[r.sender,r.recipient]));
+  }
   if(action==='ban'){
     const seats=results.flatMap(r=>r.results).map(r=>r.player).filter(Boolean);
     if(seats.length)signal(c,'match',...seats);

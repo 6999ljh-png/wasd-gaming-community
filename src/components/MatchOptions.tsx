@@ -4,7 +4,7 @@ import type {Options,Room} from '../hooks/useDuo';
 
 import { regions, type Region } from '../utils/duoPrefs';
 
-function useLabels(){
+export function useDuoLabels(){
   const {l}=useLanguage();
   const skills=[l('不限','Any'),l('新手','Beginner','新手'),l('进阶','Intermediate','進階'),
     l('熟练','Experienced','熟練'),l('高手','Expert','高手')];
@@ -14,7 +14,7 @@ function useLabels(){
 }
 
 export function MatchOptions({value,onChange}:{value:Options;onChange:(changes:Partial<Options>)=>void}){
-  const {l,skills,names}=useLabels();
+  const {l,skills,names}=useDuoLabels();
   return <div className="duo-preferences">
     <div className="duo-choices">
       <label><span><Globe2 size={15}/>{l('游戏区服','Server','遊戲區服')}</span>
@@ -38,7 +38,7 @@ export function MatchOptions({value,onChange}:{value:Options;onChange:(changes:P
 }
 
 export function SearchPreferences({value,elapsed}:{value:Options;elapsed:number}){
-  const {l,skills,names}=useLabels();
+  const {l,skills,names}=useDuoLabels();
   const details=[value.region==='any'?l('区服不限','All servers','不限區服'):names[value.region],
     value.skill?skills[value.skill]:'',value.sameMic?(value.mic?l('只开麦','Voice only','限開麥'):l('不开麦','No voice','不開麥')):''].filter(Boolean);
   return <div className="duo-progress">
@@ -50,7 +50,7 @@ export function SearchPreferences({value,elapsed}:{value:Options;elapsed:number}
 }
 
 export function PairDetails({room}:{room:Room}){
-  const {l,skills,names}=useLabels();
+  const {l,skills,names}=useDuoLabels();
   const region=room.region==='any'?room.opponent.region:room.region;
   const sameMic=room.mic===room.opponent.mic;
   if(!region||region==='any'&&!room.opponent.skill&&!room.sameMic)return null;

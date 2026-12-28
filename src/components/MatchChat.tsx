@@ -17,6 +17,10 @@ export interface OutgoingMessage {
   text: string;
 }
 
+export interface ChatDraft {
+  message: string;
+  retry?: OutgoingMessage;
+}
 interface ChatProps {
   messages: ChatMessage[];
   send: (message: OutgoingMessage) => Promise<void>;
@@ -24,16 +28,17 @@ interface ChatProps {
   room?: string;
   disabled?: boolean;
   loading?: boolean;
+  drafts?: ChatDraft;
 }
 
-export function MatchChat({ messages, send, direct, room, disabled, loading }: ChatProps) {
+export function MatchChat({ messages, send, direct, room, disabled, loading, drafts }: ChatProps) {
   const { currentUser } = useUser();
   const { t, language, l } = useLanguage();
   const muted=!!currentUser?.mutedUntil&&currentUser.mutedUntil>Date.now();
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(drafts?.message||'');
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState(false);
-  const retry = useRef<OutgoingMessage>();
+  const retry = useRef<OutgoingMessage | undefined>(drafts?.retry);
   const log = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const last = messages.at(-1);
@@ -50,13 +55,18 @@ export function MatchChat({ messages, send, direct, room, disabled, loading }: C
     // Retain the client ID on retry, including a lost ACK after a successful write.
     const message = retry.current?.text === text ? retry.current : { id: crypto.randomUUID(), text };
     retry.current = message;
+    if(drafts)drafts.retry=message;
     setSending(true);
     setFailed(false);
     follow.current = true;
     try {
       await send(message);
       retry.current = undefined;
-      setDraft('');
+      if(drafts&&drafts.retry===message){
+        drafts.retry=undefined;
+        if(drafts.message===draft)drafts.message='';
+      }
+      setDraft(prev=>prev===draft?'':prev);
     } catch {
       setFailed(true);
     } finally {
@@ -87,7 +97,7 @@ export function MatchChat({ messages, send, direct, room, disabled, loading }: C
       </div>
       {failed && <p role="alert" className="community-error">{t('chat.failed')}</p>}
       <form onSubmit={submit}>
-        <input value={draft} onChange={e => { setDraft(e.target.value); setFailed(false); }}
+        <input value={draft} onChange={e => { if(drafts)drafts.message=e.target.value; setDraft(e.target.value); setFailed(false); }}
           onKeyDown={e => { if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault(); }}
           maxLength={500} autoComplete="off" aria-label={t('chat.placeholder')} placeholder={muted?l('禁言期间无法发消息','Chat is paused while muted','禁言期間無法傳送訊息'):t('chat.placeholder')}
           readOnly={sending} disabled={muted||disabled} />

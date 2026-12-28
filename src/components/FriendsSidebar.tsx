@@ -1,4 +1,5 @@
 import { UsersRound, UserPlus, MessageCircle, ChevronRight } from 'lucide-react';
+import { InviteButton } from './Party';
 import { useCommunity } from '../contexts/CommunityContext';
 import { useHub } from '../contexts/HubContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -32,6 +33,7 @@ export function FriendsSidebar() {
               <span><strong>{friend.name}</strong><small>{t(friend.status === 'offline' ? 'friends.offline' : 'friends.online')}
                 {game && ' · ' + gameTitle(game,language)}</small></span>
             </button>
+            <InviteButton friend={friend}/>
             <button className="tool" aria-label={t('friends.chat')+' '+friend.name} onClick={() => openChat(friend.id)}>
               <MessageCircle size={18}/>{unread[friend.id] > 0 && <b className="bubble">{unread[friend.id]}</b>}
             </button>

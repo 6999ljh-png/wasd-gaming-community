@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Check, Coffee, Headphones, Loader2, Mic, MicOff, Search, Swords, X, Zap } from 'lucide-react';
+import { Check, Coffee, Headphones, Loader2, Mic, MicOff, Search, Swords, X, Zap, Minus, UsersRound } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useUser } from '../contexts/UserContext';
-import { useDuo, type Options } from '../hooks/useDuo';
+import { useTeam } from '../contexts/DuoContext';
+import { type Options } from '../hooks/useDuo';
 import { MatchingForumFeed } from './MatchingForumFeed';
 import { loadOptions,readPrefs,rememberPrefs } from '../utils/duoPrefs';
 import { MatchOptions,SearchPreferences } from './MatchOptions';
+import { InviteNotice } from './Party';
 import { VirtualLobby } from './VirtualLobby';
 import { GameIcon, Portrait } from './ui/portrait';
 import { useHub } from '../contexts/HubContext';
@@ -15,10 +17,9 @@ import { queueLink } from '../utils/runtime';
 import { Copy } from './Surface';
 import '../styles/duo.css';
 
-export { sessionKey } from '../hooks/useDuo';
-
 function Setup({ join, pending }: { join: (settings: Options) => void; pending: boolean }) {
-  const { t } = useLanguage();
+  const { t,l } = useLanguage();
+  const { invite,outgoing,showInvites }=useTeam();
   const { preferred,user } = useHub();
   const uid=user?.id||'';
   const [options, setOptions] = useState(() => loadOptions(preferred,uid));
@@ -70,11 +71,20 @@ function Setup({ join, pending }: { join: (settings: Options) => void; pending: 
         {t('duo.mic')}<span />
       </button>
       <MatchOptions value={options} onChange={select}/>
-      <button type="button" className="duo-primary" onClick={() => { select({}); join(options); }}
-        disabled={!filtered.some(game => game.id === options.game)}>
-        {pending ? <Loader2 className="animate-spin" size={19} /> : <Zap size={18} fill="currentColor" />}
-        {t('match.start')}
-      </button>
+      {!outgoing&&<InviteNotice/>}
+      {outgoing?<button type="button" className="duo-primary" onClick={()=>showInvites(outgoing.peer)}>
+        <UsersRound size={18}/>{l('查看已发邀请','View sent invite','查看已發邀請')}
+      </button>:<div className="duo-start">
+        <button className="duo-secondary" type="button" onClick={()=>invite('',options)}
+          disabled={!filtered.some(game=>game.id===options.game)}>
+          <UsersRound size={18}/>{l('邀请好友','Invite friend','邀請好友')}
+        </button>
+        <button type="button" className="duo-primary" onClick={() => { select({}); join(options); }}
+          disabled={!filtered.some(game => game.id === options.game)}>
+          {pending ? <Loader2 className="animate-spin" size={19} /> : <Zap size={18} fill="currentColor" />}
+          {t('match.start')}
+        </button>
+      </div>}
     </fieldset>
   );
 }
@@ -116,17 +126,17 @@ function Waiting({ options, cancel, leaving }: {
   );
 }
 
-export function RandomMatchDialog({ token, userId, onClose }: {
-  token: string;
-  userId: string;
-  onClose: () => void;
-}) {
-  const { t } = useLanguage();
-  const { match, notice, pending, disconnected, join, leave, ready, send } = useDuo(userId, token, onClose);
+export function RandomMatchDialog() {
+  const {t,l}=useLanguage();
+  const {close}=useHub();
+  const {duo,current}=useTeam();
+  const { match, notice, pending, disconnected, join, leave, ready, send } = duo;
+  const ongoing=match.status!=='idle'||!!pending||!!current;
+  const fold=l('收起双排','Minimize duo','收起雙排');
   const found = match.status === 'found';
   const leaving = pending === 'leave';
   return (
-    <Dialog.Root open onOpenChange={open => { if (!open) leave(true); }}>
+    <Dialog.Root open onOpenChange={open => { if (!open && !leaving) close(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="duo-overlay" />
         <Dialog.Content className={'duo-dialog duo-' + match.status}
@@ -134,17 +144,19 @@ export function RandomMatchDialog({ token, userId, onClose }: {
           <header className="duo-heading">
             <div className="duo-emblem">{found ? <Headphones size={23} /> : <Zap size={21} fill="currentColor" />}</div>
             <div>
-              <Dialog.Title>{t(found ? 'match.found' : 'match.randomDuo')}</Dialog.Title>
+              <Dialog.Title>{found&&match.privateRoom?l('好友双排','Friends duo','好友雙排'):t(found ? 'match.found' : 'match.randomDuo')}</Dialog.Title>
               <Dialog.Description>{found
                 ? t('duo.game.' + match.game) + ' · ' + t('duo.' + match.mode)
                 : t('duo.desc')}</Dialog.Description>
             </div>
-            <Dialog.Close className="duo-close" disabled={leaving} aria-label={t('duo.close')}><X size={19} /></Dialog.Close>
+            <Dialog.Close className="duo-close" disabled={leaving} aria-label={ongoing?fold:t('duo.close')} title={ongoing?fold:t('duo.close')}>
+              {ongoing?<Minus size={19}/>:<X size={19}/>}
+            </Dialog.Close>
           </header>
           {(notice || disconnected) && <p role="alert" className="duo-notice">
             {t(notice || 'chat.reconnecting')}
           </p>}
-          {match.status === 'idle' && (pending === 'resume' || leaving
+          {match.status === 'idle' && (pending === 'resume' || current || leaving
             ? <p className="duo-notice">{t('common.loading')}</p>
             : <Setup join={join} pending={Boolean(pending)} />)}
           {match.status === 'searching' && <Waiting options={match} cancel={() => leave(false)} leaving={leaving} />}

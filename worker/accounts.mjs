@@ -7,6 +7,17 @@ import { body, first, member, myProfile, rate, requireThat, rows, run, stmt } fr
 import { checkLogin, confirmationCookie, flowCookie, forget, initialLoginKey, issue, passkeyCookie, loadSession, month, passwordProof, rotate, ticketCookie } from './sessions.mjs';
 import { collectImages } from './images.mjs';
 
+async function revokeSessions(db,c,uid,token,device) {
+  const condition='player=? AND token_hash<>?'+(device?' AND public_id=?':'');
+  const args=device?[uid,token,device]:[uid,token];
+  const [invites]=await db.batch([
+    stmt(db,`SELECT recipient FROM duo_invites WHERE sender=? AND sender_session IN
+      (SELECT token_hash FROM sessions WHERE ${condition})`,uid,...args),
+    stmt(db,'DELETE FROM sessions WHERE '+condition,...args)
+  ]);
+  if(invites.results.length)signal(c,'party',invites.results[0].recipient);
+}
+
 export function mountAccounts(app) {
   app.use('*',async(c,next)=>{await loadSession(c);await next();});
   app.get('/session', c=>c.json({id:c.get('user')||null}));
@@ -18,7 +29,11 @@ export function mountAccounts(app) {
   app.post('/session/logout',async c=>{
     const db=c.env.DB,token=c.get('token');
     if(token){
-      await run(db,'DELETE FROM sessions WHERE token_hash=?',token);
+      const [invites]=await db.batch([
+        stmt(db,'SELECT recipient FROM duo_invites WHERE sender_session=?',token),
+        stmt(db,'DELETE FROM sessions WHERE token_hash=?',token)
+      ]);
+      if(invites.results.length)signal(c,'party',invites.results[0].recipient);
       signal(c,'account',c.get('user'));
     }
     forget(c);
@@ -60,13 +75,13 @@ export function mountAccounts(app) {
     const db=c.env.DB,uid=member(c),token=c.get('token'),{id}=await body(c);
     await rate(db,'revoke/'+uid,30);
     if(id==='others') {
-      await run(db,'DELETE FROM sessions WHERE player=? AND token_hash<>?',uid,token);
+      await revokeSessions(db,c,uid,token);
     } else {
       requireThat(typeof id==='string' && /^[a-f0-9-]{32,36}$/.test(id));
       const target=await first(db,'SELECT token_hash FROM sessions WHERE player=? AND public_id=?',uid,id);
       requireThat(target,404);
       requireThat(target.token_hash!==token);
-      await run(db,'DELETE FROM sessions WHERE player=? AND public_id=? AND token_hash<>?',uid,id,token);
+      await revokeSessions(db,c,uid,token,id);
     }
     signal(c,'account',uid);
     return c.json({success:true});
@@ -91,12 +106,19 @@ export function mountAccounts(app) {
     const guarded=(query,...args)=>stmt(db,query+` AND EXISTS (SELECT 1 FROM players p JOIN sessions s ON p.id=s.player
       WHERE p.id=? AND p.password_hash=? AND s.token_hash=? AND s.expires>?)`,...args,uid,password,c.get('token'),Date.now());
     const results=await db.batch([
+      stmt(db,`SELECT recipient AS peer FROM duo_invites WHERE sender=?
+        UNION SELECT sender FROM duo_invites WHERE recipient=?`,uid,uid),
+      stmt(db,'SELECT player FROM seats WHERE room=(SELECT room FROM seats WHERE player=?) AND player<>?',uid,uid),
       guarded('INSERT OR IGNORE INTO image_cleanup(path,due) SELECT path,0 FROM uploads WHERE player=?',uid),
       guarded('DELETE FROM seats WHERE room=(SELECT room FROM seats WHERE player=?)',uid),
       guarded('DELETE FROM notices WHERE target IN (SELECT id FROM posts WHERE author=? UNION ALL SELECT id FROM events WHERE host=?)',uid,uid),
       guarded('DELETE FROM players WHERE id=?',uid)
     ]);
     requireThat(results.at(-1).meta.changes,409);
+    const peers=results[0].results.map(r=>r.peer);
+    const opponent=results[1].results[0]?.player;
+    if(opponent)signal(c,'match',opponent);
+    if(peers.length||opponent)signal(c,'friends',...peers,opponent);
     signal(c,'account',uid);
     await collectImages(c.env);
     forget(c);

@@ -3,10 +3,9 @@ import { useCommunity } from '../contexts/CommunityContext';
 import { useUser } from '../contexts/UserContext';
 import { communityApi, CommunityError } from '../utils/communityApi';
 import { GAME_ID_MAPPING, updateGamePreferences } from '../utils/updateGamePreferences';
-import type { Preferences } from '../utils/duoPrefs';
+import { storedTicket, storeTicket, type Preferences } from '../utils/duoPrefs';
 import type { ChatMessage, OutgoingMessage } from '../components/MatchChat';
 
-export const sessionKey = (userId: string) => 'wasd-duo:' + userId;
 export interface Options extends Preferences {
   game: string;
   mode: 'casual' | 'competitive';
@@ -23,6 +22,7 @@ export interface Room extends Options {
   status: 'found';
   ticketId: string;
   matchId: string;
+  privateRoom: boolean;
   ready: boolean;
   readyUntil: string | null;
   opponent: {
@@ -42,10 +42,11 @@ type Match = { status: 'idle' } | Waiting | Room;
 type Pending = 'resume' | 'join' | 'ready' | 'leave' | null;
 
 export function useDuo(userId: string, token: string, onClose: () => void) {
-  const { matchVersion, connected } = useCommunity();
+  const { matchVersion, connected, refreshParty } = useCommunity();
   const { setCurrentUser } = useUser();
-  const storageKey = sessionKey(userId);
-  const ticket = useRef(sessionStorage.getItem(storageKey));
+  const [initialTicket] = useState(() => storedTicket(userId));
+  const ticket = useRef(initialTicket);
+  const [ended,setEnded]=useState<string|null>(null);
   const [match, setMatch] = useState<Match>({ status: 'idle' });
   const [pending, setPending] = useState<Pending>(ticket.current ? 'resume' : null);
   const [notice, setNotice] = useState('');
@@ -63,19 +64,27 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
   }, []);
 
   const reset = useCallback((message = '') => {
-    sessionStorage.removeItem(storageKey);
+    setEnded(ticket.current);
+    storeTicket(userId,null);
+    refreshParty();
     ticket.current = null;
     setMatch({ status: 'idle' });
     setPending(null);
     setDisconnected(false);
     setNotice(message);
-  }, [storageKey]);
+  }, [userId,refreshParty]);
 
-  const receive = useCallback((state: Match) => {
+  const receive = useCallback((state: Match & {serverTime?: number}) => {
     if (closing.current) return;
     if (state.status === 'idle') return reset('duo.ended');
     if (!state.ticketId || state.ticketId !== ticket.current) throw new Error('Unexpected match ticket');
-    setMatch(state);
+    // Use elapsed server time so a fast or slow device cannot skip the
+    // ready countdown or widen its displayed search range prematurely.
+    const offset=state.serverTime?Date.now()-state.serverTime:0;
+    const local=(date:string)=>new Date(Date.parse(date)+offset).toISOString();
+    setMatch(state.status==='searching'
+      ? {...state,startedAt:local(state.startedAt)}
+      : {...state,readyUntil:state.readyUntil&&local(state.readyUntil)});
     setDisconnected(false);
     setPending(null);
     setNotice('');
@@ -85,7 +94,7 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
     const ticketId = ticket.current;
     // During a slow request, keep one follow-up refresh. A burst of notifications
     // must not leave a wall of GETs in front of a ready, message or leave action.
-    if (!ticketId || closing.current || syncQueued.current) return;
+    if (document.hidden || !ticketId || closing.current || syncQueued.current) return;
     syncQueued.current = true;
     void enqueue(async () => {
       syncQueued.current = false;
@@ -126,11 +135,22 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
     return () => clearTimeout(timer);
   }, [deadline, sync]);
 
+  // Only the signed-in player's own active seat is resumable. A delayed
+  // update must never reopen an explicitly closed ticket on this device.
+  const resume=useCallback((ticketId:string)=>{
+    if(!userId||!ticketId||ticket.current||closing.current||ended===ticketId)return;
+    ticket.current=ticketId;
+    storeTicket(userId,ticketId);
+    setPending('resume');
+    setNotice('');
+    sync();
+  },[ended,userId,sync,userId]);
+
   function join(options: Options) {
     if (ticket.current || closing.current) return;
     const ticketId = crypto.randomUUID();
     ticket.current = ticketId;
-    sessionStorage.setItem(storageKey, ticketId);
+    storeTicket(userId,ticketId);
     setPending('join');
     setNotice('');
     void enqueue(async () => {
@@ -149,6 +169,7 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
         return;
       }
       if (closing.current) return;
+      refreshParty();
       void updateGamePreferences(GAME_ID_MAPPING[options.game], token, userId).then(gamePreferences => {
         if (gamePreferences) setCurrentUser(prev =>
           prev?.id === userId ? { ...prev, gamePreferences } : prev);
@@ -201,7 +222,7 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
   }
 
   return {
-    match, pending, notice, disconnected, join, leave, ready,
+    match, pending, notice, disconnected, join, leave, ready, resume, ended,
     send: (message: OutgoingMessage) => update('message', message),
   };
 }

@@ -4,6 +4,7 @@ import { mountUploads } from './uploads.mjs';
 import { mountEvents } from './events.mjs';
 import { mountForum } from './forum.mjs';
 import { mountPlayers } from './players.mjs';
+import { mountParty } from './party.mjs';
 import { mountMatch } from './match.mjs';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
@@ -60,7 +61,7 @@ app.use('*',async(c,next)=>{
     await rate(c.env.DB,'write/'+c.get('user'),100);
     const path=c.req.path.slice('/api/1'.length);
     if(c.get('muted')&&c.req.method!=='DELETE'&&
-      (/^\/(?:posts(?:\/[^/]+\/comments)?|match\/message|messages\/send|friends\/add|events|users\/[^/]+\/profile)$/.test(path)||
+      (/^\/(?:posts(?:\/[^/]+\/comments)?|match\/(?:message|invite)|messages\/send|friends\/add|events|users\/[^/]+\/profile)$/.test(path)||
         path.startsWith('/upload/'))) requireThat(false,423);
   }
   await next();
@@ -75,6 +76,7 @@ app.get('/leaderboard',async c=>{
 });
 mountModeration(app);
 mountMatch(app);
+mountParty(app);
 mountPlayers(app);
 mountForum(app);
 mountEvents(app);

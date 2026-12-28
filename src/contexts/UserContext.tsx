@@ -87,8 +87,10 @@ export function UserProvider({children}:{children:ReactNode}) {
   function drop() {
     ++serial.current;
     if(currentUser) {
-      sessionStorage.removeItem('wasd-duo:'+currentUser.id);
-      sessionStorage.removeItem('wasd-draft-'+currentUser.id);
+      try {
+        sessionStorage.removeItem('wasd-duo:'+currentUser.id);
+        sessionStorage.removeItem('wasd-draft-'+currentUser.id);
+      } catch { /* The session has still been revoked. */ }
     }
     setCurrentUser(null);
     try { localStorage.setItem('wasd-account',''); } catch {}

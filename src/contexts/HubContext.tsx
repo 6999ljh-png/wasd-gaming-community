@@ -1,14 +1,13 @@
-import { setInviteMode } from '../utils/duoPrefs';
+import { setInviteMode, storedTicket } from '../utils/duoPrefs';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { communityApi } from '../utils/communityApi';
 import { useUser, type UserData } from './UserContext';
 import { useLanguage } from './LanguageContext';
 import { takeReturn } from '../utils/signIn';
-import { sessionKey } from '../hooks/useDuo';
 import { games } from '../utils/games';
 
 export type Page = 'home'|'forum'|'post'|'game'|'games'|'player'|'personal'|'friends'|'leaderboard'|'events'|'bookmarks'|'tag'|'library'|'security'|'privacy'|'admin';
-export type Modal = 'auth'|'signup'|'search'|'submit'|'edit'|'event'|'share'|'notifications'|'match'|'add'|null;
+export type Modal = 'auth'|'signup'|'search'|'submit'|'edit'|'event'|'share'|'notifications'|'match'|'invite'|'party'|'add'|null;
 export type Player = Omit<UserData,'email'|'accessToken'> & { score: number };
 export type Author = Pick<Player,'id'|'name'|'avatar'|'level'>;
 export type Post = {
@@ -135,7 +134,7 @@ function useHubState() {
       afterLogin.current = null;
       next();
     } else if (['security','privacy','admin'].includes(path.page)) return;
-    else if (sessionStorage.getItem(sessionKey(userId))) setModal('match');
+    else if (storedTicket(userId)) setModal('match');
     else if (game) {
       setPreferred(game.id);
       setInviteMode(userId, query.get('mode'));

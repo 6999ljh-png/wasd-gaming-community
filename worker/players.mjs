@@ -1,3 +1,4 @@
+import { partyQueries, partySnapshot } from './party.mjs';
 import { signal } from './live.mjs';
 import { body, clean, games, first, isId, iso, member, myProfile, ownMedia, preferences,
   rate, requireThat, rows, run, stmt } from './db.mjs';
@@ -112,14 +113,18 @@ export function mountPlayers(app) {
     return c.json({messages:result[2].results.reverse().map(format)});
   });
   app.get('/updates',async c=>{
-    const uid=member(c);
-    const updates=await first(c.env.DB,contacts+`SELECT
+    const uid=member(c),db=c.env.DB,now=Date.now();
+    const [counts,seat,invites]=await db.batch([
+      stmt(db,contacts+`SELECT
       (SELECT count(*) FROM contacts) AS friends,
       (SELECT count(*) FROM friend_requests WHERE (recipient=? OR sender=?) AND declined=0 AND expires>?) AS requests,
       (SELECT max(created) FROM messages WHERE recipient=? AND sender IN (SELECT peer FROM contacts)) AS latest,
       (SELECT count(*) FROM messages WHERE recipient=? AND seen=0 AND sender IN (SELECT peer FROM contacts)) AS unread,
       (SELECT max(created) FROM notices WHERE recipient=?) AS notice,
-      (SELECT max(created) FROM posts) AS post`,uid,uid,uid,uid,Date.now(),uid,uid,uid);
-    return c.json({...updates,slot:c.env.WASD_SLOT,mutedUntil:c.get('muted')||0});
+      (SELECT max(created) FROM posts) AS post`,uid,uid,uid,uid,now,uid,uid,uid),
+      ...partyQueries(db,uid,now)
+    ]);
+    return c.json({...counts.results[0],party:partySnapshot(seat,invites,now),
+      slot:c.env.WASD_SLOT,mutedUntil:c.get('muted')||0});
   });
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BellOff, Eye, Flag, ShieldCheck, UserRoundPlus, UserRoundX } from 'lucide-react';
+import { BellOff, Eye, Flag, Gamepad2, ShieldCheck, UserRoundPlus, UserRoundX } from 'lucide-react';
 import { useHub } from '../contexts/HubContext';
 import { useCommunity, type Blocked } from '../contexts/CommunityContext';
 import { Back, Panel, Sheet, Spinner } from './Surface';
@@ -25,6 +25,8 @@ export function PrivacyPage() {
   const prefs=[
     {key:'presence',icon:Eye,label:l('向好友显示在线状态','Show online status','向好友顯示在線狀態'),
       hint:l('关闭后，好友也看不到你上次在线的时间。','Turn off to hide your last active time too.','關閉後，好友也看不到你上次在線的時間。')},
+    {key:'allowInvites',icon:Gamepad2,label:l('接收好友双排邀请','Allow duo invites','接收好友雙排邀請'),
+      hint:l('关闭后会清空已收到的邀请，已加入的房间不受影响。','Turning this off dismisses incoming invites and keeps active rooms.','關閉後會清空已收到的邀請，已加入的房間不受影響。')},
     {key:'allowRequests',icon:UserRoundPlus,label:l('接收好友申请','Allow friend requests','接收好友申請'),
       hint:l('关闭后不再接收新申请，已有好友不受影响。','Existing friends won’t be affected.','關閉後不再接收新申請，已有好友不受影響。')}
   ] as const;
@@ -45,7 +47,7 @@ export function PrivacyPage() {
           <div className="security-detail"><strong>{label}</strong><span>{hint}</span></div>
           <button type="button" className="privacy-toggle" role="switch" aria-checked={social[key]} aria-label={label}
             disabled={busy.includes('prefs')} onClick={()=>run('prefs',async()=>{
-              await privacy({presence:social.presence,allowRequests:social.allowRequests,[key]:!social[key]});
+              await privacy({presence:social.presence,allowRequests:social.allowRequests,allowInvites:social.allowInvites,[key]:!social[key]});
               notify(l('设置已保存','Saved','已儲存設定'));
             })}><span/></button>
         </div>)}
