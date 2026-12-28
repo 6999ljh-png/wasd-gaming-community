@@ -1,3 +1,4 @@
+import { linkTable } from './identities.mjs';
 import { setCookie, getCookie } from 'hono/cookie';
 import { bytes, clean, first, hash, hex, id, member, rate, requireThat, stmt } from './db.mjs';
 
@@ -86,7 +87,8 @@ export async function accountBatch(db,statements) {
 // constraint and rolls back the batch, including any signup, link or rotation.
 export async function issue(c,{uid,encoded,link,remember=true},before=[]) {
   const db=c.env.DB,raw=random(),now=Date.now(),seconds=remember?month:86400;
-  const guard=link?'SELECT player FROM account_links JOIN players ON players.id=player WHERE account_links.id=? AND player=? AND credentials_changed<=? AND linked<=?'
+  const guard=link?`SELECT l.player FROM ${linkTable(link.provider)} l JOIN players p ON p.id=l.player
+      WHERE l.id=? AND l.player=? AND p.credentials_changed<=? AND l.linked<=?`
     :'SELECT id FROM players WHERE id=? AND password_hash=?';
   const params=link ? [link.id,uid,link.started,link.started] : [uid,encoded];
   await accountBatch(db,[
@@ -94,12 +96,13 @@ export async function issue(c,{uid,encoded,link,remember=true},before=[]) {
     stmt(db,'DELETE FROM limits WHERE expires<?',now),
     stmt(db,'DELETE FROM auth_requests WHERE expires<=?',now),
     stmt(db,'DELETE FROM auth_tickets WHERE expires<=?',now),
+    stmt(db,'DELETE FROM google_proofs WHERE expires<=?',now),
     stmt(db,'DELETE FROM sessions WHERE token_hash=? OR expires<=?',c.get('token')||'',now),
     stmt(db,`INSERT INTO sessions(token_hash,player,expires,started,public_id,device)
       VALUES (?,(${guard}),?,?,?,?)`,await hash(raw),...params,now+seconds*1000,now,id(),device(c.req.header('user-agent'))),
   ]);
   setCookie(c,cookie,raw,{...options,...(remember?{maxAge:month}:{})});
-  for(const name of [flowCookie,ticketCookie]) if(getCookie(c,name)) forget(c,name);
+  for(const name of [flowCookie,ticketCookie,'__Host-wasd-google']) if(getCookie(c,name)) forget(c,name);
   return {id:uid};
 }
 
@@ -109,7 +112,7 @@ export async function rotate(c,{uid,previous,password,recovery,remember}) {
   const db=c.env.DB, next=await encode(password);
   const proof=recovery
     ? stmt(db,`UPDATE players SET password_hash=?,credentials_changed=? WHERE id=? AND password_hash=?
-        AND EXISTS (SELECT 1 FROM account_links WHERE id=? AND player=?) AND credentials_changed<=?`,
+        AND EXISTS (SELECT 1 FROM ${linkTable(recovery.provider)} WHERE id=? AND player=?) AND credentials_changed<=?`,
       next,Date.now(),uid,previous,recovery.link_id,uid,recovery.issued)
     : stmt(db,`UPDATE players SET password_hash=?,credentials_changed=? WHERE id=? AND password_hash=?
         AND EXISTS (SELECT 1 FROM sessions WHERE token_hash=? AND player=? AND expires>?)`,
@@ -118,5 +121,6 @@ export async function rotate(c,{uid,previous,password,recovery,remember}) {
     proof,
     stmt(db,'DELETE FROM sessions WHERE player=?',uid),
     stmt(db,'DELETE FROM auth_tickets WHERE link_id IN (SELECT id FROM account_links WHERE player=?)',uid),
+    stmt(db,'DELETE FROM google_proofs WHERE link_id IN (SELECT id FROM google_links WHERE player=?)',uid),
   ]);
 }

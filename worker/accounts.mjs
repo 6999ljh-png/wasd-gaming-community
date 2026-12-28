@@ -1,5 +1,7 @@
+import { clearTicket } from './identities.mjs';
+import { googleClient } from './google.mjs';
 import { getCookie } from 'hono/cookie';
-import { body, first, hash, member, myProfile, rate, requireThat, rows, run, stmt } from './db.mjs';
+import { body, first, member, myProfile, rate, requireThat, rows, run, stmt } from './db.mjs';
 import { checkLogin, flowCookie, forget, issue, loadSession, month, passwordProof, rotate, ticketCookie } from './sessions.mjs';
 import { collectImages } from './images.mjs';
 
@@ -12,10 +14,11 @@ export function mountAccounts(app) {
     if(token) await run(db,'DELETE FROM sessions WHERE token_hash=?',token);
     forget(c);
     if (getCookie(c,ticketCookie)) {
-      await run(db,'DELETE FROM auth_tickets WHERE proof=?',await hash(getCookie(c,ticketCookie)));
+      await clearTicket(db,getCookie(c,ticketCookie));
       forget(c,ticketCookie);
     }
     if (getCookie(c,flowCookie)) forget(c,flowCookie);
+    if (getCookie(c,'__Host-wasd-google')) forget(c,'__Host-wasd-google');
     return c.json({success:true});
   });
   const passwordAction=signup=>async c=>{
@@ -32,12 +35,14 @@ export function mountAccounts(app) {
     const db=c.env.DB,uid=member(c),token=c.get('token'),now=Date.now();
     // Pre-upgrade sessions have no public ID. Never expose a cookie or its hash.
     await run(db,'UPDATE sessions SET public_id=lower(hex(randomblob(16))) WHERE player=? AND public_id IS NULL',uid);
-    const [links,devices]=await Promise.all([
-      rows(db,'SELECT provider,label,linked FROM account_links WHERE player=? ORDER BY provider',uid),
+    const [links,devices,google]=await Promise.all([
+      rows(db,`SELECT provider,label,linked FROM account_links WHERE player=?
+        UNION ALL SELECT provider,label,linked FROM google_links WHERE player=? ORDER BY provider`,uid,uid),
       rows(db,`SELECT public_id AS id, device, started, expires, token_hash=? AS current
-        FROM sessions WHERE player=? AND expires>? ORDER BY current DESC, started DESC`,token,uid,now)
+        FROM sessions WHERE player=? AND expires>? ORDER BY current DESC, started DESC`,token,uid,now),
+      googleClient(c.env)
     ]);
-    return c.json({links,sessions:devices.map(d=>({...d,current:!!d.current,device:d.device||'Web',
+    return c.json({links,google:!!google,sessions:devices.map(d=>({...d,current:!!d.current,device:d.device||'Web',
       started:d.started??d.expires-month*1000}))});
   });
 

@@ -111,11 +111,11 @@ try {
   assert.equal((await (await ask('/api/1/session',{headers})).json()).id,id);
   assert.equal(Buffer.from(await (await ask(url)).arrayBuffer()).toString('base64'),image.split(',')[1]);
   assert.equal(await migrate(db,plan),0);
-  const updated=await auth.verify(ask,headers,id,password);
+  const updated=await auth.verify(ask,headers,id,password,db);
   headers.cookie=updated.cookie;
   const close=await ask('/api/1/account',{method:'DELETE',headers,body:JSON.stringify({confirm:id,password:updated.password})});
   assert.equal(close.status,200);
   assert.equal((await ask(url)).status,404);
   assert.equal(await images.get(url),null);
-  console.log('Verified signed cutovers, private Workers, Static Assets, D1 migration, sessions, email, Steam, recovery, KV upload and deletion.');
+  console.log('Verified signed cutovers, private Workers, Static Assets, D1 migration, sessions, Gmail, Google, Steam, recovery, KV upload and deletion.');
 } finally {await mf.dispose()}

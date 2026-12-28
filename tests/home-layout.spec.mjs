@@ -6,6 +6,7 @@ test.use({ browserName: 'webkit', isMobile: true, hasTouch: true, locale: 'zh-CN
 test.beforeEach(async ({ page }) => {
   const guest = {
     '/api/1/session': { id:null },
+    '/api/1/auth/google/options': {enabled:false},
     '/api/1/leaderboard': { leaderboard:[] },
     '/api/1/events': { events:[] },
     '/api/1/posts': { posts:[] },
@@ -96,7 +97,8 @@ test('mobile sign in, recovery and registration fit narrow displays and keep ext
   const dialog=page.getByRole('dialog');
   await expect(dialog.locator('input[autocomplete=username]')).toBeVisible({timeout:2500});
   await expect(dialog.getByRole('button',{name:'Steam 登录'})).toBeVisible();
-  await expect(dialog.getByRole('button',{name:'邮箱验证码'})).toBeVisible();
+  await expect(dialog.getByRole('button',{name:'邮箱验证码',exact:true})).toBeVisible();
+  await expect(dialog.getByRole('button',{name:'使用 Gmail 验证码登录'})).toBeVisible({timeout:2000});
   await expect(dialog.getByRole('checkbox')).toBeChecked();
   const fits=async()=> {
     for(const width of [320,375,430]){
@@ -107,9 +109,39 @@ test('mobile sign in, recovery and registration fit narrow displays and keep ext
   await fits();
   await dialog.getByRole('button',{name:'忘记密码？'}).click();
   await expect(dialog.getByRole('heading',{name:'找回密码'})).toBeVisible();
+  await expect(dialog.getByRole('button',{name:'通过 Gmail 验证码找回'})).toBeVisible();
   await fits();
   await dialog.getByRole('button',{name:'返回登录'}).click();
   await dialog.getByRole('button',{name:'注册账号'}).click();
   await expect(dialog.locator('[autocomplete=new-password]')).toHaveCount(2);
   await fits();
+});
+
+test('Google button only loads for a configured client and posts the signed credential to WASD',async({page})=>{
+  await page.setViewportSize({width:320,height:667});
+  await page.route('https://wasd.test/api/1/auth/google/options',route=>route.fulfill({
+    json:{enabled:true,state:'sandbox-state',clientId:'local-app',nonce:'single-use'}
+  }));
+  await page.route('https://accounts.google.com/gsi/client',route=>route.fulfill({
+    contentType:'text/javascript',
+    body:`window.google={accounts:{id:{
+      initialize(c){if(c.client_id!=="local-app"||c.nonce!=="single-use")throw Error("Missing options"); this.receive=c.callback;},
+      renderButton(el){const b=document.createElement("button"); b.type="button"; b.textContent="Google test";
+        b.onclick=()=>this.receive({credential:"signed-test"}); el.append(b);}
+    }}};`
+  }));
+  await page.route('https://wasd.test/api/1/auth/google/verify',route=>route.fulfill({json:{result:'finish'}}));
+  await page.route('https://wasd.test/api/1/auth/pending',route=>route.fulfill({
+    json:{provider:'google',purpose:'finish',label:'p•••@gmail.com',expires:Date.now()+300000}
+  }));
+  await page.goto('https://wasd.test/');
+  await page.locator('button.sign').click();
+  await page.getByRole('checkbox').uncheck();
+  const verify=page.waitForRequest('**/api/1/auth/google/verify');
+  await page.getByRole('button',{name:'Google test'}).click({timeout:3500});
+  const request=await verify;
+  expect(request.method()).toBe('POST');
+  expect(request.postDataJSON()).toEqual({credential:'signed-test',state:'sandbox-state',remember:false});
+  await expect(page.locator('.verified-account')).toContainText('p•••@gmail.com');
+  expect(page.url()).not.toContain('signed-test');
 });

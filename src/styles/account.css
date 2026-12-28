@@ -86,3 +86,13 @@ html.light .provider-button.steam svg:first-child { color:#1663b6; }
   .security-detail span { font-size:12px; }
   .security-panel .security-icon { width:28px; height:30px; }
 }
+
+.google-signin { position:relative; min-width:0; width:100%; }
+.google-mount { width:100%; min-width:0; display:flex; justify-content:center; overflow:hidden; border-radius:10px; }
+.google-mount[data-ready=false] { position:absolute; inset-inline:0; height:0; visibility:hidden; pointer-events:none; }
+.google-mount[data-ready=true] { min-height:40px; }
+.google-wait { min-height:44px; display:grid; place-items:center; color:var(--muted); }
+.google-error { color:var(--muted); display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:6px; margin-bottom:6px; font-size:13px; }
+.google-signin .provider-button.gmail { width:100%; color:var(--ink); }
+.provider-button.gmail svg:first-child { color:var(--coral); }
+.security-icon.google { background:var(--tint); color:var(--primary); }

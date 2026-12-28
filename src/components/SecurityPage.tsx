@@ -3,11 +3,12 @@ import { ArrowRight, Check, KeyRound, Laptop, MonitorSmartphone, ShieldCheck, Sm
 import { useHub } from '../contexts/HubContext';
 import { CommunityError, communityApi } from '../utils/communityApi';
 import { returnMessage, startVerification, type Provider } from '../utils/signIn';
+import { GoogleSignIn } from './GoogleSignIn';
 import { PasswordField, ProviderIcon, Verified, usePending } from './AccountFields';
 import { Back, Panel, Sheet, Spinner } from './Surface';
 
 type Session={id:string;device:string;current:boolean;started:number;expires:number};
-type Security={links:{provider:Provider;label:string;linked:number}[];sessions:Session[]};
+type Security={google:boolean;links:{provider:Provider;label:string;linked:number}[];sessions:Session[]};
 type Action={type:'password'|'confirm'}|{type:'link'|'unlink';provider:Provider}|{type:'revoke';id:string;device?:string};
 
 export function SecurityPage() {
@@ -33,7 +34,7 @@ export function SecurityPage() {
       <div className="shield-badge"><ShieldCheck size={28}/></div>
       <div><h1>{l('账号安全中心','Account security','帳號安全中心')}</h1>
         <p>{data?.links.length?l('已开启密码找回','Account recovery enabled','已開啟密碼找回'):
-          l('绑定邮箱或 Steam 后可以找回密码。','Link email or Steam to enable password recovery.','綁定信箱或 Steam 後可以找回密碼。')}</p></div>
+          l('绑定一种登录方式，即可找回密码。','Link a sign-in method to enable recovery.','綁定一種登入方式，即可找回密碼。')}</p></div>
     </div>
     {problem&&<div role="alert" className="load-error">{problem}<button className="text-link" onClick={()=>{report('');void load();}}>
       {l('刷新','Refresh','重新整理')}</button></div>}
@@ -41,14 +42,15 @@ export function SecurityPage() {
     {data&&<>
       <Panel className="security-panel">
         <h2>{l('登录与找回','Sign-in and recovery','登入與找回')}</h2>
-        {(['email','steam'] as const).map(provider=>{
+        {(['email','google','steam'] as const).map(provider=>{
           const link=data.links.find(r=>r.provider===provider);
+          if(provider==='google'&&!data.google&&!link) return null;
           return <div key={provider} className="security-row">
             <div className={'security-icon '+provider}><ProviderIcon provider={provider}/></div>
             <div className="security-detail">
-              <strong>{provider==='email'?l('邮箱验证码','Email code','信箱驗證碼'):'Steam'}
+              <strong>{provider==='email'?l('邮箱验证码','Email code','信箱驗證碼'):provider==='google'?'Google':'Steam'}
                 {link&&<Check size={15}/>}</strong>
-              <span>{link?link.label:l('未绑定','Not linked','未綁定')}</span>
+              <span>{link?link.label:provider==='email'?l('未绑定 · 支持 Gmail','Not linked · Gmail supported','未綁定 · 支援 Gmail'):l('未绑定','Not linked','未綁定')}</span>
               {link&&<small>{l('绑定于','Linked','綁定於')} {date(link.linked)}</small>}
             </div>
             <button className={'btn '+(link?'soft':'solid')} onClick={()=>setAction({type:link?'unlink':'link',provider})}>
@@ -100,7 +102,7 @@ function SecurityDialog({action,lastLink,close,done}:{
   const proving=action.type==='confirm',revoke=action.type==='revoke';
   const {proof,expired}=usePending(proving);
   const provider='provider' in action?action.provider:proof?.provider;
-  const label=provider==='steam'?'Steam':l('邮箱','email','信箱');
+  const label=provider==='steam'?'Steam':provider==='google'?'Google':l('邮箱','email','信箱');
   const others=revoke && action.id==='others';
   const title=changing?l('修改密码','Change password','修改密碼'):
     revoke?(others?l('退出其他设备','Sign out other devices','登出其他裝置'):l('退出设备','Sign out device','登出裝置')):
@@ -113,13 +115,16 @@ function SecurityDialog({action,lastLink,close,done}:{
   }
   async function submit(e:FormEvent) {
     e.preventDefault();
-    if(busy)return;
+    if(busy||binding&&provider==='google')return;
     if(changing && next!==confirm) return setError(l('两次输入的密码不一致。','Passwords do not match.','兩次輸入的密碼不一致。'));
     if(changing && next===password) return setError(l('新密码需与旧密码不同。','Choose a different password.','新密碼需與舊密碼不同。'));
     setError('');
     setBusy(true);
     try {
-      if(binding) return await startVerification(action.provider,'link');
+      if(binding) {
+        if(action.provider!=='google') await startVerification(action.provider,'link');
+        return;
+      }
       if(revoke) {
         await communityApi('','/security/revoke',{id:action.id});
         done(l('已退出所选设备','Devices signed out','已登出所選裝置'));
@@ -144,8 +149,12 @@ function SecurityDialog({action,lastLink,close,done}:{
 
   return <Sheet title={title} onClose={cancel} className="auth-sheet">
     <form className="stack" onSubmit={submit}>
-      {binding&&<p>{provider==='email'
-        ?l('在 Cloudflare 验证页输入邮箱和收到的一次性验证码。返回后，用当前 WASD 密码确认绑定。','Enter your email and code on Cloudflare, then confirm with your WASD password here.','在 Cloudflare 驗證頁輸入信箱和收到的一次性驗證碼。返回後，用目前的 WASD 密碼確認綁定。')
+      {binding&&provider==='google'&&<>
+        <p>{l('选择你的 Google 账号，再用当前 WASD 密码确认绑定。','Choose your Google account and confirm with your current WASD password.','選擇你的 Google 帳號，再用目前的 WASD 密碼確認綁定。')}</p>
+        <GoogleSignIn purpose="link" busy={busy} setBusy={setBusy}/>
+      </>}
+      {binding&&provider!=='google'&&<p>{provider==='email'
+        ?l('在 Cloudflare 验证页输入 Gmail 或其他邮箱，再填写收到的一次性验证码。返回后，用当前 WASD 密码确认绑定。','Enter your email and code on Cloudflare, then confirm with your WASD password here.','在 Cloudflare 驗證頁輸入信箱和收到的一次性驗證碼。返回後，用目前的 WASD 密碼確認綁定。')
         :l('前往 Steam 官方页面授权。返回后，用当前 WASD 密码确认绑定。','Sign in on Steam, then confirm with your WASD password here.','前往 Steam 官方頁面授權。返回後，用目前的 WASD 密碼確認綁定。')}</p>}
       {proving&&(expired||proof&&proof.purpose!=='link'?<p role="alert">{returnMessage('expired',l)}</p>:
         proof?<><Verified proof={proof}/><p>{l('请确认这是你的账号。绑定后可用它登录和找回密码。','Check the identity above. It will be able to sign in and reset your password.','請確認這是你的帳號。綁定後可用它登入和找回密碼。')}</p></>:<Spinner/>)}
@@ -161,9 +170,9 @@ function SecurityDialog({action,lastLink,close,done}:{
         <PasswordField label={l('确认新密码','Confirm new password','確認新密碼')} value={confirm} onChange={setConfirm} fresh/>
       </>}
       {error&&<p className="form-error" role="alert">{error}</p>}
-      <button className={'btn '+(unlink||revoke?'danger':'solid')} disabled={busy||proving&&(expired||proof?.purpose!=='link')}>
+      {!(binding&&provider==='google')&&<button className={'btn '+(unlink||revoke?'danger':'solid')} disabled={busy||proving&&(expired||proof?.purpose!=='link')}>
         {busy&&<Spinner/>}{binding?<>{l('前往验证','Continue','前往驗證')}<ArrowRight size={17}/></>:title}
-      </button>
+      </button>}
       <button type="button" className="text-link" disabled={busy} onClick={cancel}>{l('取消','Cancel','取消')}</button>
     </form>
   </Sheet>;

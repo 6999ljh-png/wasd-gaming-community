@@ -12,6 +12,7 @@ export async function localAuth() {
   const steam='https://steamcommunity.com/openid/login';
   let oidc;
   async function provider(request) {
+    if(request.url==='https://www.googleapis.com/oauth2/v3/certs') return Response.json({keys:[oidcKey]});
     const form=new URLSearchParams(await request.text());
     if(request.url===steam) {
       assert.equal(form.get('openid.mode'),'check_authentication');
@@ -24,13 +25,13 @@ export async function localAuth() {
     assert.equal(form.get('redirect_uri'),site+'/api/1/auth/email/callback');
     const query=oidc.searchParams;
     assert.equal(createHash('sha256').update(form.get('code_verifier')).digest('base64url'),query.get('code_challenge'));
-    const token=await new SignJWT({sub:'local',nonce:query.get('nonce'),email:'local@example.test'})
+    const token=await new SignJWT({sub:'local',nonce:query.get('nonce'),email:'local@gmail.com'})
       .setIssuer(issuer).setAudience(query.get('client_id')).setIssuedAt().setExpirationTime('3m')
       .setProtectedHeader({alg:'RS256',kid:oidcKey.kid}).sign(privateKey);
     return Response.json({id_token:token});
   }
 
-  async function verify(ask,headers,uid,password) {
+  async function verify(ask,headers,uid,password,db) {
     const post=(path,input,cookie='')=>ask('/api/1'+path,{method:'POST',headers:{...headers,cookie},body:JSON.stringify(input)});
     function extract(response,name) {
       const prefix='__Host-wasd'+name+'=';
@@ -43,7 +44,7 @@ export async function localAuth() {
       assert.equal(start.status,200);
       const target=new URL((await start.json()).url),query=target.searchParams;
       let back;
-      if(provider==='email') {
+      if(provider==='email'||provider==='gmail') {
         oidc=target;
         assert(target.hostname.endsWith('.cloudflareaccess.com'));
         back=new URL(query.get('redirect_uri'));
@@ -66,6 +67,23 @@ export async function localAuth() {
       assert.equal(result.headers.get('location'),'/?auth='+({link:'link#/security',login:'done',reset:'reset'})[purpose]);
       return extract(result,purpose==='login'?'':'-proof');
     }
+    const client='123456789-localfixture.apps.googleusercontent.com';
+    assert.deepEqual(await (await post('/auth/google/options',{purpose:'login'})).json(),{enabled:false});
+    await db.prepare('INSERT INTO google_auth_config(id,client_id) VALUES(1,?)').bind(client).run();
+    async function google(purpose,cookie='') {
+      const init=await post('/auth/google/options',{purpose},cookie);
+      const {clientId,nonce,state}=await init.json();
+      assert.equal(clientId,client);
+      const credential=await new SignJWT({sub:'local-google',email:'local@gmail.com',email_verified:true,nonce})
+        .setAudience(client).setIssuer('https://accounts.google.com').setIssuedAt().setExpirationTime('3m')
+        .setProtectedHeader({alg:'RS256',kid:oidcKey.kid}).sign(privateKey);
+      const confirm=await post('/auth/google/verify',{state,credential},[cookie,extract(init,'-google')].filter(Boolean).join('; '));
+      assert.equal(confirm.status,200);
+      assert.equal((await confirm.json()).result,purpose==='login'?'done':purpose);
+      return extract(confirm,purpose==='login'?'':'-proof');
+    }
+    const pendingGoogle=await google('link',headers.cookie);
+    assert.equal((await post('/security/link',{password},headers.cookie+'; '+pendingGoogle)).status,200);
     for(const method of ['email','steam']) {
       const pending=await proof(method,'link',headers.cookie);
       const response=await post('/security/link',{password},headers.cookie+'; '+pending);
@@ -73,17 +91,20 @@ export async function localAuth() {
     }
     const second=await proof('steam','login');
     const active=await (await ask('/api/1/security',{headers})).json();
-    assert.equal(active.links.length,2);
+    assert.equal(active.links.length,3);
     assert.equal(active.sessions.length,2);
-    const recovery=await proof('email','reset');
+    const googleSession=await google('login');
+    const oldGoogleReset=await google('reset');
+    const recovery=await proof('gmail','reset');
     const next=crypto.randomUUID();
     const reset=await post('/session/reset',{password:next},recovery);
     assert.equal(reset.status,200);
     assert.equal((await reset.json()).id,uid);
-    for(const cookie of [headers.cookie,second]) {
+    for(const cookie of [headers.cookie,second,googleSession]) {
       assert.equal((await (await ask('/api/1/session',{headers:{cookie}})).json()).id,null);
     }
     assert.equal((await post('/session/reset',{password:next},recovery)).status,410);
+    assert.equal((await post('/session/reset',{password:next},oldGoogleReset)).status,410);
     const cookie=extract(reset,'');
     const third=await proof('email','login');
     const unbind=await post('/security/unlink',{provider:'email',password:next},cookie);

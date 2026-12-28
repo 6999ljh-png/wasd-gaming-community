@@ -3,7 +3,10 @@ import { contentType } from './release-format.mjs';
 const csp = [
   "default-src 'self'", "frame-ancestors 'none'", "base-uri 'none'",
   "form-action 'self'", "object-src 'none'", "img-src 'self' blob: data:",
-  "script-src 'self'", "style-src 'self' 'unsafe-inline'", "connect-src 'self'",
+  "script-src 'self' https://accounts.google.com/gsi/client",
+  "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style",
+  "connect-src 'self' https://accounts.google.com/gsi/",
+  "frame-src 'self' https://accounts.google.com/gsi/",
 ].join('; ');
 
 const missing = () => new Response('Not found', {status:404});
@@ -23,7 +26,10 @@ export async function frontend(request,env,commit) {
   headers.set('X-Content-Type-Options','nosniff');
   headers.set('Referrer-Policy','strict-origin-when-cross-origin');
   headers.set('Permissions-Policy','microphone=(), camera=(), geolocation=()');
-  if (url.pathname.endsWith('.html')) headers.set('Content-Security-Policy',csp);
+  if (url.pathname.endsWith('.html')) {
+    headers.set('Content-Security-Policy',csp);
+    headers.set('Cross-Origin-Opener-Policy','same-origin-allow-popups');
+  }
   headers.set('X-WASD-Commit',commit);
   return new Response(request.method==='HEAD'?null:response.body,{status:response.status,headers});
 }

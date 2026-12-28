@@ -13,17 +13,26 @@ React 和 Vite 构建的前端、Hono API、登录、匹配和上传文件均由
 
 ## 登录与安全
 
-- 点击「邮箱验证码」进入 Cloudflare 的 WASD 专用验证页，在该页输入邮箱和收到的一次性验证码。也可以选择「Steam 登录」在 Steam 官网授权。首次验证后，选「已有账号」并输入原 WASD 账号与密码可保留原有社区数据。选「新建账号」会创建独立的玩家资料。
-- 旧登录名即使长得像邮箱，也没有验证过归属。先用原密码登录，打开[账号安全中心](https://wasd.6999ljh.workers.dev/#/security)主动绑定邮箱或 Steam。每个外部身份只能绑定一个 WASD 账号，每个玩家每种方式限绑一个。绑定、解绑和修改密码都需要当前密码。
+- 点击「使用 Gmail 验证码登录」可用 Gmail 验证邮箱归属。「邮箱验证码」支持 Gmail 和其他邮箱。两者使用同一条邮箱绑定，验证码均由 Cloudflare Access 发送，在 Cloudflare 验证页填写。也可以选择「Steam 登录」在 Steam 官网授权。首次验证后，选「已有账号」并输入原 WASD 账号与密码可保留原有社区数据。选「新建账号」会创建独立的玩家资料。
+- Google 一键登录启用后，Google 官方按钮会替代 Gmail 专用验证码按钮。Gmail 仍可走「邮箱验证码」。Google 绑定使用账号的稳定标识 `sub`，和邮箱验证码分别管理。即使邮箱一样，也要使用原 WASD 密码确认绑定。
+- 旧登录名即使长得像邮箱，也没有验证过归属。先用原密码登录，打开[账号安全中心](https://wasd.6999ljh.workers.dev/#/security)主动绑定邮箱、Steam 或已启用的 Google 登录。每个外部身份只能绑定一个 WASD 账号，每个玩家每种方式限绑一个。绑定、解绑和修改密码都需要当前密码。
 - 「忘记密码？」只使用已绑定的身份。完成验证后请在同一个浏览器中于 10 分钟内提交新密码。修改或重设密码会让所有旧会话和未使用的找回凭据失效。解绑一种登录方式也会退出其他设备。若忘记密码且未曾绑定有效的找回方式，无法证明归属并自助重置。
 - 默认记住登录 30 天。取消勾选后使用会话 Cookie，服务端最多保留 24 小时。安全中心支持单独退出设备或退出全部其他设备。设备名称来自浏览器报告的系统与浏览器类型。
 - D1 保存外部身份的摘要和遮挡后的显示名称。验证码在 Cloudflare Access 输入，Steam 密码只在 Steam 输入。WASD 不保存验证码、Steam 密码或第三方登录令牌。注销 WASD 账号会清除本站绑定，第三方的验证记录按各自服务的保留规则管理。
+
+### Google 一键登录
+
+由项目所有者在 [Google Auth Platform 客户端](https://console.developers.google.com/auth/clients) 选择或创建 Web 应用类型的 OAuth 2.0 客户端。将 `https://wasd.6999ljh.workers.dev` 加入「已获授权的 JavaScript 来源」，无需添加重定向 URI。面向普通玩家时按 Google 的要求配置外部受众和发布状态。参见 [Google 官方设置说明](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid)。
+
+在 D1 的 `google_auth_config` 表配置唯一一行，`id` 为 1，`client_id` 为该 Web 应用的公开客户端 ID。也可通过 Worker 的 `GOOGLE_CLIENT_ID` 环境变量覆盖。没有配置时，页面保留 Gmail 验证码登录入口，不加载 Google 的 SDK。任何环境都无需向网站提供 Google 客户端密钥。
+
+Google Identity Services 的官方按钮在登录、找回和主动绑定时使用。浏览器通过同源 POST 提交签名凭据，Worker 校验签名、签发者、受众、邮箱验证状态、有效期、一次性随机数和发起验证的浏览器。WASD 不申请读取 Gmail 邮件的权限，不保留原始身份令牌。Google 一键登录独立于 Cloudflare Access 的邮箱验证码席位。
 
 ### 验证服务配置
 
 邮箱使用 Cloudflare Access 的独立 OIDC 应用「WASD 邮箱验证」。仅允许 One-time PIN 登录方式，开放 `openid` 和 `email` 两个范围，使用授权码和 S256 PKCE。回调地址固定为 `https://wasd.6999ljh.workers.dev/api/1/auth/email/callback`。Access 组织会保留通过验证的身份并计算席位。[免费计划](https://www.cloudflare.com/plans/zero-trust-services/)的上限为 50 个用户，按整个组织计算。[配额用尽](https://developers.cloudflare.com/cloudflare-one/team-and-resources/users/seat-management/)会阻止新用户通过这种方式验证。公开推广前请检查名额，规模扩大时可迁移到带自有发信域名的事务邮件服务。账号密码和 Steam 独立运行。
 
-Steam 登录使用 [OpenID 2.0](https://partner.steamgames.com/doc/features/auth#website)，服务器向固定的 Steam 社区端点复核签名响应，回调为 `/api/1/auth/steam/callback`。两条验证流程都要求原浏览器的一次性状态和安全 Cookie。更换域名时同步修改生产站点地址、Access 回调和已登记的 OIDC 配置。`worker/auth-providers.mjs` 内的 Client ID 是公开标识，无需客户端密钥。
+Steam 登录使用 [OpenID 2.0](https://partner.steamgames.com/doc/features/auth#website)，服务器向固定的 Steam 社区端点复核签名响应，回调为 `/api/1/auth/steam/callback`。所有验证流程都要求原浏览器的一次性状态和安全 Cookie。更换域名时同步修改生产站点地址、Access 回调和已登记的 OIDC 配置。`worker/auth-providers.mjs` 内的 Client ID 是公开标识，无需客户端密钥。
 
 ## 维护
 
@@ -38,7 +47,7 @@ npm run build
 node deploy/check.mjs
 ```
 
-本地测试只使用临时 SQLite、D1 和 KV。最后一步会用 Wrangler 试打包，并在 Miniflare 中验证入口、两套应用服务、静态文件、迁移、登录和图片上传删除。测试还会在保留会话和头像的情况下切换服务，确认账号和图片仍然可用。测试签名密钥只存在内存中。邮箱与 Steam 的上游响应使用本地模拟，覆盖回调、一次性验证、账号绑定、设备失效和找回。不会发送真实邮件或要求开发者登录 Steam。
+本地测试只使用临时 SQLite、D1 和 KV。最后一步会用 Wrangler 试打包，并在 Miniflare 中验证入口、两套应用服务、静态文件、迁移、登录和图片上传删除。测试还会在保留会话和头像的情况下切换服务，确认账号和图片仍然可用。测试签名密钥只存在内存中。邮箱、Google 与 Steam 的上游响应使用本地模拟，覆盖回调、一次性验证、账号绑定、设备失效和找回。不会发送真实邮件或要求开发者登录 Steam。
 
 修改首页布局后，先执行 `npm run build`，再运行 `npx playwright test tests/home-layout.spec.mjs`。首次运行前使用 `npx playwright install webkit` 安装测试浏览器。测试会在多种屏幕宽度下检查首页横幅对齐、整页横向溢出、英文导航菜单和账号表单。
 

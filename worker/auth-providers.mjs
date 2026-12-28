@@ -85,5 +85,6 @@ export async function verifyIdentity(flow,query,secret) {
   for(const key of query.keys()) requireThat(query.getAll(key).length===1);
   const {value,label}=flow.provider==='email'?await emailIdentity(query,secret,flow.started)
     :await steamIdentity(query,flow.started);
-  return {subject:await hash('wasd-identity:'+flow.provider+':'+value),label};
+  return {subject:await hash('wasd-identity:'+flow.provider+':'+value),label,
+    gmail:flow.provider==='email' && /@(?:gmail|googlemail)\.com$/.test(value)};
 }

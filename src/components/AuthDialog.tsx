@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from 'react';
-import { ArrowLeft, ChevronRight, LockKeyhole } from 'lucide-react';
+import { ArrowLeft, ChevronRight, LockKeyhole, MailCheck } from 'lucide-react';
 import { useHub } from '../contexts/HubContext';
 import { useUser } from '../contexts/UserContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { CommunityError, communityApi } from '../utils/communityApi';
-import { returnMessage, startVerification, type Provider } from '../utils/signIn';
+import { returnMessage, startVerification, type RedirectProvider } from '../utils/signIn';
 import { gameFor, gameTitle } from '../utils/games';
 import { Sheet, Spinner } from './Surface';
+import { GoogleSignIn } from './GoogleSignIn';
 import { PasswordField, ProviderIcon, Verified, usePending } from './AccountFields';
 
 type Step='login'|'signup'|'recover'|'finish'|'reset';
@@ -57,7 +58,7 @@ export function AuthDialog() {
     setPending(false);
   }
 
-  async function verify(provider:Provider) {
+  async function verify(provider:RedirectProvider) {
     setPending(true);
     setError('');
     try { await startVerification(provider,recover?'reset':'login',remember); }
@@ -88,10 +89,18 @@ export function AuthDialog() {
       {recover&&<ChevronRight size={16}/>}
     </button>;
   });
+  const google=<GoogleSignIn purpose={recover?'reset':'login'} remember={remember} busy={pending} setBusy={setPending}
+    fallback={<button type="button" className="btn soft provider-button gmail" disabled={pending} onClick={()=>verify('gmail')}>
+      <MailCheck size={19}/>
+      {recover?l('通过 Gmail 验证码找回','Use a Gmail code','透過 Gmail 驗證碼找回'):
+        l('使用 Gmail 验证码登录','Sign in with a Gmail code','使用 Gmail 驗證碼登入')}
+      {recover&&<ChevronRight size={16}/>}
+    </button>}/>;
   return <Sheet title={title} className="auth-sheet" onClose={()=>{if(!pending){cancelProof();close();}}}>
     {invite&&!proofStep&&!recover&&<p className="auth-invite">{l('登录后一起玩','Sign in to play','登入後一起玩')} {gameTitle(invite,language)} · {t(params.get('mode')==='competitive'?'duo.competitive':'duo.casual')}</p>}
     {recover?<div className="stack recover">
-      <p>{l('选择已绑定的邮箱或 Steam 账号，验证后设置新密码。','Verify a linked email or Steam account to choose a new password.','選擇已綁定的信箱或 Steam 帳號，驗證後設定新密碼。')}</p>
+      <p>{l('选择你已绑定的登录方式，验证后设置新密码。','Verify a linked sign-in method to choose a new password.','選擇你已綁定的登入方式，驗證後設定新密碼。')}</p>
+      {google}
       {providers}
       <small>{l('邮箱验证码由 Cloudflare 发送。旧账号需先在安全中心绑定，才能用此方式找回。','Cloudflare sends email codes. Recovery requires a previously linked identity.','信箱驗證碼由 Cloudflare 傳送。舊帳號需先在安全中心綁定，才能使用此方式找回。')}</small>
       {back}
@@ -121,11 +130,12 @@ export function AuthDialog() {
         <label className="stay-signed"><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/>{l('记住我 30 天','Remember me for 30 days','記住我 30 天')}</label>
         {!signup&&<button type="button" className="text-link" disabled={pending} onClick={()=>jump('recover')}>{l('忘记密码？','Forgot password?','忘記密碼？')}</button>}
       </div>}
-      {signup&&!finish&&<small>{l('注册后请在安全中心绑定邮箱或 Steam，方便找回密码。','Link email or Steam in Account security after signup to enable recovery.','註冊後請在安全中心綁定信箱或 Steam，方便找回密碼。')}</small>}
+      {signup&&!finish&&<small>{l('注册后请在安全中心绑定找回方式。','Add a recovery method in Account security after signup.','註冊後請在安全中心綁定找回方式。')}</small>}
       {error&&<p role="alert" className="form-error">{error}</p>}
       <button className="btn solid" disabled={pending||(signup&&!name.trim())}>{pending?<Spinner/>:reset&&<LockKeyhole size={16}/>}{action}</button>
       {step==='login'?<>
         <div className="auth-divider">{l('其他登录方式','Other ways to sign in','其他登入方式')}</div>
+        {google}
         <div className="provider-actions">{providers}</div>
         <div className="auth-join">{l('还没有账号？','New to WASD?','還沒有帳號？')}
           <button type="button" className="text-link" disabled={pending} onClick={()=>jump('signup')}>{l('注册账号','Create account','註冊帳號')}</button>

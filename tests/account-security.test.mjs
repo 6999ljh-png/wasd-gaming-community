@@ -130,7 +130,7 @@ function provider(t) {
     const {url}=await browser.ask('/auth/start',{provider:method,purpose,remember:false});
     const target=new URL(url),q=target.searchParams;
     assert(!url.includes(login.subject));
-    if(method==='email'){
+    if(method==='email' || method==='gmail'){
       assert(target.hostname.endsWith('.cloudflareaccess.com'));
       assert.equal(q.get('code_challenge_method'),'S256');
       assert.equal(q.get('response_type'),'code');
@@ -294,4 +294,128 @@ test('untrusted or incomplete Steam responses fail before any server exchange',a
     assert.equal(await a.ask(url.pathname.slice('/api/1'.length)+url.search,null,303,cross),'/?auth=failed');
   }
   assert.equal(s.exchanges,0);
+});
+
+test('Gmail PIN requires a Google mailbox and reuses the verified email identity',async t=>{
+  const s=provider(t),env=bindings(),a=visitor(env),b=visitor(env);
+  assert.equal(await s.complete(a,'gmail','login'),'/?auth=gmail_required');
+  await a.ask('/auth/pending',null,410);
+  s.subject='Player@Gmail.com';
+  assert.equal(await s.complete(a,'gmail','login'),'/?auth=finish');
+  const {id}=await a.ask('/session/finish',{...credentials,create:true});
+  const {links}=await a.ask('/security');
+  assert.equal(links[0].provider,'email');
+  assert.equal(links[0].label,'p•••@gmail.com');
+  assert.equal(await s.complete(b,'email','login'),'/?auth=done');
+  assert.equal((await b.ask('/session')).id,id);
+  await b.ask('/session/logout',{});
+  assert.equal(await s.complete(b,'gmail','reset'),'/?auth=reset');
+  assert.equal((await b.ask('/session/reset',{password:'My new Gmail login'})).id,id);
+});
+
+const googleId='123456789-localtest.apps.googleusercontent.com';
+function localGoogle(t,env) {
+  env.GOOGLE_CLIENT_ID=googleId;
+  t.mock.method(globalThis,'fetch',async(url)=>{
+    assert.equal(String(url),'https://www.googleapis.com/oauth2/v3/certs');
+    return Response.json({keys:[publicKey]});
+  });
+  const prepare=async(agent,purpose='login',claims={})=>{
+    const {clientId,nonce,state}=await agent.ask('/auth/google/options',{purpose});
+    assert.equal(clientId,googleId);
+    assert(nonce&&state&&nonce!==state);
+    const now=Math.floor(Date.now()/1000);
+    const credential=await new SignJWT({email:'player@gmail.com',email_verified:true,
+      sub:'10000000000000001',iss:'https://accounts.google.com',aud:clientId,azp:clientId,
+      nonce,iat:now,exp:now+300,...claims}).setProtectedHeader({alg:'RS256',kid:'isolated'}).sign(keys.privateKey);
+    return {credential,state,remember:false};
+  };
+  const complete=async(agent,purpose,claims)=>
+    (await agent.ask('/auth/google/verify',await prepare(agent,purpose,claims))).result;
+  return {prepare,complete};
+}
+
+test('Google sign-in is disabled without the configured web client and never accepts a browser-selected audience',async()=>{
+  const env=bindings(),a=visitor(env);
+  assert.deepEqual(await a.ask('/auth/google/options',{purpose:'login',clientId:googleId}),{enabled:false});
+  await a.ask('/auth/google/verify',{credential:'not-real',state:'x'},400);
+  assert.equal(a.cookies.size,0);
+  env.GOOGLE_CLIENT_ID='not-a-web-client';
+  assert.deepEqual(await a.ask('/auth/google/options',{purpose:'login'}),{enabled:false});
+});
+
+test('Google requires a valid nonce, issuer, audience, expiry, sub and verified email in the initiating browser',async t=>{
+  const env=bindings(),a=visitor(env),b=visitor(env),google=localGoogle(t,env);
+  await a.ask('/auth/google/options',{purpose:'link'},401);
+  const ok=await google.prepare(a);
+  await a.ask('/auth/google/verify',ok,403,cross);
+  await b.ask('/auth/google/verify',ok,410);
+  assert.equal((await a.ask('/auth/google/verify',ok)).result,'finish');
+  await a.ask('/auth/google/verify',ok,410);
+  for(const bad of [{iss:'https://other.test'},{nonce:'incorrect'},{aud:'another'},{azp:'other'},
+    {email_verified:false},{email_verified:'true'},{sub:''},{exp:1},{email:'bad'}]) {
+    await b.ask('/auth/google/verify',await google.prepare(b,'login',bad),403);
+  }
+  await b.ask('/auth/pending',null,410);
+  assert.equal((await b.ask('/session')).id,null);
+});
+
+test('Google links use stable subject IDs, support recovery, device invalidation and independent unlinking',async t=>{
+  const env=bindings(),a=visitor(env),b=visitor(env),c=visitor(env),g=localGoogle(t,env);
+  const {id}=await a.ask('/session/signup',{...credentials,email:'player@gmail.com'});
+  assert.equal(await g.complete(b,'reset'),'unbound');
+  assert.equal(await g.complete(a,'link'),'link');
+  const data=await a.ask('/auth/pending');
+  assert.equal(data.provider,'google');
+  assert.equal(data.label,'p•••@gmail.com');
+  await a.ask('/security/link',{password:'a wrong pass'},403);
+  await a.ask('/security/link',{password});
+  assert.equal((await a.ask('/security')).links[0].provider,'google');
+  assert.equal(await g.complete(b,'login',{email:'new@example.test'}),'done');
+  assert.equal((await b.ask('/session')).id,id);
+  assert.equal(await g.complete(c,'reset',{sub:'99999000000001'}),'unbound');
+  assert.equal(await g.complete(c,'reset'),'reset');
+  const reset={password:'a new password'};
+  assert.equal((await c.ask('/session/reset',reset)).id,id);
+  assert.equal((await a.ask('/session')).id,null);
+  assert.equal((await b.ask('/session')).id,null);
+  await c.ask('/session/reset',reset,410);
+  assert.equal(await g.complete(a,'reset'),'reset');
+  await c.ask('/security/unlink',{provider:'google',...reset});
+  assert.deepEqual((await c.ask('/security')).links,[]);
+  await a.ask('/session/reset',reset,410);
+});
+
+test('first use of Google can create a player or attach an existing password account, without storing raw identifiers',async t=>{
+  const env=bindings(),a=visitor(env),b=visitor(env),g=localGoogle(t,env);
+  assert.equal(await g.complete(a,'login'),'finish');
+  const {id}=await a.ask('/session/finish',{...credentials,create:true});
+  assert.equal(await g.complete(b,'login'),'done');
+  assert.equal((await b.ask('/session')).id,id);
+  assert.equal((await b.ask('/security')).links.length,1);
+  const raw=JSON.stringify(env.DB.db.prepare('SELECT * FROM google_links').all());
+  for(const value of ['10000000000000001','player@gmail.com'])assert(!raw.includes(value));
+  await a.ask('/security/unlink',{provider:'google',password});
+  assert.equal(await g.complete(b,'login'),'finish');
+  assert.equal((await b.ask('/session/finish',{...credentials,create:false})).id,id);
+  await b.ask('/account',{confirm:id,password},200,{},'DELETE');
+  assert.equal(env.DB.db.prepare('SELECT count(*) n FROM google_links').get().n,0);
+});
+
+test('an expired, revoked or cross-account Google challenge cannot finish a link',async t=>{
+  const env=bindings(),a=visitor(env),b=visitor(env),g=localGoogle(t,env);
+  await a.ask('/session/signup',credentials);
+  const old=await g.prepare(a,'link');
+  env.DB.db.exec('UPDATE google_proofs SET expires=0');
+  await a.ask('/auth/google/verify',old,410);
+  const link=await g.prepare(a,'link');
+  await b.ask('/session/login',credentials);
+  await b.ask('/security/revoke',{id:'others'});
+  await a.ask('/auth/google/verify',link,410);
+  assert.deepEqual((await b.ask('/security')).links,[]);
+  const switched=await g.prepare(b,'link');
+  await b.ask('/session/logout',{});
+  await b.ask('/session/signup',{...credentials,email:'another_player'});
+  await b.ask('/auth/google/verify',switched,410);
+  assert.deepEqual((await b.ask('/security')).links,[]);
 });

@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { Eye, EyeOff, Gamepad2, Mail, ShieldCheck } from 'lucide-react';
+import { Eye, EyeOff, Gamepad2, Mail, ShieldCheck, UserRoundCheck } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { communityApi } from '../utils/communityApi';
 import type { Pending, Provider } from '../utils/signIn';
@@ -22,11 +22,12 @@ export function PasswordField({label,value,onChange,fresh=false}:{
 }
 
 export function ProviderIcon({provider}:{provider:Provider}) {
+  if(provider==='google') return <UserRoundCheck size={19}/>;
   return provider==='steam'?<Gamepad2 size={20}/>:<Mail size={19}/>;
 }
 export function Verified({proof}:{proof:Pending}) {
   const {l}=useLanguage();
-  return <div className="verified-account"><ShieldCheck size={19}/><span>{l('已验证','Verified','已驗證')} · {proof.label}</span></div>;
+  return <div className="verified-account"><ShieldCheck size={19}/><span>{l('已验证','Verified','已驗證')} · {proof.provider==='google'&&'Google · '}{proof.label}</span></div>;
 }
 
 export function usePending(enabled:boolean) {

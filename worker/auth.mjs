@@ -1,5 +1,7 @@
 import { getCookie, setCookie } from 'hono/cookie';
 import { body, first, hash, id, member, rate, requireThat, run, stmt } from './db.mjs';
+import { googleOptions, verifyGoogle } from './google.mjs';
+import { clearTicket, linkTable, ticketTable } from './identities.mjs';
 import { authorization, verifyIdentity } from './auth-providers.mjs';
 import {
   accountBatch, checkLogin, flowCookie, forget, issue, options, passwordProof, random, rotate, ticketCookie
@@ -12,19 +14,21 @@ const sessionOf=c=>c.get('token')||null;
 const browserProof=(state,secret)=>hash('wasd-flow:'+state+':'+secret);
 
 async function start(c) {
-  const {provider,purpose,remember}=await body(c);
+  const {provider:method,purpose,remember}=await body(c);
+  const provider=method==='gmail'?'email':method;
   requireThat(providerOk(provider) && ['login','reset','link'].includes(purpose));
   if(purpose==='link') member(c);
   else requireThat(!c.get('user'),409);
   const db=c.env.DB,now=Date.now(),ip=c.req.header('X-WASD-Client')||'unknown';
   await rate(db,'provider/'+ip,ip==='unknown'?100:20);
   const state=random(),secret=random(),prior=getCookie(c,ticketCookie);
+  if(prior) await clearTicket(db,prior);
   await db.batch([
     stmt(db,'DELETE FROM auth_requests WHERE expires<=?',now),
-    stmt(db,'DELETE FROM auth_tickets WHERE expires<=? OR proof=?',now,prior?await hash(prior):''),
+    stmt(db,'DELETE FROM auth_tickets WHERE expires<=?',now),
     stmt(db,'DELETE FROM limits WHERE expires<=?',now),
-    stmt(db,`INSERT INTO auth_requests(proof,provider,purpose,session,remember,started,expires)
-      VALUES(?,?,?,?,?,?,?)`,await browserProof(state,secret),provider,purpose,sessionOf(c),remember===false?0:1,now,now+flowTime*1000)
+    stmt(db,`INSERT INTO auth_requests(proof,provider,purpose,session,remember,started,expires,gmail_only)
+      VALUES(?,?,?,?,?,?,?,?)`,await browserProof(state,secret),provider,purpose,sessionOf(c),remember===false?0:1,now,now+flowTime*1000,method==='gmail'?1:0)
   ]);
   setCookie(c,flowCookie,secret,{...options,maxAge:flowTime});
   if(prior) forget(c,ticketCookie);
@@ -44,38 +48,49 @@ async function callback(c,provider) {
   if(flow.session!==sessionOf(c)) return back('expired');
   if(query.get('openid.mode')==='cancel' || query.get('error')==='access_denied') return back('cancelled');
   try {
-    const {subject,label}=await verifyIdentity(flow,query,secret);
-    const link=await first(db,'SELECT id,player,linked FROM account_links WHERE provider=? AND subject=?',provider,subject);
-    if(flow.purpose==='login' && link) {
-      await issue(c,{uid:link.player,link:{id:link.id,started:flow.started},remember:!!flow.remember});
-      return back('done');
-    }
-    if(flow.purpose==='link' && link) return back(link.player===c.get('user')?'already':'conflict');
-    if(flow.purpose==='reset' && !link) return back('unbound');
-    if(link && link.linked>flow.started) return back('expired');
-    const purpose=flow.purpose==='login'?'finish':flow.purpose;
-    const ticket=random();
-    await run(db,`INSERT INTO auth_tickets(proof,provider,purpose,subject,label,session,link_id,remember,issued,expires)
-      VALUES(?,?,?,?,?,?,?,?,?,?)`,await hash(ticket),provider,purpose,subject,label,flow.session,link?.id||null,flow.remember,
-      flow.started,Date.now()+ticketTime*1000);
-    setCookie(c,ticketCookie,ticket,{...options,maxAge:ticketTime});
-    return back(purpose);
+    const identity=await verifyIdentity(flow,query,secret);
+    if(flow.gmail_only && !identity.gmail) return back('gmail_required');
+    return back(await verified(c,flow,identity));
   } catch {
     // Never log a provider query, code, PIN, ID token or account identifier.
     return back('failed');
   }
 }
 
+// Both hosted redirects and Google Identity Services end here. A verified
+// identity can only sign in to its own link or create a short-lived ticket.
+async function verified(c,flow,{subject,label}) {
+  const {provider}=flow, db=c.env.DB;
+  const link=await first(db,`SELECT id,player,linked FROM ${linkTable(provider)} WHERE provider=? AND subject=?`,provider,subject);
+  if(flow.purpose==='login' && link) {
+    await issue(c,{uid:link.player,link:{id:link.id,provider,started:flow.started},remember:!!flow.remember});
+    return 'done';
+  }
+  if(flow.purpose==='link' && link) return link.player===c.get('user')?'already':'conflict';
+  if(flow.purpose==='reset' && !link) return 'unbound';
+  if(link && link.linked>flow.started) return 'expired';
+  const purpose=flow.purpose==='login'?'finish':flow.purpose;
+  const ticket=random();
+  await run(db,`INSERT INTO ${ticketTable(provider)}(proof,provider,purpose,subject,label,session,link_id,remember,issued,expires)
+    VALUES(?,?,?,?,?,?,?,?,?,?)`,await hash(ticket),provider,purpose,subject,label,flow.session,link?.id||null,flow.remember,
+    flow.started,Date.now()+ticketTime*1000);
+  setCookie(c,ticketCookie,ticket,{...options,maxAge:ticketTime});
+  return purpose;
+}
+
 async function pending(c,purpose) {
   const raw=getCookie(c,ticketCookie);
   requireThat(validToken(raw),410);
-  const ticket=await first(c.env.DB,'SELECT * FROM auth_tickets WHERE proof=? AND expires>?',await hash(raw),Date.now());
+  const proof=await hash(raw),now=Date.now();
+  const fields='proof,provider,purpose,subject,label,session,link_id,remember,issued,expires';
+  const ticket=await first(c.env.DB,`SELECT ${fields} FROM auth_tickets WHERE proof=? AND expires>?
+    UNION ALL SELECT ${fields} FROM google_proofs WHERE proof=? AND expires>? AND subject IS NOT NULL`,proof,now,proof,now);
   requireThat(ticket && (!purpose || ticket.purpose===purpose) && ticket.session===sessionOf(c),410);
   return ticket;
 }
 
 async function consume(c,ticket) {
-  const taken=await first(c.env.DB,'DELETE FROM auth_tickets WHERE proof=? AND expires>? RETURNING proof',ticket.proof,Date.now());
+  const taken=await first(c.env.DB,`DELETE FROM ${ticketTable(ticket.provider)} WHERE proof=? AND expires>? RETURNING proof`,ticket.proof,Date.now());
   requireThat(taken,410);
   forget(c,ticketCookie);
 }
@@ -84,7 +99,7 @@ function bindIdentity(c,ticket,uid,encoded) {
   // One identity per provider per player. Neither an email-looking login name
   // nor a matching profile name is proof of ownership.
   const guard=ticket.session ? ' AND EXISTS (SELECT 1 FROM sessions WHERE player=players.id AND token_hash=? AND expires>?)':'';
-  return stmt(c.env.DB,`INSERT INTO account_links(id,player,provider,subject,label,linked)
+  return stmt(c.env.DB,`INSERT INTO ${linkTable(ticket.provider)}(id,player,provider,subject,label,linked)
       VALUES(?,(SELECT id FROM players WHERE id=? AND password_hash=?${guard}),?,?,?,?)`,
     id(),uid,encoded,...(ticket.session?[ticket.session,Date.now()]:[]),
     ticket.provider,ticket.subject,ticket.label,Date.now());
@@ -107,7 +122,7 @@ async function finish(c) {
 async function reset(c) {
   const ticket=await pending(c,'reset'),{password}=await body(c);
   requireThat(typeof password==='string' && password.length>=8 && password.length<=128);
-  const owner=await first(c.env.DB,`SELECT p.id,p.password_hash FROM account_links a JOIN players p ON p.id=a.player
+  const owner=await first(c.env.DB,`SELECT p.id,p.password_hash FROM ${linkTable(ticket.provider)} a JOIN players p ON p.id=a.player
     WHERE a.id=? AND a.subject=? AND a.provider=? AND p.credentials_changed<=?`,ticket.link_id,ticket.subject,ticket.provider,ticket.issued);
   requireThat(owner,410);
   await consume(c,ticket);
@@ -124,11 +139,11 @@ async function link(c) {
 
 async function unlink(c) {
   const uid=member(c),db=c.env.DB,{provider,password}=await body(c);
-  requireThat(providerOk(provider));
+  requireThat(providerOk(provider)||provider==='google');
   const encoded=await passwordProof(c,password);
   const token=sessionOf(c);
   const [removed]=await db.batch([
-    stmt(db,`DELETE FROM account_links WHERE player=? AND provider=? AND EXISTS (
+    stmt(db,`DELETE FROM ${linkTable(provider)} WHERE player=? AND provider=? AND EXISTS (
       SELECT 1 FROM players p JOIN sessions s ON s.player=p.id WHERE p.id=? AND p.password_hash=? AND s.token_hash=? AND s.expires>?
       ) RETURNING id`,uid,provider,uid,encoded,token,Date.now()),
     stmt(db,'DELETE FROM sessions WHERE player=? AND token_hash<>? AND changes()>0',uid,token)
@@ -139,6 +154,13 @@ async function unlink(c) {
 
 export function mountAuth(app) {
   app.post('/auth/start',start);
+  app.post('/auth/google/options',googleOptions);
+  app.post('/auth/google/verify',async c=>{
+    const {flow,identity}=await verifyGoogle(c);
+    const prior=getCookie(c,ticketCookie);
+    if(prior) await clearTicket(c.env.DB,prior);
+    return c.json({result:await verified(c,flow,identity)});
+  });
   app.get('/auth/email/callback',c=>callback(c,'email'));
   app.get('/auth/steam/callback',c=>callback(c,'steam'));
   app.get('/auth/pending',async c=>{
@@ -147,7 +169,7 @@ export function mountAuth(app) {
   });
   app.post('/auth/cancel',async c=>{
     const raw=getCookie(c,ticketCookie);
-    if(validToken(raw)) await run(c.env.DB,'DELETE FROM auth_tickets WHERE proof=?',await hash(raw));
+    if(validToken(raw)) await clearTicket(c.env.DB,raw);
     forget(c,ticketCookie);
     return c.json({success:true});
   });
