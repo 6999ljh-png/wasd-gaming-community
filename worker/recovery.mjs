@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { recoveryPlan, unseal } from './vault.mjs';
 
-import { hasSearch, rebuildPosts } from './post-search.mjs';
+import { hasSearch, rebuildFor } from './post-search.mjs';
 import { plan } from './plan.mjs';
 
 // Bound only to the inactive/active application Workers. No fetch handler,
@@ -19,7 +19,7 @@ export class RecoveryCheck extends DurableObject {
           for(const file of migrations)for(const ddl of file.statements)sql.exec(ddl);
           for(const [query,...values] of inserts)sql.exec(query,...values);
           if(hasSearch(migrations)){
-            sql.exec(rebuildPosts);
+            sql.exec(rebuildFor(migrations));
             sql.exec('UPDATE posts SET search_ready=1 WHERE search_ready=0');
             if(sql.exec('SELECT count(*) AS n FROM post_search').one().n!==counts.posts)throw Error('search_count');
           }

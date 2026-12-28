@@ -16,7 +16,7 @@ export async function restoreEmpty(env,target,key,plan) {
     await target.batch(inserts.slice(i,i+50).map(([text,...args])=>target.prepare(text).bind(...args)));
   }
   if(hasSearch(migrations)){
-    await indexHistory(target,true);
+    await indexHistory(target,true,migrations);
     if((await target.prepare('SELECT count(*) AS n FROM post_search').first()).n!==counts.posts)throw Error('Search index incomplete');
   }
   for(const [name,count] of Object.entries(counts)){

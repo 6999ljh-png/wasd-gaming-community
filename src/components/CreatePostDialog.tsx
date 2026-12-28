@@ -1,5 +1,10 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react';
-import {AtSign,BookOpen,Check,ChevronLeft,Cloud,Eye,Files,Hash,Image as ImageIcon,Link,MessageSquare,Send,Smile,Users,Video,X} from 'lucide-react';
+import {Clip,ClipField,localClip} from './Clips';
+import {GuideArticle,GuideTools} from './Guide';
+import {PollForm,PollPreview} from './Polls';
+import {sections} from '../utils/guide';
+import {newPoll,validPoll} from '../utils/poll';
+import {AtSign,ChartNoAxesColumn,BookOpen,Check,ChevronLeft,Cloud,Eye,Files,Hash,Image as ImageIcon,Link,MessageSquare,Send,Smile,Users,Video,X} from 'lucide-react';
 import {useHub,type Post} from '../contexts/HubContext';
 import {useCommunity} from '../contexts/CommunityContext';
 import {useTeam} from '../contexts/DuoContext';
@@ -27,23 +32,26 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
   const {friends,squad,refreshParty}=useCommunity();
   const {active,outgoing}=useTeam();
   const games=useOrderedGames();
-  const game=gameFor(preferred||(page==='game'?id:''))?.id||'';
+  const game=gameFor(preferred||(page==='game'?id:page==='forum'?history.state?.feed?.options?.game:''))?.id||'';
   const squadPost=!initial&&page==='squads'&&!!game;
   const scope='wasd-draft-'+user?.id+(squadPost?'/squad/'+game:'');
   const feed=page==='forum'||page==='game'||page==='home'?history.state?.feed?.category||id:'';
-  const category=squadPost?'team':['guide','team','highlight'].includes(feed)?feed:'discussion';
+  const shortcut=page==='forum'?(history.state?.feed?.options?.media||id):'';
+  const category=squadPost?'team':['guide','team','highlight'].includes(feed)?feed:shortcut==='video'?'highlight':'discussion';
   const [draft,set]=useState<EditorDraft>(()=>{
     if(initial)return editCopy(initial);
     const defaults=fresh(game,category);
+    if(['voting','poll'].includes(shortcut))defaults.poll=newPoll();
     if(category==='team'&&game&&!squadPost)defaults.plan=newPlan(game);
     return restore(scope,defaults);
   });
   const [error,warn]=useState(''),[posting,send]=useState(false),[uploading,upload]=useState(false),[saving,save]=useState(false);
   const [box,openBox]=useState(false),[preview,view]=useState(false),[savedLocal,local]=useState(true);
-  const [emoji,emotes]=useState(false),[withLink,link]=useState(!!draft.videoUrl),[withMention,at]=useState(!!draft.mention);
+  const [emoji,emotes]=useState(false),[withLink,link]=useState(!!draft.videoUrl&&!localClip(draft.videoUrl)),[withMention,at]=useState(!!draft.mention);
   const bot=useBotCheck(initial?null:'post');
   const root=useRef<HTMLFormElement>(null),content=useRef<HTMLTextAreaElement>(null);
-  const busy=posting||uploading||saving;
+  const [clipping,clipBusy]=useState(false);
+  const busy=posting||uploading||saving||clipping;
   const locked=!!initial&&(initial.planned||initial.recruitment||squad?.recruitment===initial.id);
   const team=draft.type==='team',guide=draft.type==='guide',g=gameFor(draft.game);
   const plan=team&&!initial&&!squadPost&&g?draft.plan:undefined;
@@ -51,7 +59,8 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
   const occupied=!!(squad||active||outgoing);
   const title=plan&&g?gameTitle(g,language)+' · '+plan.capacity+l(' 人找搭子',' players',' 人找隊友'):'';
   const headline=draft.title.trim()||title;
-  const hasBody=!!(draft.content.trim()||draft.videoUrl.trim()||draft.images.length||plan||initial?.planned);
+  const maximum=guide?20000:5000;
+  const hasBody=!!(draft.poll||initial?.poll||draft.content.trim()||draft.videoUrl.trim()||draft.images.length||plan||initial?.planned);
   const allow=hasBody&&(!guide||!!(draft.title.trim()&&draft.content.trim()));
   const changed=hasContent(draft)&&(!draft.ref||!!draft.dirty);
   const patch=(changes:Partial<EditorDraft>)=>{warn('');set(d=>({...d,...changes,dirty:true}));};
@@ -72,6 +81,7 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
   },[scope,draft,initial]);
   function switchMode(type:string){
     if(type===draft.type)return;
+    if(type!=='guide'&&draft.content.length>5000){warn(l('其他类型最多 5000 字，请先精简正文。','Shorten to 5,000 characters first.','其他類型限 5000 字，請先精簡內文。'));return;}
     const next=type==='team'&&!initial?(draft.game||games[0].id):draft.game;
     patch({type,game:next,plan:type==='team'&&!initial?(draft.plan||newPlan(next)):undefined});
   }
@@ -82,7 +92,7 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
   function insert(value:string){
     const field=content.current;
     const a=field?.selectionStart??draft.content.length,b=field?.selectionEnd??a;
-    if(draft.content.length-b+a+value.length>5000)return;
+    if(draft.content.length-b+a+value.length>maximum)return;
     patch({content:draft.content.slice(0,a)+value+draft.content.slice(b)});
     requestAnimationFrame(()=>{field?.focus();field?.setSelectionRange(a+value.length,a+value.length);});
   }
@@ -91,7 +101,7 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
       const {value,...ref}=row;
       set({...fresh(),...value,ref,dirty:false});
     }else set(fresh(game));
-    openBox(false);view(false);emotes(false);at(!!row?.value.mention);link(!!row?.value.videoUrl);warn('');
+    openBox(false);view(false);emotes(false);at(!!row?.value.mention);link(!!row?.value.videoUrl&&!localClip(row?.value.videoUrl));warn('');
     requestAnimationFrame(()=>root.current?.scrollIntoView({block:'start'}));
   }
   async function store(){
@@ -105,13 +115,20 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
       const status=e instanceof CommunityError?e.status:0;
       warn(status===409?l('云端草稿已变更。再次保存将另存一份。','Draft changed. Save again to make a copy.','雲端草稿已變更，再次儲存將另存新檔。'):
         status===429?l('最多 12 篇草稿。请清理草稿或稍后重试。','Limit of 12 drafts. Remove a draft or try later.','最多 12 篇，請清理草稿或稍後重試。'):
-        status===403?l('有图片已过期，请重新添加。','Replace expired photos.','圖片已過期，請重新加入。'):errorText);
+        status===403?l('图片或视频已过期，请重新添加。','Replace expired photos or clips.','圖片已過期，請重新加入。'):errorText);
       if(status===409)set(d=>({...d,ref:undefined,studioKey:crypto.randomUUID(),dirty:true}));
     }finally{save(false);}
   }
   function valid(){
     if(tagList.length>5||tagList.some(t=>t.length>20))return l('最多 5 个标签，每个不超过 20 个字。','Use up to 5 tags, 20 characters each.','最多 5 個標籤，每個不超過 20 個字。');
-    if(draft.videoUrl.trim()&&!/^https:\/\//.test(draft.videoUrl.trim()))return l('请使用 HTTPS 视频链接。','Use an HTTPS video URL.','請使用 HTTPS 影片連結。');
+    if(draft.content.length>maximum)return l('正文超过当前类型的字数上限。','Text exceeds this category’s limit.','內文超過此類別的字數上限。');
+    if(draft.poll&&!validPoll(draft.poll))return l('请填写投票问题和 2 到 6 个不同的选项。','Add a question and 2 to 6 distinct choices.','請填寫問題和 2 至 6 個不同選項。');
+    const video=draft.videoUrl.trim();
+    if(video&&!localClip(video)){
+      let target:URL|undefined;
+      try{target=new URL(video);}catch{ /* invalid video */ }
+      if(!/^https:\/\//i.test(video)||!target||target.username||target.password)return l('请使用不含账号密码的 HTTPS 视频链接。','Use an HTTPS video URL without credentials.','請使用不含帳密的 HTTPS 影片連結。');
+    }
     if(plan?.starts!=null&&(plan.starts<Date.now()-59000||plan.starts>Date.now()+604800000))return l('请重新选择未来 7 天内的时间。','Choose a time in the next 7 days.','請重新選擇未來 7 天內的時間。');
     return '';
   }
@@ -133,7 +150,7 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
         close();notify(l('已保存修改','Changes saved','已儲存修改'));void refresh();return;
       }
       const {post,recovered}=await api<{post:Post;rally?:DetailCard;recovered?:boolean}>('/posts',{
-        ...common,...media,turnstile:bot.turnstile,ref:draft.ref,studioKey:draft.studioKey,mention:draft.mention||null,rally:plan
+        ...common,...media,poll:draft.poll,turnstile:bot.turnstile,ref:draft.ref,studioKey:draft.studioKey,mention:draft.mention||null,rally:plan
       });
       try{sessionStorage.removeItem(scope);}catch{ /* Post already committed. */ }
       if(immediate&&!recovered&&post.rally){
@@ -155,7 +172,7 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
           l('原稿已变更，请检查已发帖子。当前内容可另存一份。','Check your recent posts before saving a separate copy.','原稿已變更，請確認已發貼文後另存新檔。'):
           status===423?l('禁言期间无法发布。','Posting is paused.','禁言期間無法發佈。'):
           status===429?l('操作频繁，请稍后重试。','Please try again later.','操作頻繁，請稍後再試。'):
-          status===403?l('请检查图片是否过期、提及的玩家是否仍为好友。','Check expired images or the selected friend.','請檢查圖片和提及的好友。'):errorText));
+          status===403?l('请检查图片或视频是否过期、提及的玩家是否仍为好友。','Check expired images or the selected friend.','請檢查圖片和提及的好友。'):errorText));
     }finally{send(false);}
   }
   function switchPreview(){
@@ -165,20 +182,26 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
   }
   const sample:RallyCard|undefined=plan?{...plan,starts:plan.starts||Date.now(),game:draft.game,expires:(plan.starts||Date.now())+7200000,
     approval:+plan.approval,requireMic:+plan.requireMic,active:true,eligible:true,launched:+immediate,members:1}:initial?.rally;
+  const embedded=preview&&guide?new Set(sections(draft.content,draft.images).map(s=>s.src)):null;
+  const remaining=embedded?draft.images.filter(path=>!embedded.has(path)):draft.images;
   const info=initial?l('编辑帖子','Edit post','編輯貼文'):l('发布新帖','New post','發表新貼文');
   return <Sheet title={preview?l('发布预览','Preview','發佈預覽'):info} onClose={()=>{if(!busy){if(preview)switchPreview();else close();}}} className="write-sheet studio">
     <form ref={root} onSubmit={publish}>
       {!initial&&!squadPost&&!preview&&<div className="studio-top">
         <button type="button" className="text-link" onClick={()=>openBox(true)} disabled={busy}><Files size={16}/>{l('草稿箱','Drafts','草稿匣')}</button>
       </div>}
-      <fieldset disabled={busy} className="studio-main" hidden={preview}>
+      <fieldset disabled={busy&&!clipping} className="studio-main" hidden={preview}>
         {squadPost?<div className="recruit-context">
           <b>{g&&gameTitle(g,language)} · {l('找搭子','Team up','找隊友')}</b>
           <p>{l('公开发帖后，在详情页确认关联本局小队。','Confirm the squad link on the published post.','公開發文後，在詳情頁確認關聯本局小隊。')}</p>
         </div>:<>
-          <div className="studio-types" role="group" aria-label={l('帖子类型','Post type','貼文類型')}>
-            {modes.map(({id,label,Icon})=><button key={id} type="button" disabled={!!locked} aria-pressed={draft.type===id} onClick={()=>switchMode(id)}>
+          <div className={'studio-types'+(!initial?' has-poll':'')} role="group" aria-label={l('帖子类型','Post type','貼文類型')}>
+            {modes.map(({id,label,Icon})=><button key={id} type="button" disabled={!!locked} aria-pressed={draft.type===id&&!(id==='discussion'&&draft.poll)} onClick={()=>switchMode(id)}>
               <Icon size={18}/>{label}</button>)}
+            {!initial&&<button type="button" aria-pressed={!!draft.poll} onClick={()=>{
+              if(!draft.poll)patch({poll:newPoll()});
+              requestAnimationFrame(()=>root.current?.querySelector<HTMLInputElement>('.poll-build input')?.focus());
+            }}><ChartNoAxesColumn size={18}/>{l('发投票','Poll','發投票')}</button>}
           </div>
           <div className="game-line">
             {locked?<strong>{g&&gameTitle(g,language)} · {l('已关联招募','Recruitment linked','已關聯招募')}</strong>:
@@ -189,11 +212,15 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
           {team&&!initial&&!g&&<small>{l('选一款游戏即可添加招募卡。','Choose a game to add a team card.','選擇遊戲即可加入招募卡。')}</small>}
           {plan&&<RallyPlan game={draft.game} plan={plan} change={next=>patch({plan:{...plan,...next}})}/>}
         </>}
+        {draft.poll&&<PollForm value={draft.poll} change={poll=>patch({poll})}/>}
+        {initial?.poll&&<><PollPreview poll={initial.poll}/><small>{l('已发布的投票无法修改。','Published polls cannot be edited.','已發佈的投票無法修改。')}</small></>}
+        {initial&&(initial.featured||initial.pinnedUntil)&&<small>{l('编辑后将取消社区置顶和精选。','Editing clears community pins and featured status.','編輯後將取消社群置頂及精選。')}</small>}
         <div className="writing">
           <input type="text" aria-label={l('标题','Title','標題')} value={draft.title} maxLength={100}
             placeholder={title||l('给帖子起个标题','Give your post a title','給貼文取個標題')} onChange={e=>patch({title:e.target.value})}/>
           <small>{guide?l('必填','Required','必填'):plan?l('自动标题','Auto','自動標題'):l('选填','Optional','選填')}</small>
-          <textarea ref={content} aria-label={l('正文','Body','內文')} maxLength={5000} rows={guide?7:4} value={draft.content}
+          {guide&&<GuideTools field={content} text={draft.content} images={draft.images} change={content=>patch({content})}/>}
+          <textarea ref={content} aria-label={l('正文','Body','內文')} maxLength={maximum} rows={guide?7:4} value={draft.content}
             placeholder={guide?l('写下适用版本、操作步骤和注意事项…','Version, steps and tips…','適用版本、操作步驟和注意事項…'):
               team?l('补充想找怎样的队友，或直接用招募卡开队…','What kind of teammate are you looking for?','想找怎樣的隊友？也可直接用招募卡開隊…'):
               l('分享这一刻，或直接发图…','Share a moment, or just add photos…','分享這一刻，或直接貼圖…')}
@@ -201,8 +228,8 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
           <div className="studio-tools">
             <button type="button" aria-label={l('表情','Emoji','表情')} aria-pressed={emoji} onClick={()=>emotes(!emoji)}><Smile size={19}/></button>
             {!initial&&<button type="button" aria-label={l('提及好友','Mention friend','提及好友')} aria-pressed={withMention} onClick={()=>{at(!withMention);if(withMention)patch({mention:''});}}><AtSign size={19}/></button>}
-            <button type="button" aria-label={l('视频链接','Video URL','影片連結')} aria-pressed={withLink} onClick={()=>{link(!withLink);if(withLink)patch({videoUrl:''});}}><Video size={19}/></button>
-            <span>{draft.content.length} / 5000</span>
+            <button disabled={clipping||localClip(draft.videoUrl)} type="button" aria-label={l('视频链接','Video URL','影片連結')} aria-pressed={withLink} onClick={()=>{link(!withLink);if(withLink)patch({videoUrl:''});}}><Video size={19}/></button>
+            <span>{draft.content.length} / {maximum}</span>
           </div>
           {emoji&&<div className="emoji-strip">{['🎮','🔥','👍','😂','🥹','🥳','🤝','🎯','💜','🏆'].map(x=>
             <button key={x} type="button" onClick={()=>insert(x)}>{x}</button>)}</div>}
@@ -217,17 +244,20 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
         <label className="extra-input"><Hash size={17}/><input aria-label={l('话题标签','Tags','話題標籤')} value={draft.tags}
           placeholder={l('添加话题，空格分隔','Add topics, separated by spaces','新增話題，以空格分隔')} maxLength={140} onChange={e=>patch({tags:e.target.value})}/>
           <span>{tagList.length}/5</span></label>
+        {!withLink&&<ClipField url={draft.videoUrl} change={videoUrl=>patch({videoUrl})} disabled={busy} busy={clipBusy}/>}
         <PhotoEditor images={draft.images} disabled={busy} working={upload} change={images=>patch({images})}/>
         {draft.images.length>0&&<small>{l('图片发布后公开。未存入草稿箱的临时图片 24 小时后过期。','Photos become public when posted. Unsaved uploads expire in 24 hours.','圖片發佈後公開，未存入草稿匣的圖片 24 小時後過期。')}</small>}
       </fieldset>
       {preview&&<div className="studio-preview">
         <div><Portrait avatar={user?.avatar} name={user?.name} size={34}/><b>{user?.name}</b><small>{g&&gameTitle(g,language)}</small></div>
         {headline&&<h3>{headline}</h3>}
-        {draft.content&&<p className="story-copy">{draft.content}</p>}
+        {draft.content&&(guide?<GuideArticle text={draft.content} images={draft.images}/>:<p className="story-copy">{draft.content}</p>)}
+        {draft.poll&&<PollPreview poll={draft.poll}/>}
+        {initial?.poll&&<PollPreview poll={initial.poll}/>}
         {mentioned&&<span className="post-mention">@{mentioned.name}</span>}
         {sample&&<PlanSummary card={sample}/>}
-        {draft.images.length>0&&<div className="post-gallery" data-count={draft.images.length}>{draft.images.map((url,i)=><img key={i} src={url} alt=""/>)}</div>}
-        {draft.videoUrl&&<small>{draft.videoUrl}</small>}
+        {remaining.length>0&&<div className="post-gallery" data-count={remaining.length}>{remaining.map((url,i)=><img key={i} src={url} alt=""/>)}</div>}
+        {draft.videoUrl&&(localClip(draft.videoUrl)?<Clip url={draft.videoUrl} poster={draft.images[0]}/>:<small>{draft.videoUrl}</small>)}
         <div className="tag-list">{tagList.map(v=><span key={v}>#{v}</span>)}</div>
       </div>}
       {bot.check}

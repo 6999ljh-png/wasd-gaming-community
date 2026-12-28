@@ -4,14 +4,18 @@ import {recruitmentCards,recruitingPosts} from './squads.mjs';
 import { clean, isId, member, requireThat, rows, stmt } from './db.mjs';
 import { visibleTo } from './social.mjs';
 
-const document="title||char(10)||content||char(10)||game||char(10)||tags";
+const legacy="title||char(10)||content||char(10)||game||char(10)||tags";
+const document=legacy+`||CASE WHEN poll='' THEN '' ELSE char(10)||json_extract(poll,'$.question')
+  ||char(10)||json_extract(poll,'$.options') END`;
+export const legacyRebuild=`INSERT INTO post_search(post,body) SELECT id,${legacy} FROM posts`;
 export const rebuildPosts=`INSERT INTO post_search(post,body) SELECT id,${document} FROM posts`;
+export const rebuildFor=migrations=>!migrations||migrations.some(file=>file.name.startsWith('0023_forum'))?rebuildPosts:legacyRebuild;
 export const hasSearch=migrations=>migrations.some(file=>file.name.startsWith('0015_post_search_'));
 export const indexPost=(db,key)=>stmt(db,`INSERT INTO post_search(post,body) SELECT id,${document} FROM posts WHERE id=?`,key);
-export async function indexHistory(db,all=false) {
+export async function indexHistory(db,all=false,migrations) {
   const where=all?'':' WHERE search_ready=0';
   await db.batch([
-    stmt(db,rebuildPosts+where),
+    stmt(db,rebuildFor(migrations)+where),
     stmt(db,'UPDATE posts SET search_ready=1 WHERE search_ready=0')
   ]);
 }
@@ -50,16 +54,29 @@ function search(input,filters,params) {
 // Reapply visibility and ownership on every page, including search and saves.
 export async function pageOfPosts(c,selection,format) {
   const db=c.env.DB,q=c.req.query(),uid=c.get('user')||'';
-  const {order='recent',category='all',tag,author,game,query,saved,following,recruiting}=q;
+  const {order='recent',category='all',tag,author,game,query,saved,following,recruiting,media='all',period='all',featured,unanswered}=q;
   const limit=Number(q.limit??8),cursor=readCursor(q.cursor);
   requireThat(Number.isInteger(limit)&&limit>=1&&limit<=24);
-  requireThat(['popular','recent','recommended'].includes(order)&&['all','team','discussion','guide','highlight'].includes(category));
+  requireThat(['popular','recent','recommended','active','replies'].includes(order)&&['all','team','discussion','guide','highlight'].includes(category));
   requireThat(saved===undefined||saved==='1');
   const recommended=order==='recommended';
   requireThat(following===undefined||following==='1');
   requireThat(recruiting===undefined||recruiting==='1'&&category==='team');
   if(recommended||following||recruiting)member(c);
   const filters=[visibleTo('t.author')],params=[uid,uid];
+  requireThat(['all','photos','video','poll','voting'].includes(media));
+  requireThat(['all','1','7','30'].includes(period));
+  requireThat((!featured||featured==='1')&&(!unanswered||unanswered==='1'));
+  if(period!=='all'){filters.push('t.created>=?');params.push(Date.now()-Number(period)*86400000);}
+  if(featured)filters.push('t.featured=1');
+  if(unanswered){
+    filters.push(`NOT EXISTS(SELECT 1 FROM comments v WHERE v.post=t.id AND ${visibleTo('v.author')})`);
+    params.push(uid,uid);
+  }
+  if(media==='photos')filters.push('json_array_length(t.images)>0');
+  if(media==='video')filters.push("t.video<>''");
+  if(media==='poll')filters.push("t.poll<>''");
+  if(media==='voting'){filters.push("t.poll_until>?");params.push(Date.now());}
   if(recruiting){
     // Restrict before sorting and pagination, including older posts.
     const active=recruitingPosts(uid,Date.now());
@@ -97,10 +114,14 @@ export async function pageOfPosts(c,selection,format) {
   ), favorites AS MATERIALIZED (
     SELECT author FROM follows WHERE player=?
   ), `:'';
-  const score=recommended?`t.created+3600000*(
+  const pinned=saved||query||following?'':author?'t.profile_pin*4000000000000+':'(t.pinned_until>?)*4000000000000+';
+  if(pinned.includes('?'))params.unshift(Date.now());
+  const score=pinned+'('+(recommended?`t.created+3600000*(
       48*(t.author IN (SELECT author FROM favorites))
       +24*((${gameKey('t.game')}) IN (SELECT game FROM mine))
-      +min(12,${engagement}))`:order==='popular'?engagement:'0';
+      +min(12,${engagement}))`:order==='popular'?engagement:
+    order==='replies'?'(SELECT count(*) FROM comments WHERE post=t.id)':
+    order==='active'?'max(t.created,coalesce((SELECT max(created) FROM comments WHERE post=t.id),0))':'0')+')';
   const time=saved?'b.created':'t.created';
   if(recommended)params.unshift(uid,uid,uid);
   if(cursor)params.push(...cursor);

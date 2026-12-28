@@ -343,6 +343,8 @@ test('health and aggregated metrics are scoped to an unlocked owner and failure 
   await staff(env,a);
   const data=await a.ask('/admin/overview');
   assert.equal(data.stats.total,3);
+  assert.equal(data.stats.clipBudget,384*1024*1024);
+  assert.equal(data.stats.clips,0);assert.equal(data.stats.clipBytes,0);assert.equal(data.stats.activePolls,0);
   assert.equal(data.stats.active,3);
   assert.equal(data.backup,null);
   const get=env.IMAGES.get;

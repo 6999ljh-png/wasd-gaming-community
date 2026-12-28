@@ -1,9 +1,10 @@
+import type {PollDraft} from './poll';
 import {gameFor} from './games';
 import type {Post} from '../contexts/HubContext';
 import type {Plan} from './rally';
 export type DraftRef={id:string;revision:number;saved:number;expires:number};
 export type PostDraft={
-  title:string;content:string;tags:string;game:string;type:string;videoUrl:string;images:string[];mention:string;plan?:Plan;
+  title:string;content:string;tags:string;game:string;type:string;videoUrl:string;images:string[];mention:string;plan?:Plan;poll?:PollDraft;
 };
 export type SavedDraft=DraftRef&{value:PostDraft};
 export type EditorDraft=PostDraft&{studioKey:string;ref?:DraftRef;dirty?:boolean};
@@ -19,11 +20,11 @@ export function restore(key:string,defaults:EditorDraft):EditorDraft{
   try{
     const data=JSON.parse(sessionStorage.getItem(key)||'null');
     if(!data||!Array.isArray(data.images)||!['team','discussion','highlight','guide'].includes(data.type))return defaults;
-    return {...defaults,...data};
+    return {...defaults,poll:undefined,...data};
   }catch{return defaults;}
 }
 export function hasContent(d:PostDraft){
-  return !!(d.title||d.content||d.tags||d.videoUrl||d.images.length||d.plan||d.mention);
+  return !!(d.title||d.content||d.tags||d.videoUrl||d.images.length||d.plan||d.poll?.question||d.poll?.options.some(Boolean)||d.mention);
 }
 export function tagsOf(raw:string){
   return [...new Set(raw.split(/[\s,#，、＃]+/).filter(Boolean))];

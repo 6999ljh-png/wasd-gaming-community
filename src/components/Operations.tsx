@@ -19,7 +19,8 @@ export function Operations({open,show,lock}:{open:boolean;show:()=>void;lock:()=
     ['total',l('注册玩家','Players','註冊玩家')],['active',l('24 小时活跃','Active · 24h','24 小時活躍')],
     ['joined',l('7 天新增','New players · 7d','7 天新增')],['protected',l('开启双重验证','Using two-step','開啟雙重驗證')],
     ['posts',l('7 天帖子','Posts · 7d','7 天貼文')],['comments',l('7 天评论','Comments · 7d','7 天留言')],
-    ['waiting',l('正在排队','In queue','正在排隊')],['rooms',l('活跃房间','Active rooms','活躍房間')]
+    ['waiting',l('正在排队','In queue','正在排隊')],['rooms',l('活跃房间','Active rooms','活躍房間')],
+    ['activePolls',l('进行中投票','Open polls','進行中投票')],['clips',l('短视频文件','Clips stored','短片檔案')]
   ];
   const labels:Record<string,string>={
     social:l('好友与消息','Friends & chat','好友與訊息'),account:l('账号','Account','帳號'),match:l('匹配','Matching','配對'),
@@ -95,6 +96,13 @@ export function Operations({open,show,lock}:{open:boolean;show:()=>void;lock:()=
         <h2><Database size={18}/>{l('社区数据','Community metrics','社群資料')}</h2>
         <div className="ops-grid">{metrics.map(([key,title])=><div key={key}><small>{title}</small>
           <strong>{stats.stats[key]?.toLocaleString(language)}</strong></div>)}</div>
+        {!!stats.stats.clipBudget&&<div className="clip-budget">
+          <label>{l('短视频用量（含草稿）','Clip space including drafts','短片用量（含草稿）')}
+            <span>{(stats.stats.clipBytes/1048576).toFixed(1)} / {stats.stats.clipBudget/1048576} MiB</span>
+            <progress max={stats.stats.clipBudget} value={stats.stats.clipBytes}/></label>
+          {stats.stats.clipBytes>stats.stats.clipBudget*.8&&<p>{l('短视频空间即将用完。达到上限后，仍可发布视频链接。',
+            'Approaching the clip limit. External video links remain available.','短片空間即將用完，滿額後仍可發佈影片連結。')}</p>}
+        </div>}
         <p>{l('统计截至','As of','統計至')} {date(stats.now)}</p>
       </Panel>}
       {stats&&<Panel className="ops-card">

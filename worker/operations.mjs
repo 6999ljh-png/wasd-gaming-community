@@ -1,3 +1,4 @@
+import {clipBudget} from './images.mjs';
 import { first, member, rate, requireThat, rows, stmt } from './db.mjs';
 import { archive, latestArchive, recheck, vaultReady } from './vault.mjs';
 import { factorReady } from './factor-proof.mjs';
@@ -46,9 +47,13 @@ async function overview(c) {
       (SELECT count(*) FROM posts WHERE created>?) AS posts,
       (SELECT count(*) FROM comments WHERE created>?) AS comments,
       (SELECT count(*) FROM factors) AS protected,
+      (SELECT count(*) FROM posts WHERE poll_until>?) AS activePolls,
+      (SELECT count(*) FROM uploads WHERE clip_bytes>0) AS clips,
+      (SELECT coalesce(sum(clip_bytes),0) FROM uploads WHERE clip_bytes>0) AS clipBytes,
+      ? AS clipBudget,
       (SELECT count(*) FROM seats WHERE room IS NULL AND heartbeat>?) AS waiting,
       (SELECT count(DISTINCT room) FROM seats WHERE room IS NOT NULL AND heartbeat>?) AS rooms`,
-      now-7*day,now-day,now-7*day,now-7*day,now-45000,now-45000),
+      now-7*day,now-day,now-7*day,now-7*day,now,clipBudget,now-45000,now-45000),
     rows(db,`SELECT area,sum(amount) AS hits,max(latest) AS latest FROM service_incidents
       WHERE minute>=? GROUP BY area ORDER BY latest DESC`,Math.floor((now-day)/60000)),
     latestArchive(c.env).catch(()=>null)

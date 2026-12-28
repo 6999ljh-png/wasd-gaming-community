@@ -38,7 +38,7 @@ export function DraftBox({close,choose,dirty,active,forget}:{close:()=>void;choo
       {error&&<div className="form-error" role="alert">{error} <button type="button" className="text-link" onClick={()=>bump(v=>v+1)}><RefreshCw size={15}/>{l('刷新','Retry','重新整理')}</button></div>}
       {!rows&&!error?<Spinner/>:rows?.length===0?<p>{l('还没有保存到账号的草稿。','No drafts saved to your account yet.','還沒有儲存到帳號的草稿。')}</p>:
         rows?.map(d=>{
-          const g=gameFor(d.value.game),name=d.value.title||d.value.content||categoryLabel(d.value.type,language);
+          const g=gameFor(d.value.game),name=d.value.title||d.value.poll?.question||d.value.content||categoryLabel(d.value.type,language);
           return <div className="draft-row" key={d.id}>
             <button type="button" disabled={loading} onClick={()=>start(d)}>
               {d.value.images.length?<img src={d.value.images[0]} alt=""/>:<FileText size={20}/>}

@@ -1,4 +1,5 @@
 import {expect} from '@playwright/test';
+import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {Miniflare,convertV4MiniflareOptions} from '../deploy/node_modules/miniflare/dist/src/index.js';
 import {migrate} from '../worker/managed-db.mjs';
@@ -24,7 +25,7 @@ const fits=async page=>{
 
 // Two independent browser contexts, an isolated D1 and actual Durable Object
 // upgrades. Every network request is terminated locally, including WebSockets.
-async function localParty(browser,run,{pollGuest=false,alreadyFriends=true}={}) {
+async function localParty(browser,run,{pollGuest=false,alreadyFriends=true,networkMedia=false}={}) {
   const {release}=JSON.parse(await readFile('dist/frontend.json','utf8'));
   const mf=new Miniflare(convertV4MiniflareOptions({cf:false,workers:[{
     name:'duo',modules:true,scriptPath:'dist/api.mjs',compatibilityDate:'2026-06-01',
@@ -33,13 +34,15 @@ async function localParty(browser,run,{pollGuest=false,alreadyFriends=true}={}) 
     bindings:{WASD_SLOT:'a',WASD_RELEASE:JSON.stringify(release)},
     outboundService:async()=>new Response(null,{status:503})
   }]}));
-  const connections=new Set(),contexts=[],problems=[],pending=new Set();
+  const connections=new Set(),contexts=[],loopbacks=[],problems=[],pending=new Set();
   // Closing a page can finish before its intercepted HTTP requests. Drain
   // those local fetches before shutting workerd down, without retrying or
   // swallowing any handler failure.
   const dispatch=async(...args)=>{
     const request=mf.dispatchFetch(...args).then(async res=>res.status===101?res:
-      {status:res.status,contentType:res.headers.get('content-type'),body:Buffer.from(await res.arrayBuffer())});
+      {status:res.status,contentType:res.headers.get('content-type'),
+        headers:Object.fromEntries([...res.headers].filter(([k])=>['content-range','accept-ranges'].includes(k))),
+        body:Buffer.from(await res.arrayBuffer())});
     pending.add(request);
     try{return await request;}finally{pending.delete(request);}
   };
@@ -55,7 +58,32 @@ async function localParty(browser,run,{pollGuest=false,alreadyFriends=true}={}) 
     const {id}=await ask('/session/signup',{email:'local_'+crypto.randomUUID().replaceAll('-','').slice(0,16),name,password:crypto.randomUUID()});
     return {id,ask,headers};
   };
+  // Playwright cannot recover the bytes of an XHR-sent File from the CDP
+  // request event. Exercise real browser uploads and Range reads through a
+  // loopback-only server. Only our own test page can submit the fixture.
+  async function localMedia(actor){
+    const server=createServer(async(req,res)=>{
+      try{
+        const upload=req.url==='/api/1/upload/clip'&&req.method==='POST'&&req.headers.origin===origin;
+        const read=/^\/media\/[a-f0-9-]+\.mp4$/.test(req.url)&&req.method==='GET';
+        if((!upload&&!read)||req.headers.host!==new URL(origin).host){res.writeHead(404);res.end();return;}
+        const chunks=[];
+        for await(const chunk of req)chunks.push(chunk);
+        const headers={...actor.headers,'Content-Type':req.headers['content-type']||'application/json'};
+        if(req.headers.range)headers.Range=req.headers.range;
+        const r=await dispatch(site+req.url,{method:req.method,headers,body:upload?Buffer.concat(chunks):undefined});
+        res.writeHead(r.status,{...r.headers,'Content-Type':r.contentType,'Content-Length':r.body.length});
+        res.end(r.body);
+      }catch(e){problems.push('local media '+e.name);res.writeHead(500);res.end();}
+    });
+    await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));
+    const origin='http://127.0.0.1:'+server.address().port;
+    loopbacks.push(server);
+    return origin;
+  }
   const visit=async(actor,route='friends',options={},live=true)=>{
+    if(networkMedia)live=false;
+    const origin=networkMedia?await localMedia(actor):site;
     const ctx=await browser.newContext({isMobile:true,hasTouch:true,locale:'zh-CN',viewport:{width:390,height:795},
       serviceWorkers:'block',reducedMotion:'reduce',...options});
     contexts.push(ctx);
@@ -79,18 +107,22 @@ async function localParty(browser,run,{pollGuest=false,alreadyFriends=true}={}) 
     });
     await p.route('**/*',async intercept=>{
       const req=intercept.request(),url=new URL(req.url());
-      if(url.origin!==site)return intercept.abort();
+      if(url.origin!==origin)return intercept.abort();
+      if(networkMedia&&(url.pathname==='/api/1/upload/clip'||url.pathname.endsWith('.mp4')))return intercept.continue();
+      const backend=site+url.pathname+url.search;
       if(url.pathname.startsWith('/media/')){
-        const res=await dispatch(url.href,{headers:actor.headers});
+        const range=req.headers().range;
+        const res=await dispatch(backend,{headers:range?{...actor.headers,Range:range}:actor.headers});
         if(res.status>=500)problems.push('server error on media');
         return intercept.fulfill(res);
       }
       if(!url.pathname.startsWith('/api/'))return intercept.fulfill({path:url.pathname==='/'?'build/index.html':'build'+url.pathname});
-      const res=await dispatch(url.href,{method:req.method(),headers:actor.headers,body:req.postDataBuffer()||undefined});
+      const headers={...actor.headers,'Content-Type':req.headers()['content-type']||'application/json'};
+      const res=await dispatch(backend,{method:req.method(),headers,body:req.postDataBuffer()||undefined});
       if(res.status>=500)problems.push('server error '+url.pathname);
       return intercept.fulfill({status:res.status,contentType:'application/json',body:res.body});
     });
-    await p.goto(site+'/#/'+route);
+    await p.goto(origin+'/#/'+route);
     if(route==='friends')await expect(p.locator('.sync-mode')).toHaveText(live?'实时同步':'定时刷新',{timeout:8000});
     return p;
   };
@@ -112,7 +144,10 @@ async function localParty(browser,run,{pollGuest=false,alreadyFriends=true}={}) 
     try{
       await Promise.all(contexts.map(ctx=>ctx.close()));
       await Promise.all([...pending]);
-    }finally{await mf.dispose();}
+    }finally{
+      for(const server of loopbacks){server.closeAllConnections();server.close();}
+      await mf.dispose();
+    }
   }
 }
 

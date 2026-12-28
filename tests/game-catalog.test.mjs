@@ -17,7 +17,7 @@ const join=(who,rules,other={},status=200)=>who.ask('/match/join',{...opts,ticke
 test('all catalog aliases and original localized titles resolve in SQL, library and post records',async()=>{
   const {db,players:[a]}=await setup(1);
   const sql=db.prepare('SELECT '+gameKey('name')+' AS game FROM (SELECT ? AS name)');
-  assert.equal(games.length,16);
+  assert.equal(games.length,24);
   for(const g of games){
     for(const name of [g.id,g.title,g.en,g.tw,...g.aliases]){
       assert.equal(gameId(name),g.id,name);assert.equal(sql.get(name).game,g.id,name);
@@ -26,7 +26,7 @@ test('all catalog aliases and original localized titles resolve in SQL, library 
     assert.equal(rulesFor(g.id), '{}');
     await a.ask('/users/'+a.id+'/games',{gameId:g.id,gameName:g.title,status:'playing',playTime:1});
   }
-  assert.equal((await a.ask('/users/'+a.id+'/games')).games.length,16);
+  assert.equal((await a.ask('/users/'+a.id+'/games')).games.length,24);
 });
 
 test('hard game choices survive widening, require valid values, and pair complementary lanes',async()=>{
@@ -89,14 +89,15 @@ test('wish counts are unique per account. Already supported games, duplicate spe
   const {players:[a,b]}=await setup(2);
   const vote=(p,title,support=true,status=200)=>p.ask('/games/wishes',{title,support},status);
   await vote(a,'三角洲行动',true,409);
-  await vote(a,'Overcooked 2');
-  await vote(a,'overcooked2',true,409);
-  await vote(b,'Overcooked   2');
+  await vote(a,'Overcooked 2',true,409);
+  await vote(a,'Team Fortress 2');
+  await vote(a,'teamfortress2',true,409);
+  await vote(b,'Team Fortress   2');
   const list=async()=>(await a.ask('/games/wishes')).wishes;
-  assert.deepEqual(await list(),[{title:'Overcooked 2',votes:2,mine:1}]);
+  assert.deepEqual(await list(),[{title:'Team Fortress 2',votes:2,mine:1}]);
   await a.ask('/blocks',{peer:b.id});
   assert.equal((await list())[0].votes,1);
-  await vote(a,'overcooked2',false);
+  await vote(a,'teamfortress2',false);
   assert.deepEqual(await list(),[]);
 });
 
@@ -108,4 +109,20 @@ test('Java matches only compatible editions and PC. A squad cannot submit a seco
   assert.throws(()=>rulesFor('minecraft',{platform:'phone',edition:'java'}));
   const {players:[d]}=await setup(1);
   await d.ask('/squads/enter',{...opts,game:'naraka',action:'create',capacity:3,rules:{naraka:'pair'}},400);
+});
+
+test('the eight additions carry real platform, mode and capacity constraints',async()=>{
+  const {players:[a,b,c]}=await setup(3);
+  for(const [game,options] of Object.entries({
+    siege:{siege:'ranked'},fortnite:{fort:'zero'},spatula:{chess:'duo',channel:'qq'},rift:{lane:'top',rank:'emerald'},
+    eggy:{egg:'classic'},cook:{kitchen:'stars'},pal:{base:'new',pal:'boss'},stardew:{farm:'first',farmplay:'mines'}
+  })){
+    assert.deepEqual(JSON.parse(rulesFor(game,options)),options);
+    assert.throws(()=>rulesFor(game,{platform:'invalid'}));
+  }
+  await join(a,{kitchen:'stars'},{game:'cook'});
+  await join(b,{kitchen:'story'},{game:'cook'});
+  assert.equal((await join(c,{kitchen:'stars'},{game:'cook'})).opponent.id,a.id);
+  assert.throws(()=>rulesFor('rift',{platform:'pc'}));
+  await b.ask('/squads/enter',{...opts,game:'spatula',action:'create',capacity:3},400);
 });

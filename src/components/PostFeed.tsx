@@ -1,3 +1,8 @@
+import {Distinctions,ForumTools,activeFilters,addOptions,defaults,type Options} from './ForumTools';
+import {Clip,localClip} from './Clips';
+import {PollTeaser} from './Polls';
+import {excerpt,readMinutes} from '../utils/guide';
+import '../styles/forum.css';
 import {PlanSummary} from './RallyPlan';
 import {MyRallies} from './MyRallies';
 import '../styles/studio.css';
@@ -55,15 +60,17 @@ export function Mention({post}:{post:Post}){
 function FeedCard({post}: {post:Post}) {
   const { go, language, l, user } = useHub();
   const view = () => go('post',post.id);
-  const gallery=!!post.images?.length&&post.type!=='guide';
-  const image = !gallery&&post.images?.[0];
-  const headline=!post.autoTitle||post.planned||(!post.content&&!gallery);
+  const clip=localClip(post.videoUrl);
+  const gallery=!!post.images?.length&&post.type!=='guide'&&!clip;
+  const image = !gallery&&!clip&&post.images?.[0];
+  const headline=!post.autoTitle||post.planned||(!post.content&&!gallery&&!post.poll&&!clip);
   return <article className="pane post-card">
     <PostByline post={post}/>
+    <Distinctions post={post}/>
     {(headline||post.content)&&<div className="post-preview">
       <button className="post-link" onClick={view}>
         {headline&&<h3>{post.type === 'team' && <b className="topic team-label">{categoryLabel('team',language)}</b>}{post.title}</h3>}
-        {post.content&&<p>{post.content}</p>}
+        {post.content&&<p>{post.type==='guide'?excerpt(post.content):post.content.slice(0,400)}</p>}
         {post.rally&&user&&<PlanSummary card={post.rally}/>}
       </button>
       {(image || typeof post.art === 'number') && <button className="post-thumb" onClick={view} tabIndex={-1} aria-label={post.title}>
@@ -71,12 +78,15 @@ function FeedCard({post}: {post:Post}) {
       </button>}
     </div>}
     <Mention post={post}/>
+    {clip&&<Clip url={post.videoUrl!} poster={post.images?.[0]} game={post.gameName} compact/>}
+    {post.poll&&<PollTeaser post={post} poll={post.poll}/>}
     {gallery&&<button className="post-gallery" data-count={post.images.length} onClick={view}
       aria-label={post.title+' · '+post.images.length}>
         {post.images.map((src,i)=><img key={i} loading="lazy" src={src} alt=""/>)}
     </button>}
     <div className="tag-list">
-      {post.videoUrl && <Video size={14}/>}
+      {post.type==='guide'&&<button onClick={view}>{categoryLabel('guide',language)} · {readMinutes(post.content)}{l(' 分钟',' min',' 分鐘')}</button>}
+      {post.videoUrl && <button onClick={view}><Video size={14}/>{l('查看详情','Details','查看詳情')}</button>}
       {(post.tags || []).slice(0,3).map(tag => <button key={tag} onClick={() => go('tag',tag)}>#{tag}</button>)}
     </div>
     {user&&post.recruitment&&<button className="recruit-badge" onClick={view}>
@@ -92,7 +102,9 @@ export function PostFeed({ scope = '', filters = true, start = 'all', sortable =
   const { language, open, go, l, page, id, bookmarks, errorText, user, refresh } = useHub();
   const saved = history.state?.feed;
   const [category,setCategory] = useState<Category>(filters && categories.includes(saved?.category) ? saved.category : start);
-  const [order,setOrder] = useState(saved?.order === 'popular' ? 'popular' : 'recent');
+  const [order,setOrder] = useState<string>(['popular','active','replies'].includes(saved?.order) ? saved.order : 'recent');
+  const community=page==='forum'&&filters;
+  const [options,setOptions]=useState<Options>(()=>({...defaults(community?id:''),...(community?saved?.options:{})}));
   const [source,choose]=useState<'all'|'recommended'|'following'>(saved?.source==='recommended'||saved?.source==='following'?saved.source:'all');
   const [people,show]=useState(false);
   const canSwitch=page==='forum'&&filters&&!!user;
@@ -101,12 +113,16 @@ export function PostFeed({ scope = '', filters = true, start = 'all', sortable =
   const showActive=canSwitch&&category==='team';
   const recruiting=showActive&&onlyActive;
   const query=new URLSearchParams(scope);
+  // The home snapshot can be older than a freshly opened forum. Fetch its
+  // own first page with the same filters used for subsequent cursor pages.
+  if(community){addOptions(query,options);query.set('order',order);}
   if(selected==='following')query.set('following','1');
   if(selected==='recommended')query.set('order','recommended');
   if(category!=='all')query.set('category',category);
   if(recruiting)query.set('recruiting','1');
-  if(order==='popular'&&sortable&&selected!=='recommended')query.set('order',order);
-  const feed=usePostPages(query.toString(),saved?.limit);
+  if(order!=='recent'&&sortable&&selected!=='recommended')query.set('order',order);
+  const tooMany=community&&options.query.trim().split(/\s+/).length>8;
+  const feed=usePostPages(tooMany?null:query.toString(),saved?.limit,community&&options.query?280:0);
   const filtered=page==='bookmarks'?feed.items.filter(p=>bookmarks.includes(p.id)):feed.items;
   const reload=feed.retry;
   useEffect(()=>{
@@ -117,11 +133,11 @@ export function PostFeed({ scope = '', filters = true, start = 'all', sortable =
   const restore=useRef(history.state?.scroll);
   useLayoutEffect(() => {
     if(!feed.ready)return;
-    history.replaceState({...history.state,feed:{category,order,source:selected,recruiting,limit:feed.items.length}},'');
+    history.replaceState({...history.state,feed:{category,order,options,source:selected,recruiting,limit:feed.items.length}},'');
     if(restore.current){
       window.scrollTo({top:restore.current,behavior:'instant'});restore.current=0;
     }
-  },[category,order,selected,recruiting,feed.ready,feed.items.length]);
+  },[category,order,selected,options,recruiting,feed.ready,feed.items.length]);
   return <>
     {canSwitch&&<div className="feed-sources">
       <div><button aria-pressed={source==='all'} onClick={()=>choose('all')}>{l('广场','All posts','廣場')}</button>
@@ -132,6 +148,7 @@ export function PostFeed({ scope = '', filters = true, start = 'all', sortable =
     </div>}
     {canSwitch&&people&&<People close={changed=>{show(false);if(changed)void refresh();}}/>}
     {selected==='recommended'&&<p className="why-feed">{l('根据关注、常玩游戏、游戏库和近期互动推荐。','Based on follows, favorite games, library and recent activity.','根據關注、常玩遊戲、遊戲庫和近期互動推薦。')}</p>}
+    {community&&<ForumTools value={options} set={setOptions}/>}
     {filters && <div className="feed-filter">
       <div className="chips">{categories.map(key => <button key={key} aria-pressed={category === key}
         onClick={() => setCategory(key)}>{categoryLabel(key,language)}</button>)}</div>
@@ -139,6 +156,8 @@ export function PostFeed({ scope = '', filters = true, start = 'all', sortable =
         <select value={order} aria-label={l('排序','Sort','排序')} onChange={e => setOrder(e.target.value)}>
           <option value="recent">{l('最新','Latest','最新')}</option>
           <option value="popular">{l('热门','Popular','熱門')}</option>
+          {community&&<option value="active">{l('新回复','Active','新回覆')}</option>}
+          {community&&<option value="replies">{l('多回复','Replies','多回覆')}</option>}
         </select></label>}
     </div>}
     {showActive&&<div className="recruit-filter">
@@ -151,7 +170,11 @@ export function PostFeed({ scope = '', filters = true, start = 'all', sortable =
     <div className="feed">
       {feed.error&&<div className="load-error" role="alert">{errorText}
         <button className="text-link" onClick={feed.retry}>{l('重试','Retry','重試')}</button></div>}
-      {!feed.ready ? feed.error?null:<Spinner/> : !filtered.length&&recruiting?<Blank action={
+      {tooMany?<p role="alert" className="form-error">{l('每次最多搜索 8 个关键词。','Search up to 8 keywords.','每次最多搜尋 8 個關鍵字。')}</p>:
+        !feed.ready ? feed.error?null:<Spinner/> : !filtered.length&&community&&activeFilters(options)>0?<Blank action={<button className="btn soft" onClick={()=>{setOptions(defaults());setCategory('all');toggle(false);choose('all');}}>
+        {l('查看全部帖子','Show all posts','查看全部貼文')}</button>}>
+        {l('没有符合这些条件的帖子。','No posts match these filters.','沒有符合這些條件的貼文。')}</Blank>:
+        !filtered.length&&recruiting?<Blank action={
         <button className="btn soft" onClick={()=>go('squads')}>{l('前往组队大厅','Open squad lobby','前往組隊大廳')}</button>}>
         {l('暂无符合条件的招募帖。','No matching teams are recruiting.','暫無符合條件的招募貼文。')}</Blank>:
         filtered.length===0&&selected==='following'?<Blank action={<button className="btn soft" onClick={()=>show(true)}>

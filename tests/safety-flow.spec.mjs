@@ -359,3 +359,28 @@ test('a duo link carries only game and mode, preferences stay with their account
   await expect(dialog.getByLabel('我的熟练度')).toHaveValue('4');
   await expect(dialog.getByRole('checkbox')).toBeChecked();
 });
+
+test('staff can feature and pin only after unlocking and can revoke both with a visible audit log',async({page})=>{
+  const env=bindings(),a=await visitor(env).signup('值班管理员'),b=await visitor(env).signup('夜航员');
+  const subject=await hash('wasd-identity:email:test@example.test');
+  env.DB.db.prepare('INSERT INTO moderation_owners VALUES(?)').run(subject);
+  env.DB.db.prepare("INSERT INTO account_links VALUES(?,?,'email',?,'t•••@example.test',?)").run(uuid(),a.id,subject,Date.now());
+  await b.ask('/posts',{title:'周末厨房挑战',content:'来一起玩吧。',gameName:'胡闹厨房 2'});
+  await attach(page,env,a,'personal');await btn(page,'社区管理').click();
+  await expect(btn(page,'帖子管理')).toHaveCount(0);
+  await page.locator('input[autocomplete=current-password]').fill(a.login.password);
+  await btn(page,'解锁后台').click();await btn(page,'帖子管理').click();
+  const box=page.locator('.curation');
+  await box.locator('input').fill('厨房挑战');
+  await expect(box.locator('.curation-row')).toHaveCount(1);
+  await btn(box,'精选').click();await expect(btn(box,'取消精选')).toBeVisible();
+  await btn(box,'置顶').click();await expect(btn(box,'取消置顶')).toBeVisible();
+  await fits(page);await shoot(page,'staff-curation');
+  const {posts}=await b.ask('/posts?featured=1');
+  expect(posts[0].pinnedUntil).toBeGreaterThan(Date.now());
+  await btn(box,'取消精选').click();await expect(btn(box,'精选')).toBeVisible();
+  await btn(box,'取消置顶').click();await expect(btn(box,'置顶')).toBeVisible();
+  await btn(page,'操作记录').click();
+  await expect(page.locator('.security-page')).toContainText('社区置顶');
+  await expect(page.locator('.security-page')).toContainText('撤下精选');
+});

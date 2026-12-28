@@ -16,9 +16,18 @@ import peace from '../assets/games/peace.jpg';
 import idv from '../assets/games/idv.jpg';
 import dst from '../assets/games/dst.png';
 import itt from '../assets/games/itt.png';
+import siege from '../assets/games/siege.png';
+import fortnite from '../assets/games/fortnite.jpg';
+import rift from '../assets/games/rift.jpg';
+import spatula from '../assets/games/spatula.jpg';
+import eggy from '../assets/games/eggy.jpg';
+import cook from '../assets/games/cook.png';
+import pal from '../assets/games/pal.png';
+import stardew from '../assets/games/stardew.jpg';
 import catalog from './catalog.json';
 const icons:Record<string,string>={lol:lolIcon,valorant:valorantIcon,cs2:cs2Icon,apex:apexIcon,genshin:genshinIcon,
-  ow2:ow2Icon,minecraft:minecraftIcon,dota2:dota2Icon,delta,naraka,pubg,honor,peace,idv,dst,itt};
+  ow2:ow2Icon,minecraft:minecraftIcon,dota2:dota2Icon,delta,naraka,pubg,honor,peace,idv,dst,itt,
+  siege,fortnite,rift,spatula,eggy,cook,pal,stardew};
 export const games = catalog.map(g=>({...g,icon:icons[g.id]}));
 export type Game = typeof games[number];
 const compact = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[\s:：'’._-]/g, '');
@@ -26,13 +35,14 @@ const lookup=new Map(games.flatMap(g=>[g.id,g.title,g.en,g.tw,...g.aliases].map(
 export const gameFor=(value?:string)=>value?lookup.get(compact(value)):undefined;
 export const gameTitle = (game: Game, language: Language) => language === 'en' ? game.en : language === 'zh-TW' ? game.tw : game.title;
 const genres:Record<string,[string,string]>={
+  Strategy:['策略','策略'],Party:['派对','派對'],Simulation:['模拟经营','模擬經營'],
   Sandbox:['沙盒','沙盒'],Action:['动作','動作'],'Battle Royale':['战术竞技','戰術競技'],
   Adventure:['合作冒险','合作冒險'],Survival:['生存','生存'],Asymmetric:['非对称对抗','非對稱對抗']
 };
 export const genreLabel=(g:Game,language:Language)=>
   language==='en'?g.genre:genres[g.genre]?.[language==='zh-CN'?0:1]??g.genre;
 const matchWords:Record<string,string>={phone:'手游手机手遊手機mobile',pc:'电脑電腦端游端遊',ps:'主机主機playstation',xbox:'主机主機',switch:'主机主機',
-  '合作':'coop co-op 合作', '射击':'射擊shooterfps','竞技':'競技competitive','冒险':'冒險adventure','动作':'動作action','生存':'survival'};
+  '合作':'coop co-op 合作', '射击':'射擊shooterfps','竞技':'競技competitive','冒险':'冒險adventure','动作':'動作action','生存':'survival','模拟':'模擬simulation','派对':'派對party','策略':'strategy'};
 export const gameMatches=(g:Game,search:string)=>{
   const terms=[g.title,g.id,g.tw,g.genre,g.en,...genres[g.genre]||[],...g.aliases,...g.tags,...g.platform,...[...g.platform,...g.tags].map(v=>matchWords[v]||'')].map(compact);
   return search.toLowerCase().trim().split(/\s+/).every(w=>terms.some(name=>name.includes(compact(w))));

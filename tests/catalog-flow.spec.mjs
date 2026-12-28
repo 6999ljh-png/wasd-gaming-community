@@ -8,7 +8,7 @@ test('phone catalog, aliases, compound filters and requests use the same games a
   await localParty(browser,async({a,b,guest})=>{
     await jump(a,'games');
     const games=a.locator('.catalog .game-card');
-    await expect(games).toHaveCount(16);
+    await expect(games).toHaveCount(24);
     await a.locator('.catalog .game-card img').evaluateAll(imgs=>Promise.all(imgs.map(i=>{i.loading='eager';return i.decode();})));
     await fits(a);await shot(a,'catalog');
     await games.last().evaluate(el=>el.scrollIntoView({block:'center'}));
@@ -19,13 +19,13 @@ test('phone catalog, aliases, compound filters and requests use the same games a
     await expect(games).toHaveCount(1);await expect(games).toContainText('三角洲行动');
     await search.fill('');await btn(a,'手游').click();
     await a.getByLabel('游戏类型').selectOption('射击');
-    await expect(games).toHaveCount(2);
+    await expect(games).toHaveCount(3);
     await shot(a,'filter');
     await btn(a,'提名与投票').click();
-    await a.getByLabel('提名游戏').fill('胡闹厨房 2');
+    await a.getByLabel('提名游戏').fill('深岩银河');
     await btn(a,'提名').click();
     await expect(a.locator('.wish-row')).toContainText('已支持');
-    await guest.ask('/games/wishes',{title:'胡闹厨房 2',support:true});
+    await guest.ask('/games/wishes',{title:'深岩银河',support:true});
     await a.keyboard.press('Escape');await btn(a,'提名与投票').click();
     await expect(a.locator('.wish-row')).toContainText('2');
     await a.keyboard.press('Escape');
@@ -56,7 +56,7 @@ test('home and game hubs put favorites and playing titles first and show only pu
     const tiles=reader.locator('.game-strip .hub-tile');
     await expect(tiles.first()).toContainText('王者荣耀');
     await expect(tiles.nth(1)).toContainText('双人成行');
-    await expect(tiles).toHaveCount(16);
+    await expect(tiles).toHaveCount(24);
     await fits(reader);await shot(reader,'play-first');
     const {ticketId}=await guest.ask('/match/join',{ticketId:crypto.randomUUID(),game:'honor',mode:'casual',mic:false,
       rules:{channel:'qq',lane:'top'},listed:true});

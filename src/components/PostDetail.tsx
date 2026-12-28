@@ -1,3 +1,8 @@
+import {Distinctions,ProfilePin} from './ForumTools';
+import {GuideArticle} from './Guide';
+import {sections} from '../utils/guide';
+import {Ballot} from './Polls';
+import {Clip,localClip} from './Clips';
 import {RallyPanel} from './RallyPanel';
 import { useEffect, useState, useRef } from 'react';
 import { ChevronLeft, ChevronRight, ExternalLink, Pencil, ThumbsDown, Trash2 } from 'lucide-react';
@@ -12,6 +17,10 @@ import { PostByline, PostActions, Mention } from './PostFeed';
 import { ReportButton } from './SafetyActions';
 import { QuickReactions } from './QuickReactions';
 import { Rail } from './HomePage';
+
+function hostOf(url:string){
+  try{return new URL(url).hostname;}catch{return '';}
+}
 
 export function PostDetail() {
   const { posts, front, id, api, loading, user, refresh, setPosts, go, l, language, vote, notify, errorText, busy } = useHub();
@@ -28,7 +37,7 @@ export function PostDetail() {
   const loaded = !!post;
   useEffect(()=>{
     if(loading)return;
-    if(front?.posts.some(p=>p.id===id)){setDetail('ok');return;}
+    // Refresh even a cached card. It may have changed since the home feed loaded.
     let active=true;
     void api<{post:typeof posts[number]}>(key).then(result=>{
       if(!active)return;
@@ -65,25 +74,31 @@ export function PostDetail() {
 
   if (!post&&detail==='failed')return <Blank action={<button className="btn soft" onClick={refresh}>{l('重试','Retry','重試')}</button>}>{errorText}</Blank>;
   if (!post) return loading||detail==='loading' ? <Spinner/> : <Blank action={<Back fallback={() => go('forum')}/>}>{l('这篇帖子已不存在。','Post not found.','這篇貼文已不存在。')}</Blank>;
+  const inline=post.type==='guide'?new Set(sections(post.content,post.images).map(p=>p.src)):new Set<string>();
+  const photos=post.images?.map((url,i)=>({url,i})).filter(p=>!inline.has(p.url))||[];
   const disliked = !!user && post.dislikedBy?.includes(user.id);
   return <div className="with-rail">
     <div className="main-column">
       <Back fallback={() => history.state?.wasd ? history.back() : go('forum')}/>
       <article tabIndex={-1} ref={article} className="pane full-story">
         <PostByline post={post}/>
+        <Distinctions post={post}/>
         {(!post.autoTitle||post.planned)&&<h1>{post.title}</h1>}
         {(post.editedAt||user?.id===post.userId&&!muted)&&<div className="edited-line">
           {post.editedAt&&<time dateTime={post.editedAt}>{l('已编辑','Edited','已編輯')} · {timeAgo(post.editedAt,language)}</time>}
+          {user?.id===post.userId&&!muted&&<ProfilePin post={post}/>}
           {user?.id===post.userId&&!muted&&<button className="text-link" onClick={()=>edit(post)}><Pencil size={14}/>
             {l('编辑帖子','Edit post','編輯貼文')}</button>}
         </div>}
-        {post.content&&<p className="story-copy">{post.content}</p>}
+        {post.content&&(post.type==='guide'?<GuideArticle text={post.content} images={post.images} zoom={setLarge}/>:<p className="story-copy">{post.content}</p>)}
+        {post.poll&&<Ballot key={post.id+(user?.id||'')} post={post} initial={post.poll}/>}
+        {localClip(post.videoUrl)&&<Clip key={post.videoUrl} url={post.videoUrl!} poster={post.images[0]}/>}
         <Mention post={post}/>
         {post.planned?<RallyPanel key={post.id+(user?.id||'')} post={post}/>:post.type==='team'&&user&&<Recruitment key={user.id} post={post}/> }
-        {post.videoUrl?.startsWith('https://') && <a href={post.videoUrl} className="btn soft" target="_blank" rel="noopener noreferrer">
-          <ExternalLink size={16}/>{l('查看视频','Watch video','觀看影片')}</a>}
+        {post.videoUrl&&/^https:\/\//i.test(post.videoUrl) && <a href={post.videoUrl} className="btn soft" target="_blank" rel="noopener noreferrer nofollow ugc">
+          <ExternalLink size={16}/>{l('查看视频','Watch video','觀看影片')}<span className="clip-host">{hostOf(post.videoUrl)}</span></a>}
         {typeof post.art === 'number' && <div className="article-scene"><Sprite sheet="stories" index={post.art}/></div>}
-        {!!post.images?.length && <div className="post-gallery" data-count={post.images.length}>{post.images.map((url,i) =>
+        {!!photos.length && <div className="post-gallery" data-count={photos.length}>{photos.map(({url,i}) =>
           <button key={i} onClick={() => setLarge(i)}><img src={url} alt={post.title + ' ' + (i+1)}/></button>)}</div>}
         <div className="tag-list">{post.tags?.map(tag => <button key={tag} onClick={() => go('tag',tag)}>#{tag}</button>)}</div>
         <QuickReactions postId={id}/>

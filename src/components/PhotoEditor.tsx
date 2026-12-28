@@ -78,6 +78,12 @@ function CropImage({src,apply,close}:{src:string;apply:(file:Blob)=>Promise<void
   </Sheet>;
 }
 
+export async function commentImage(file:File){
+  if(!accepted.includes(file.type)||!file.size||file.size>(file.type==='image/gif'?5:16)*MiB)throw Error('size');
+  const prepared=await prepare(file);
+  if(prepared.size>5*MiB)throw Error('size');
+  return encode(prepared);
+}
 type Props={images:string[];change:(images:string[])=>void;working:(busy:boolean)=>void;disabled:boolean};
 export function PhotoEditor({images,change,working,disabled}:Props){
   const {l,api}=useHub();

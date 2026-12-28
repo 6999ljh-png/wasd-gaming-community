@@ -24,5 +24,14 @@
   "world": {"label":["玩法","World type","玩法"],"options":{"survival":["生存","Survival","生存"],"endless":["无尽","Endless","無盡"],"wilderness":["荒野","Wilderness","荒野"],"relaxed":["轻松","Relaxed","輕鬆"]}},
   "season": {"label":["开局","Start","開局"],"options":{"new":["新档","New world","新檔"],"old":["续档","Existing world","續檔"]}},
   "identity": {"label":["服务器","Game server","伺服器"],"options":{"cn":["国服","China","國服"],"global":["国际服","Global","國際服"]}},
-  "queue": {"label":["玩法","Playlist","玩法"],"options":{"match":["匹配","Quick match","配對"],"rank":["排位","Ranked","排位"],"duo":["联合狩猎","Duo hunters","聯合狩獵"]}}
+  "queue": {"label":["玩法","Playlist","玩法"],"options":{"match":["匹配","Quick match","配對"],"rank":["排位","Ranked","排位"],"duo":["联合狩猎","Duo hunters","聯合狩獵"]}},
+  "siege": {"label":["对局类型","Playlist","對局類型"],"options":{"quick":["快速对战","Quick match","快速對戰"],"standard":["标准","Standard","標準"],"ranked":["排位","Ranked","排位"]}},
+  "fort": {"label":["玩法","Mode","玩法"],"options":{"build":["建造","Build","建造"],"zero":["零建造","Zero Build","零建造"],"reload":["重载","Reload","重載"],"creative":["创意工坊","Creative","創意工坊"]}},
+  "chess": {"label":["对弈模式","Mode","對弈模式"],"options":{"duo":["双人作战","Double Up","雙人作戰"],"ranked":["排位","Ranked","排位"],"fun":["娱乐模式","Casual","娛樂模式"]}},
+  "egg": {"label":["派对模式","Party mode","派對模式"],"options":{"ranked":["巅峰派对","Ranked","巔峰派對"],"classic":["休闲派对","Casual","休閒派對"],"map":["乐园地图","Custom maps","樂園地圖"]}},
+  "kitchen": {"label":["厨房模式","Kitchen mode","廚房模式"],"options":{"story":["剧情闯关","Story","劇情闖關"],"arcade":["街机合作","Arcade","街機合作"],"versus":["对战","Versus","對戰"],"stars":["四星挑战","Four stars","四星挑戰"]}},
+  "base": {"label":["世界进度","World progress","世界進度"],"options":{"new":["新开世界","New world","新開世界"],"existing":["已有存档","Existing save","已有存檔"],"dedicated":["专用服务器","Dedicated server","專用伺服器"]}},
+  "pal": {"label":["探险目标","Goal","探險目標"],"options":{"build":["建设据点","Build a base","建設據點"],"boss":["挑战首领","Boss fights","挑戰首領"],"hunt":["收集帕鲁","Collect Pals","收集帕魯"]}},
+  "farm": {"label":["农场进度","Farm progress","農場進度"],"options":{"new":["新开农场","New farm","新開農場"],"first":["第一年","Year one","第一年"],"later":["第二年及以后","Year two or later","第二年及以後"]}},
+  "farmplay": {"label":["农场目标","Goal","農場目標"],"options":{"cozy":["休闲种田","Farming","休閒種田"],"mines":["下矿探险","Mining","下礦探險"],"bundle":["社区中心","Community Center","社區中心"],"perfect":["完美度挑战","Perfection","完美度挑戰"]}}
 }

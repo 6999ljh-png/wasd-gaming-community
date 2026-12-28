@@ -15,7 +15,6 @@ import { ForumPage } from './components/ForumPage';
 import { GamePage, GamesPage, LibraryPage } from './components/GamePages';
 import { EventsPage, EventDialog } from './components/EventsPage';
 import { SearchDialog, NotificationsDialog } from './components/Discover';
-import { CreatePostDialog } from './components/CreatePostDialog';
 import { ShareProfileDialog } from './components/ShareProfileDialog';
 import { EditProfileDialog } from './components/EditProfileDialog';
 import { FriendChatDialog } from './components/FriendChatDialog';
@@ -24,7 +23,7 @@ import { SquadPage,SquadDock } from './components/Squads';
 import { RandomMatchDialog } from './components/RandomMatchDialog';
 import { SecurityReminder } from './components/AccountGuard';
 import { AuthDialog } from './components/AuthDialog';
-import { Blank,Spinner } from './components/Surface';
+import { Blank,Sheet,Spinner } from './components/Surface';
 import './styles/community.css';
 import './styles/hub.css';
 import './styles/sections.css';
@@ -35,6 +34,7 @@ import './styles/squads.css';
 import './styles/social.css';
 import './styles/growth.css';
 
+const CreatePostDialog=lazy(()=>import('./components/CreatePostDialog').then(m=>({default:m.CreatePostDialog})));
 const GrowthPage=lazy(()=>import('./components/GrowthPage').then(m=>({default:m.GrowthPage})));
 const ModerationPage=lazy(()=>import('./components/ModerationPage').then(m=>({default:m.ModerationPage})));
 const PrivacyPage=lazy(()=>import('./components/PrivacyPage').then(m=>({default:m.PrivacyPage})));
@@ -80,11 +80,18 @@ function Content() {
 }
 
 function Dialogs() {
-  const { modal, close, user } = useHub();
+  const { modal, close, user, l } = useHub();
   switch (modal) {
     case 'auth': case 'signup': return user?null:<AuthDialog key={modal}/>;
     case 'search': return <SearchDialog/>;
-    case 'submit': return <CreatePostDialog/>;
+    case 'submit': return <RouteBoundary fallback={
+      <Sheet title={l('编辑器未能加载','Editor unavailable','編輯器無法載入')} onClose={close}>
+        <button className="btn soft" onClick={()=>location.reload()}><RefreshCw size={16}/>{l('重新加载','Reload','重新載入')}</button>
+      </Sheet>}>
+      <Suspense fallback={<div className="toast" role="status"><Spinner/>{l('打开编辑器…','Opening editor…','開啟編輯器…')}</div>}>
+        <CreatePostDialog/>
+      </Suspense>
+    </RouteBoundary>;
     case 'edit': return <EditProfileDialog/>;
     case 'share': return <ShareProfileDialog/>;
     case 'notifications': return <NotificationsDialog/>;

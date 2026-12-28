@@ -1,3 +1,4 @@
+import {mountCuration} from './curation.mjs';
 import {chatVisible} from './squad-state.mjs';
 import { mountOperations } from './operations.mjs';
 import { mountChecks, pendingChecks } from './screen.mjs';
@@ -29,9 +30,10 @@ const expiry=async c=>{
 async function evidenceFor(db,uid,kind,target,room) {
   switch(kind) {
     case 'player':return first(db,"SELECT id AS subject,name||' · '||bio AS evidence FROM players WHERE id=?",target);
-    case 'post':return first(db,`SELECT author AS subject,title||char(10)||content||char(10)||video AS evidence,
-      images AS attachments FROM posts WHERE id=?`,target);
-    case 'comment':return first(db,'SELECT author AS subject,content AS evidence,post AS context FROM comments WHERE id=?',target);
+    case 'post':return first(db,`SELECT author AS subject,title||char(10)||content||char(10)||video||CASE WHEN poll<>'' THEN char(10)||poll ELSE '' END AS evidence,
+      CASE WHEN video LIKE '/media/%.mp4' THEN json_insert(images,'$[#]',video) ELSE images END AS attachments FROM posts WHERE id=?`,target);
+    case 'comment':return first(db,`SELECT author AS subject,content AS evidence,post AS context,
+      CASE WHEN image<>'' THEN json_array(image) ELSE '[]' END AS attachments FROM comments WHERE id=?`,target);
     case 'event':return first(db,`SELECT host AS subject,title||char(10)||description AS evidence FROM events WHERE id=?`,target);
     case 'dm': {
       requireThat(isId(target));
@@ -64,7 +66,7 @@ async function report(c) {
   const r=await first(db,`INSERT OR IGNORE INTO reports
     (id,reporter,subject,kind,target,reason,note,evidence,attachments,context,created)
     VALUES(?,?,?,?,?,?,?,?,?,?,?) RETURNING id`,
-    ticket,uid,row.subject,kind,target,reason,clean(note,300,true),row.evidence.slice(0,7200),
+    ticket,uid,row.subject,kind,target,reason,clean(note,300,true),row.evidence.slice(0,24000),
     row.attachments||'[]',row.context||'',now);
   requireThat(r,409);
   return c.json({id:r.id});
@@ -202,7 +204,7 @@ async function decide(c) {
     const seats=results.flatMap(r=>r.results).map(r=>r.player).filter(Boolean);
     if(seats.length)signal(c,'match',...seats);
   }
-  if(ticket?.kind==='post'&&(remove||action==='remove'))await collectImages(c.env);
+  if(['post','comment'].includes(ticket?.kind)&&(remove||action==='remove'))await collectImages(c.env);
   return c.json({success:true});
 }
 
@@ -235,6 +237,7 @@ export function mountModeration(app) {
     await next();
   });
   mountOperations(app);
+  mountCuration(app,unlocked);
   mountChecks(app,unlocked);
   app.get('/admin/queue',dashboard);
   app.post('/admin/appeals',reviewAppeal(unlocked,owner));

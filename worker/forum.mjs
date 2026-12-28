@@ -1,3 +1,5 @@
+import {mountDiscovery} from './curation.mjs';
+import {mountPolls,pollCopy,summary} from './polls.mjs';
 import {shortenUnused} from './drafts.mjs';
 import {mountRallies,rallyInsert,rallyCards} from './rallies.mjs';
 import {pair,visibleTo} from './social.mjs';
@@ -5,7 +7,7 @@ import {mountComments} from './comments.mjs';
 import { indexPost, pageOfPosts } from './post-search.mjs';
 import { publishChecked } from './screen.mjs';
 import { signal } from './live.mjs';
-import { author, body, clean, first, hash, id, isId, iso, member, ownMedia, rate, requireThat, rows, run, stmt } from './db.mjs';
+import { author, body, clean, clipPath, first, hash, id, isId, iso, mediaPaths, member, ownMedia, rate, requireThat, rows, run, stmt } from './db.mjs';
 
 import { verifyHuman } from './challenge.mjs';
 import { collectImages, deletePost, publishImages,retireReplaced } from './images.mjs';
@@ -13,6 +15,7 @@ const selection=`t.*,p.name,p.avatar,
   CASE WHEN t.mentioned IS NOT NULL THEN (SELECT m.name FROM players m
     JOIN friends f ON f.a=min(t.author,m.id) AND f.b=max(t.author,m.id) WHERE m.id=t.mentioned) END AS mention_name,
   EXISTS(SELECT 1 FROM rallies r WHERE r.post=t.id) AS planned,
+  CASE WHEN t.poll<>'' THEN (SELECT count(*) FROM poll_votes WHERE post=t.id) END AS voters,
   (SELECT count(*) FROM comments WHERE post=t.id) AS comments,
   (SELECT count(*) FROM votes WHERE post=t.id AND vote=1) AS likes,
   (SELECT count(*) FROM votes WHERE post=t.id AND vote=-1) AS dislikes,
@@ -22,6 +25,8 @@ const selection=`t.*,p.name,p.avatar,
 const articles='SELECT '+selection;
 function post(row,uid) {
   return {id:row.id,author:author(row),userId:row.author,type:row.category,gameName:row.game,
+    ...(row.poll&&{poll:summary(row)}),...(row.featured&&{featured:true}),
+    ...(row.profile_pin&&{profilePinned:true}),...(row.pinned_until>Date.now()&&{pinnedUntil:row.pinned_until}),
     ...(row.mention_name&&(uid===row.author||uid===row.mentioned)&&{mention:{id:row.mentioned,name:row.mention_name}}),
     ...(row.planned&&{planned:true}),...(row.auto_title&&{autoTitle:true}),title:row.title,content:row.content,images:JSON.parse(row.images),tags:JSON.parse(row.tags),
     videoUrl:row.video,createdAt:iso(row.created),...(row.edited&&{editedAt:iso(row.edited)}),views:row.views,comments:row.comments,
@@ -31,14 +36,17 @@ const notify=`INSERT INTO notices(recipient,actor,target,kind,body,created)
   SELECT author,?,id,?,?,? FROM posts WHERE id=? AND author<>? `;
 const emojis=['👍','😂','😭','🔥','💯','👏'];
 
-function postCopy(input,category,game,images,video,planned){
-  const content=clean(input.content??'',5000,true);
+function postCopy(input,category,game,images,video,planned,poll){
+  const content=clean(input.content??'',category==='guide'?20000:5000,true);
   const title=clean(input.title??'',100,true);
   requireThat(['team','discussion','guide','highlight'].includes(category));
   requireThat(category!=='guide'||(title&&content));
-  requireThat(content||images.length||video||planned);
-  requireThat(!video||(URL.canParse(video)&&new URL(video).protocol==='https:'));
-  const fallback=planned?game+' · 找搭子':
+  requireThat(content||images.length||video||planned||poll);
+  if(video&&!clipPath(video)){
+    const target=URL.canParse(video)?new URL(video):null;
+    requireThat(target?.protocol==='https:'&&!target.username&&!target.password);
+  }
+  const fallback=poll?poll.question:planned?game+' · 找搭子':
     Array.from(content.split('\n')[0]).slice(0,45).join('')||[game,video?'视频分享':'图片分享'].filter(Boolean).join(' · ');
   return {title:title||fallback,auto:+!title,content};
 }
@@ -51,6 +59,8 @@ export function mountForum(app) {
     await next();
   });
   mountRallies(app);
+  mountPolls(app);
+  mountDiscovery(app);
   app.get('/posts',c=>pageOfPosts(c,selection,post));
   app.get('/forum/counts',async c=>{
     const uid=c.get('user')||'';
@@ -75,7 +85,7 @@ export function mountForum(app) {
     // A retry of the exact same publish can use a new challenge token. A
     // changed draft from another device must stay in the editor instead.
     const digest=nonce?await hash(JSON.stringify([ref?.revision,data.title,data.content,data.type,data.gameName,
-      data.images,data.tags,data.videoUrl,data.mention,data.rally])):null;
+      data.images,data.tags,data.videoUrl,data.mention,data.rally,...(data.poll?[data.poll]:[])])):null;
     // Recover a response lost after the publish batch without duplicating a
     // post, media or notifications. The key is scoped to this author.
     if(nonce){
@@ -93,8 +103,9 @@ export function mountForum(app) {
     const video=clean(data.videoUrl??'',2048,true),category=data.type||'discussion';
     requireThat(Array.isArray(data.tags??[]) && (data.tags??[]).length<=5);
     const tags=[...new Set((data.tags??[]).map(t=>clean(t,20)))],images=data.images??[];
-    await ownMedia(db,uid,images);
-    const {title,content,auto}=postCopy(data,category,game,images,video,!!data.rally);
+    await ownMedia(db,uid,images,video);
+    const poll=pollCopy(data.poll),paths=mediaPaths(images,video);
+    const {title,content,auto}=postCopy(data,category,game,images,video,!!data.rally,poll);
     const peer=data.mention??null;
     if(peer!==null){
       requireThat(isId(peer)&&peer!==uid);
@@ -103,18 +114,19 @@ export function mountForum(app) {
     const recent=await rate(db,'posts/'+uid,6);
     if(recent>2||data.turnstile)await verifyHuman(c,data.turnstile,'post');
     const key='post:'+id();
-    const work=await publishChecked(c,'post',[title,content,game,video,...tags],[
-      stmt(db,`INSERT INTO posts(id,author,category,game,title,content,images,tags,video,created,search_ready,auto_title,mentioned,studio_key,studio_digest)
+    const work=await publishChecked(c,'post',[title,content,game,video,...tags,...(poll?[poll.question,...poll.options]:[])],[
+      stmt(db,`INSERT INTO posts(id,author,category,game,title,content,images,tags,video,created,search_ready,auto_title,mentioned,studio_key,studio_digest,poll,poll_until)
         VALUES(?,?,?,?,?,?,CASE WHEN
           (? IS NULL OR EXISTS(SELECT 1 FROM post_drafts WHERE id=? AND player=? AND revision=? AND expires>?))
           AND (? IS NULL OR EXISTS(SELECT 1 FROM friends WHERE a=? AND b=?))
           AND (SELECT count(*) FROM uploads WHERE player=? AND path IN
-          (SELECT value FROM json_each(?)))=? THEN ? END,?,?,?,1,?,?,?,?)`,key,uid,category,game,title,content,
+          (SELECT value FROM json_each(?)))=? THEN ? END,?,?,?,1,?,?,?,?,?,?)`,key,uid,category,game,title,content,
         ref?.id??null,ref?.id??null,uid,ref?.revision??0,Date.now(),peer,...pair(uid,peer||''),uid,
-        JSON.stringify(images),new Set(images).size,JSON.stringify(images),JSON.stringify(tags),video,Date.now(),auto,peer,nonce,digest),
+        JSON.stringify(paths),new Set(paths).size,JSON.stringify(images),JSON.stringify(tags),video,Date.now(),auto,peer,nonce,digest,
+        poll?JSON.stringify(poll):'',poll?Date.now()+poll.hours*3600000:0),
       ...(ref?[stmt(db,'DELETE FROM post_drafts WHERE id=? AND player=? AND revision=?',ref.id,uid,ref.revision)]:[]),
       indexPost(db,key),
-      publishImages(db,images),
+      publishImages(db,paths),
       ...(ref?[shortenUnused(db,uid)]:[]),
       ...(data.rally?[rallyInsert(db,key,category,game,data.rally)]:[]),
       ...(peer?[stmt(db,`INSERT INTO notices(recipient,actor,target,kind,body,created)
@@ -138,7 +150,7 @@ export function mountForum(app) {
     requireThat(Array.isArray(data.tags)&&data.tags.length<=5);
     const tags=[...new Set(data.tags.map(t=>clean(t,20)))];
     requireThat(data.revision===null||typeof data.revision==='string');
-    const previous=await first(db,'SELECT author,game,category,video,images,edited,EXISTS(SELECT 1 FROM rallies WHERE post=posts.id) AS planned FROM posts WHERE id=?',key);
+    const previous=await first(db,'SELECT author,game,category,video,images,poll,edited,EXISTS(SELECT 1 FROM rallies WHERE post=posts.id) AS planned FROM posts WHERE id=?',key);
     requireThat(previous?.author===uid,403);
     requireThat((previous.edited?iso(previous.edited):null)===data.revision,409);
     const now=Math.max(Date.now(),(previous.edited||0)+1);
@@ -150,25 +162,29 @@ export function mountForum(app) {
     const media=data.attachments;
     const images=media?media.images:JSON.parse(previous.images);
     const video=media?clean(media.videoUrl??'',2048,true):previous.video;
-    if(media)await ownMedia(db,uid,images);
-    const {title,content,auto}=postCopy(data,category,game,images,video,previous.planned);
+    if(media)await ownMedia(db,uid,images,video);
+    requireThat(data.poll===undefined,409);
+    const poll=previous.poll?JSON.parse(previous.poll):null;
+    const {title,content,auto}=postCopy(data,category,game,images,video,previous.planned,poll);
+    const paths=mediaPaths(images,video),owned=JSON.stringify(paths);
+    const oldPaths=JSON.stringify(mediaPaths(JSON.parse(previous.images),previous.video));
     const encoded=JSON.stringify(images);
     const edits=await publishChecked(c,'post',[title,content,game,video,...tags],[
-      stmt(db,`UPDATE posts SET title=?,auto_title=?,content=?,tags=?,edited=?,search_ready=1,category=?,game=?,video=?,
+      stmt(db,`UPDATE posts SET title=?,auto_title=?,content=?,tags=?,edited=?,featured=0,pinned_until=0,search_ready=1,category=?,game=?,video=?,
           images=CASE WHEN (SELECT count(*) FROM uploads WHERE player=? AND path IN (SELECT value FROM json_each(?)))=? THEN ? END
         WHERE id=? AND author=? AND edited IS ?
           AND (?=0 OR NOT EXISTS(SELECT 1 FROM squads WHERE recruit_post=posts.id)) RETURNING id`,
-        title,auto,content,JSON.stringify(tags),now,category,game,video,uid,encoded,new Set(images).size,encoded,
+        title,auto,content,JSON.stringify(tags),now,category,game,video,uid,owned,new Set(paths).size,encoded,
         key,uid,previous.edited,+changed),
-      stmt(db,'DELETE FROM draft_images WHERE changes()>0 AND path IN (SELECT value FROM json_each(?))',encoded),
-      ...retireReplaced(db,uid,previous.images),
+      stmt(db,'DELETE FROM draft_images WHERE changes()>0 AND path IN (SELECT value FROM json_each(?))',owned),
+      ...retireReplaced(db,uid,oldPaths),
       stmt(db,'DELETE FROM post_search WHERE post=?',key),
       indexPost(db,key),
       stmt(db,articles+'WHERE t.id=?',uid,key)
     ],key);
     const next=edits.at(-1);
     requireThat(edits[0].results.length&&next.results.length,409);
-    if(media&&previous.images!==encoded)await collectImages(c.env);
+    if(media&&oldPaths!==owned)await collectImages(c.env);
     signal(c,'community',uid);
     return c.json({post:post(next.results[0],uid)});
   });

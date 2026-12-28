@@ -58,7 +58,7 @@ test('a damaged or misbound archive, unknown application table or missing migrat
   assert.equal(store.size,1);
 });
 
-for(const count of [12,16,20,21])test(`a ${count}-migration database can be cloned and upgraded without changing its original history`,async()=>{
+for(const count of [12,16,20,21,23])test(`a ${count}-migration database can be cloned and upgraded without changing its original history`,async()=>{
   const {env}=await vaultFixture();
   env.DB=bindings({empty:true}).DB;
   await migrate(env.DB,plan.slice(0,count));
@@ -203,7 +203,7 @@ test('game wishes, draft revisions and scheduled seats restore with the right ow
   const {env}=await vaultFixture(),a=visitor(env),b=visitor(env);
   const {id}=await a.ask('/session/signup',credentials);
   const guest=await b.ask('/session/signup',{...credentials,email:'peer9',name:'Peer'});
-  await a.ask('/games/wishes',{title:'胡闹厨房 2',support:true});
+  await a.ask('/games/wishes',{title:'深岩银河',support:true});
   const draft={game:'itt',content:'尚未发布',type:'team'};
   const {ref}=await a.ask('/drafts',{draft});
   await a.ask('/drafts',{draft,ref});
@@ -225,5 +225,36 @@ test('game wishes, draft revisions and scheduled seats restore with the right ow
   assert.equal(row('SELECT author FROM posts WHERE studio_digest IS NOT NULL').author,id);
   assert.equal(row('SELECT COUNT(*) AS n FROM sessions').n,0);
   assert.equal(row('SELECT COUNT(*) AS n FROM squad_members').n,0);
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+
+test('forum restore keeps private ballots, voting deadlines, pins, clips, replies and searchable choices',async()=>{
+  const {env}=await vaultFixture();
+  const {visitor:player}=await import('./visitor.mjs');
+  const a=await player(env).signup('Archive owner'),b=await player(env).signup('Archive voter');
+  const clip='/media/'+crypto.randomUUID()+'.mp4',image='/media/'+crypto.randomUUID()+'.jpg';
+  env.DB.db.prepare('INSERT INTO uploads(path,player,created,clip_bytes) VALUES(?,?,1,2048),(?,?,1,0)').run(clip,a.id,image,b.id);
+  const poll={hours:72,question:'周末开荒投票',options:['轻松种田','加入探险团'],multiple:false};
+  const {post}=await a.ask('/posts',{poll,videoUrl:clip});
+  const endpoint='/posts/'+post.id;
+  await a.ask(endpoint+'/profile-pin',{},200,'PUT');
+  await b.ask(endpoint+'/poll',{choices:[1]},200,'PUT');
+  const {comment}=await b.ask(endpoint+'/comments',{image,content:'赞同'});
+  await a.ask('/comments/'+comment.id+'/pin',{},200,'PUT');
+  await archive(env,'manual','1'.repeat(40));
+  const target=bindings({empty:true});
+  await restoreEmpty(env,target.DB,(await latestArchive(env)).key,plan);
+  const db=target.DB.db;
+  const restored=player(target),detail=(await restored.ask(endpoint)).post;
+  assert.equal(detail.videoUrl,clip);assert.equal(detail.poll.ends,post.poll.ends);assert(detail.profilePinned);
+  assert.equal((await restored.ask('/posts?query='+encodeURIComponent(poll.options[1]))).posts[0].id,post.id);
+  const ballot=(await restored.ask(endpoint+'/poll')).poll;
+  assert.deepEqual(ballot.counts,[0,1]);assert.deepEqual(ballot.mine,[]);
+  assert.equal(db.prepare('SELECT player FROM poll_votes').get().player,b.id);
+  const [item]=(await restored.ask(endpoint+'/comments')).comments;
+  assert.equal(item.image,image);assert(item.pinned);
+  assert.equal(db.prepare('SELECT player FROM uploads WHERE in_comments=1').get().player,b.id);
+  assert.equal(db.prepare('SELECT player FROM uploads WHERE clip_bytes=2048').get().player,a.id);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sessions').get().n,0);
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
 });

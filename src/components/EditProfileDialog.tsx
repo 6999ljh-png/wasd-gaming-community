@@ -67,7 +67,7 @@ export function EditProfileDialog() {
     } catch(err) { setFailure(contentProblem(err,l)||errorText); }
     finally { setBusy(false); }
   }
-  const presets = [...games.map(g => [GAME_ID_MAPPING[g.id],gameTitle(g,language)]),['fortnite','Fortnite']];
+  const presets = games.map(g => [GAME_ID_MAPPING[g.id],gameTitle(g,language)]);
   return <Sheet title={t('personal.editProfile')} onClose={() => { if (!busy) close(); }}>
     <form className="stack" onSubmit={update}>
       <div className="profile-photo">

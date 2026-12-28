@@ -1,3 +1,4 @@
+import {clipLimit} from './clip.mjs';
 import {mountDrafts} from './drafts.mjs';
 import {mountGameHubs} from './game-hubs.mjs';
 import {mountGrowth} from './growth.mjs';
@@ -49,14 +50,20 @@ app.use('*',async(c,next)=>{
   }
   if(!['HEAD','GET'].includes(c.req.method)) {
     requireThat(!!origin || c.req.header('sec-fetch-site')==='same-origin',403);
-    if(c.req.method!=='DELETE') requireThat(/^application\/json\b/i.test(c.req.header('content-type')||''),415);
+    if(c.req.method!=='DELETE') {
+      const type=c.req.header('content-type')||'';
+      const clip=c.req.method==='POST'&&c.req.path==='/api/1/upload/clip';
+      requireThat(clip?/^video\/mp4(?:;|$)/i.test(type):/^application\/json\b/i.test(type),415);
+    }
   }
   c.header('Cache-Control','private, no-store');
   c.header('X-Content-Type-Options','nosniff');
   await next();
 });
 app.use('*',async(c,next)=>{
-  const maxSize=c.req.path.startsWith('/api/1/upload/') ? 7*1024*1024 : 48*1024;
+  const maxSize=c.req.path==='/api/1/upload/clip'?clipLimit:
+    c.req.path.startsWith('/api/1/upload/')?7*1024*1024:
+    /^\/api\/1\/(?:posts(?:\/[^/]+)?|drafts)$/.test(c.req.path)?144*1024:48*1024;
   return bodyLimit({maxSize,onError:ctx=>ctx.json({error:413},413)})(c,next);
 });
 app.get('/health',async c=>{

@@ -14,6 +14,7 @@ export type Author = Pick<Player,'id'|'name'|'avatar'|'level'>;
 export type Post = {
   id: string; title: string; content: string; userId: string; author: Author | null; type: string;
   gameName: string; likes: number; dislikes: number; likedBy: string[]; dislikedBy: string[]; views: number;
+  poll?:import('../utils/poll').PollSummary;pinnedUntil?:number;featured?:boolean;profilePinned?:boolean;
   planned?:boolean;rally?:RallyCard;autoTitle?:boolean;mention?:{id:string;name:string};
   recruitment?:{members:number;capacity:number}; images: string[]; videoUrl?: string; tags: string[]; createdAt: string; editedAt?:string; comments: number; art?: number;
 };

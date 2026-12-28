@@ -87,7 +87,8 @@ export function GameDirectory(){
   },[api,user?.id]);
   const filters=[['',l('全部','All','全部')],['pc','PC'],['phone',l('手游','Mobile','手遊')],['console',l('主机','Console','主機')]];
   const styles=[['',l('所有玩法','All genres','所有玩法')],['射击',l('射击','Shooter','射擊')],['竞技',l('竞技','Competitive','競技')],
-    ['合作',l('合作','Co-op','合作')],['生存',l('生存','Survival','生存')],['冒险',l('冒险','Adventure','冒險')],['MOBA','MOBA']];
+    ['合作',l('合作','Co-op','合作')],['生存',l('生存','Survival','生存')],['冒险',l('冒险','Adventure','冒險')],['动作',l('动作','Action','動作')],
+    ['策略',l('策略','Strategy','策略')],['模拟',l('模拟','Simulation','模擬')],['派对',l('派对','Party','派對')],['MOBA','MOBA']];
   const found=ordered.filter(g=>gameMatches(g,search)&&(!platform||g.platform.some(p=>platform==='console'?!['pc','phone'].includes(p):p===platform))
     &&(!type||g.tags.includes(type)||g.genre===type));
   return <div className="main-column directory">

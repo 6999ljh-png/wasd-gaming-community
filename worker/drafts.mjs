@@ -1,4 +1,5 @@
-import {body,clean,id,isId,member,ownMedia,rate,requireThat,rows,stmt,games} from './db.mjs';
+import {pollCopy} from './polls.mjs';
+import {mediaPaths,body,clean,id,isId,member,ownMedia,rate,requireThat,rows,stmt,games} from './db.mjs';
 import {regions} from './seats.mjs';
 import {rulesFor,maxTeam} from './game-rules.mjs';
 const lifetime=30*86400000;
@@ -11,9 +12,10 @@ async function sanitize(db,uid,data){
   requireThat(game===''||games.includes(game));
   requireThat(mention===''||isId(mention));
   requireThat(['discussion','team','highlight','guide'].includes(type));
-  await ownMedia(db,uid,images);
-  const value={game,type,images,mention,title:text('title',100),content:text('content',5000),
-    tags:text('tags',140),videoUrl:text('videoUrl',2048)};
+  const poll=pollCopy(data.poll,true);
+  await ownMedia(db,uid,images,data.videoUrl);
+  const value={game,type,images,mention,title:text('title',100),content:text('content',type==='guide'?20000:5000),
+    tags:text('tags',140),videoUrl:text('videoUrl',2048),...(poll&&{poll})};
   if(type==='team'&&game&&plan){
     const {capacity,region,mode,starts=null,requireMic,approval,mic}=plan;
     requireThat(!plan.rules?.lane&&!plan.rules?.naraka);
@@ -22,7 +24,7 @@ async function sanitize(db,uid,data){
       &&(starts===null||Number.isSafeInteger(starts)&&starts>0&&starts<8640000000000000));
     value.plan={capacity,region,mode,starts,requireMic,approval,mic,rules:JSON.parse(rulesFor(game,plan.rules))};
   }
-  requireThat(value.title||value.content||value.images.length||value.videoUrl||value.tags||value.plan);
+  requireThat(value.title||value.content||value.images.length||value.videoUrl||value.tags||value.plan||poll);
   return value;
 }
 // Pictures removed from a saved draft revert to the temporary upload
@@ -46,7 +48,7 @@ export function mountDrafts(app){
     requireThat(!ref||isId(ref.id)&&Number.isSafeInteger(ref.revision));
     await rate(db,'draft/'+uid,25);
     const value=await sanitize(db,uid,draft);
-    const payload=JSON.stringify(value),expires=now+lifetime,paths=JSON.stringify(value.images);
+    const payload=JSON.stringify(value),expires=now+lifetime,paths=JSON.stringify(mediaPaths(value.images,value.videoUrl));
     const [_,write]=await db.batch([
       stmt(db,'DELETE FROM post_drafts WHERE id IN (SELECT id FROM post_drafts WHERE expires<=? LIMIT 50)',now),
       ref?stmt(db,`UPDATE post_drafts SET payload=?,revision=revision+1,saved=?,expires=?
