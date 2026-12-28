@@ -230,6 +230,7 @@ function JoinListing({entry,server,unavailable,close,reload}:{
 }
 
 export function DuoBoard(){
+  const {squad}=useCommunity();
   const {user,open,go,id,l,modal}=useHub();
   const {duo,recruit,active,current,outgoing,showInvites,showMatch}=useTeam();
   const [filters,setFilters]=useState<Filters>(()=>({...all,game:gameFor(id)?.id||''}));
@@ -239,13 +240,13 @@ export function DuoBoard(){
   const filtered=!!(filters.game||filters.mode||filters.mic||filters.region!=='any');
   const items=page?.listings||[];
   const listed=duo.match.status==='searching'&&duo.match.listed;
-  const idle=!active&&!outgoing;
+  const idle=!active&&!outgoing&&!squad;
   const launch=()=>recruit({
     ...(filters.game&&{game:filters.game}),...(filters.mode&&{mode:filters.mode}),
     ...(filters.region!=='any'&&{region:filters.region}),
   });
-  const returnLabel=active?l('返回双排','Return to duo','返回雙排'):l('查看邀请','View invite','查看邀請');
-  const back=()=>active?showMatch(current?.ticketId):showInvites();
+  const returnLabel=squad?l('返回小队','My squad','返回小隊'):active?l('返回双排','Return to duo','返回雙排'):l('查看邀请','View invite','查看邀請');
+  const back=()=>squad?go('squads'):active?showMatch(current?.ticketId):showInvites();
   const label=l('刷新招募','Refresh listings','重新整理招募');
   return <div className="board-page">
     <div className="page-title">
@@ -258,6 +259,10 @@ export function DuoBoard(){
       {user&&(!idle?<button className="btn solid" onClick={back}><Gamepad2 size={17}/>{returnLabel}</button>:
         !muted&&<button className="btn solid board-create" onClick={launch}><Plus size={18}/>{l('发布招募','Post a duo','發布招募')}</button>)}
     </div>
+    <nav className="squad-tabs">
+      <button aria-current="page"><UsersRound size={16}/>{l('双排','Duos','雙排')}</button>
+      <button onClick={()=>go('squads',filters.game)}><Gamepad2 size={16}/>{l('多人组队','Squads','多人組隊')}<small>3–5</small></button>
+    </nav>
     {!user?<section className="pane board-blank">
       <div className="board-beacon"><LockKeyhole size={27}/></div>
       <h2>{l('登录后查看招募','Sign in to see open duos','登入後查看招募')}</h2>

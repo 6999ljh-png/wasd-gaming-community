@@ -1,3 +1,5 @@
+import {compatible,mountFeedback} from './feedback.mjs';
+import { clearSquads } from './squad-state.mjs';
 import { mountRecent, rememberPair, recentWindow } from './recent.mjs';
 import { signal } from './live.mjs';
 import { clearStale, validateSearch } from './seats.mjs';
@@ -15,7 +17,7 @@ const claim=`WITH me AS MATERIALIZED (
     SELECT * FROM seats WHERE player=? AND ticket=? AND room IS NULL
   ), candidate AS MATERIALIZED (
     SELECT s.player FROM me JOIN seats s ON s.game=me.game AND s.mode=me.mode AND s.room IS NULL
-    WHERE s.player<>me.player AND ${visibleTo('s.player')}
+    WHERE s.player<>me.player AND ${visibleTo('s.player')} AND ${compatible('me.player','s.player')}
       AND (s.region=me.region OR s.region='any' OR me.region='any')
       AND (s.mic=me.mic OR (s.same_mic=0 AND me.same_mic=0))
       AND (s.skill=0 OR me.skill=0 OR s.skill=me.skill OR
@@ -23,12 +25,16 @@ const claim=`WITH me AS MATERIALIZED (
       AND NOT EXISTS(SELECT 1 FROM restrictions WHERE player=s.player AND kind='ban' AND expires>?)
     ORDER BY CASE WHEN s.joined<=? THEN s.joined END IS NULL, CASE WHEN s.joined<=? THEN s.joined END,
       CASE WHEN me.skill=0 THEN 0 WHEN s.skill=0 THEN 4 ELSE abs(s.skill-me.skill) END,
+      (me.language<>'any' AND s.language=me.language) DESC,
+      ((me.style='guide' AND s.style='learn') OR (me.style='learn' AND s.style='guide') OR
+        (me.style IN ('focus','relaxed') AND me.style=s.style)) DESC,
       (s.region=me.region) DESC, (s.mic=me.mic) DESC, s.joined, s.player LIMIT 1
   ) UPDATE seats SET room=?,deadline=?,listing=NULL,listed_by=NULL WHERE room IS NULL AND EXISTS(SELECT 1 FROM candidate)
     AND player IN (SELECT player FROM me UNION ALL SELECT player FROM candidate) RETURNING player`;
 
 export function mountMatch(app) {
   mountRecent(app);
+  mountFeedback(app);
   mountBoard(app);
   const handle = action => async c => {
     const db=c.env.DB, uid=member(c), now=Date.now();
@@ -59,22 +65,26 @@ export function mountMatch(app) {
     }
     let joined=-1;
     if(action==='join') {
-      const {game,mode,mic,region='any',skill=0,sameMic=false,listed=false}=input;
+      const {game,mode,mic,region='any',skill=0,sameMic=false,listed=false,style='any',language='any'}=input;
       validateSearch(input);
       await allowListing(c,listed);
+      commands.push(...clearSquads(db,now));
       joined=commands.length;
-      commands.push(sql(`INSERT OR IGNORE INTO seats(player,ticket,game,mode,mic,joined,heartbeat,region,skill,same_mic,listing,listed_by)
-        SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM closed_seats WHERE ticket=?)
+      commands.push(sql(`INSERT OR IGNORE INTO seats(player,ticket,game,mode,mic,joined,heartbeat,region,skill,same_mic,style,language,listing,listed_by)
+        SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM closed_seats WHERE ticket=?)
           AND NOT EXISTS(SELECT 1 FROM restrictions WHERE player=? AND (kind='ban' OR ?=1) AND expires>?)
+          AND NOT EXISTS(SELECT 1 FROM squad_members WHERE player=?)
           AND NOT EXISTS(SELECT 1 FROM duo_invites WHERE sender=? AND expires>?)
           AND EXISTS(SELECT 1 FROM sessions WHERE token_hash=? AND player=? AND expires>?)`,
-        uid,ticket,game,mode,+mic,now,now,region,skill,+sameMic,listed?id():null,listed?c.get('token'):null,
-        ticket,uid,+listed,now,uid,now,c.get('token'),uid,now));
+        uid,ticket,game,mode,+mic,now,now,region,skill,+sameMic,style,language,listed?id():null,listed?c.get('token'):null,
+        ticket,uid,+listed,now,uid,uid,now,c.get('token'),uid,now));
       // Choosing the public queue withdraws outstanding incoming requests.
-      commands.push(sql(`DELETE FROM duo_invites WHERE recipient=? AND changes()>0 RETURNING sender`,uid));
+      commands.push(sql(`DELETE FROM duo_invites WHERE recipient=? AND changes()>0 RETURNING sender`,uid),
+        sql(`DELETE FROM squad_invites WHERE recipient=? AND EXISTS (
+          SELECT 1 FROM seats WHERE player=? AND ticket=?) RETURNING sender`,uid,uid,ticket));
     }
     const pairing=action==='join'||action==='status'?commands.length:-1;
-    if(pairing!==-1)commands.push(sql(claim,uid,ticket,uid,uid,now-12000,now-30000,now,now-60000,now-60000,id(),now+60000));
+    if(pairing!==-1)commands.push(sql(claim,uid,ticket,uid,uid,now,now-12000,now-30000,now,now-60000,now-60000,id(),now+60000));
     if (action==='ready' || action==='message') requireThat(isId(match));
     const updateIndex=commands.length;
     if(action==='listing'){
@@ -123,6 +133,7 @@ export function mountMatch(app) {
             SELECT 1 FROM sessions WHERE token_hash=s.listed_by AND player=s.player AND expires>?
           ) ELSE 0 END AS listed,
           o.ready AS other_ready,o.mic AS other_mic,o.skill AS other_skill,o.region AS other_region,
+          o.style AS other_style,o.language AS other_language,
           CASE WHEN s.ready=1 AND o.ready=1 THEN o.tag END AS other_tag,
           CASE WHEN s.ready=1 AND o.ready=1 AND s.keep_recent=1 AND o.keep_recent=1 THEN EXISTS(
             SELECT 1 FROM recent_teammates r WHERE r.player=s.player AND r.peer=o.player
@@ -136,7 +147,7 @@ export function mountMatch(app) {
     );
     const results=await db.batch(commands);
     if(joined!==-1&&results[joined].meta.changes) {
-      signal(c,'party',uid,...results[joined+1].results.map(row=>row.sender));
+      signal(c,'party',uid,...results.slice(joined+1,joined+3).flatMap(r=>r.results.map(row=>row.sender)));
     }
     const current=results.at(-2).results[0];
     if (!current) {
@@ -149,14 +160,17 @@ export function mountMatch(app) {
     }
     if(action==='ready'||action==='message') requireThat(current.room===match,409);
     const settings={ticketId:ticket,game:current.game,mode:current.mode,mic:!!current.mic,serverTime:now,
-      region:current.region,skill:current.skill,sameMic:!!current.same_mic};
+      region:current.region,skill:current.skill,sameMic:!!current.same_mic,
+      ...(current.style!=='any'&&{style:current.style}),...(current.language!=='any'&&{language:current.language})};
     if(!current.room) return c.json({...settings,status:'searching',startedAt:iso(current.joined),listed:!!current.listed});
     requireThat(current.peer,409);
     const changed=pairing!==-1?results[pairing].results.length:results[updateIndex].meta.changes;
     if(changed)signal(c,'match',current.peer);
     if(action==='ready'&&results[updateIndex+2].meta.changes)signal(c,'friends',uid,current.peer);
     const opponent={id:current.peer,name:current.name,avatar:current.avatar,
-      mic:!!current.other_mic,ready:!!current.other_ready,skill:current.other_skill,region:current.other_region};
+      mic:!!current.other_mic,ready:!!current.other_ready,skill:current.other_skill,region:current.other_region,
+      ...(current.other_style!=='any'&&{style:current.other_style}),
+      ...(current.other_language!=='any'&&{language:current.other_language})};
     if(current.ready && current.other_ready) opponent.gameTag=current.other_tag;
     return c.json({...settings,status:'found',privateRoom:!!current.invitation,matchId:current.room,opponent,
       ready:!!current.ready,remembered:!!current.recorded,

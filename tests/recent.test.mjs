@@ -206,3 +206,68 @@ test('independent preference updates avoid overwriting a different device’s se
   const prefs=await a.ask('/friends');
   for(const field of ['allowInvites','allowRequests','presence','rememberTeammates'])assert.equal(prefs[field],false);
 });
+
+test('positive feedback requires this consented encounter, is revocable and anonymous under the three-person threshold',async()=>{
+  const {people:[a,b,c,d],db}=await setup(4);
+  const mark=async(p,tag,status=200,pairedAt)=>
+    p.ask('/match/feedback',{peer:a.id,pairedAt:pairedAt??(await recent(p))[0].pairedAt,tag},status);
+  const badges=async()=>(await b.ask('/match/kudos/'+a.id)).tags;
+  await mark(b,'team',409,Date.now());
+  for(const p of [b,c,d]){
+    await complete(a,p);
+    assert.deepEqual(await badges(),[]);
+    await mark(p,'team');
+    assert.equal((await recent(p))[0].commendation,'team');
+  }
+  assert.deepEqual(await badges(),['team']);
+  assert((await recent(a)).every(p=>!p.commendation));
+  await mark(c,'bad',400);
+  await mark(c,null);
+  assert.deepEqual(await badges(),[]);
+  await mark(c,'team');
+  assert.deepEqual(await badges(),['team']);
+  const before=(await recent(c))[0].pairedAt;
+  await complete(a,c);
+  assert.deepEqual(await badges(),[]);
+  await mark(c,'team',409,before);
+  await mark(c,'team');
+  await forget(c,a);
+  assert.deepEqual(await badges(),[]);
+  db.prepare('UPDATE recent_teammates SET paired_at=1 WHERE player=?').run(d.id);
+  await mark(d,'guide',409,1);
+  assert.equal((await recent(d)).length,0);
+});
+
+test('pausing excludes both players from public cards, quick squads and random duos. It can be undone privately',async()=>{
+  const {people:[a,b],db}=await setup();
+  await complete(a,b);
+  const ta=uuid(),tb=uuid();
+  await a.ask('/match/join',{...settings,listed:true,ticketId:ta});
+  const {id:listingId}=(await b.ask('/match/board')).listings[0];
+  const pairedAt=(await recent(a))[0].pairedAt;
+  const pause=()=>a.ask('/match/feedback',{peer:b.id,pairedAt,pause:true});
+  const {expires}=await pause();
+  assert.equal((await pause()).expires,expires);
+  assert.equal((await recent(a))[0].pauseUntil,expires);
+  assert.equal((await recent(b))[0].pauseUntil,undefined);
+  assert.equal((await b.ask('/match/paused')).players.length,0);
+  assert.equal((await b.ask('/match/board')).listings.length,0);
+  await b.ask('/match/board/join',{...settings,listingId},409);
+  assert.equal((await b.ask('/match/join',{...settings,ticketId:tb})).status,'searching');
+  for(const [p,ticketId] of [[a,ta],[b,tb]])await p.ask('/match/leave',{ticketId});
+  const start=p=>p.ask('/squads/enter',{...settings,action:'quick',capacity:4});
+  const squad=await start(a);
+  assert.equal((await b.ask('/squads')).rooms.length,0);
+  await b.ask('/squads/enter',{action:'join',mic:true,room:squad.id},409);
+  assert.notEqual((await start(b)).id,squad.id);
+  assert.equal((await a.ask('/match/paused')).players[0].peer,b.id);
+  await a.ask('/match/paused/'+b.id,null,200,'DELETE');
+  assert.equal((await a.ask('/match/paused')).players.length,0);
+  assert.equal((await b.ask('/squads')).rooms[0].id,squad.id);
+  await pause();
+  db.prepare('UPDATE match_pauses SET expires=1').run();
+  assert.equal((await b.ask('/squads')).rooms[0].id,squad.id);
+  await pause();
+  await b.ask('/blocks',{peer:a.id});
+  assert.equal(db.prepare('SELECT count(*) n FROM match_pauses').get().n,0);
+});

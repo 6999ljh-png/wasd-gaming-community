@@ -8,6 +8,7 @@ export interface UserData {
   avatar: string;
   bio?: string;
   level: number;
+  title?:string;
   experience: number;
   stats: {
     gamesCount: number;

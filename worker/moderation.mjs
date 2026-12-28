@@ -1,3 +1,4 @@
+import {chatVisible} from './squad-state.mjs';
 import { mountOperations } from './operations.mjs';
 import { mountChecks, pendingChecks } from './screen.mjs';
 import { mountAppeals, openAppeals, reviewAppeal } from './appeals.mjs';
@@ -40,8 +41,10 @@ async function evidenceFor(db,uid,kind,target,room) {
     case 'room': {
       requireThat(isId(room)&&isId(target));
       return first(db,`SELECT sender AS subject,body AS evidence,room AS context FROM room_messages
-        WHERE room=? AND id=? AND sender<>? AND EXISTS(SELECT 1 FROM seats WHERE room=? AND player=?)`,
-        room,target,uid,room,uid);
+        WHERE room=? AND id=? AND sender<>? AND EXISTS(SELECT 1 FROM seats WHERE room=? AND player=?)
+        UNION ALL SELECT x.sender,x.body,x.room FROM squad_messages x JOIN squad_members m ON m.room=x.room
+        JOIN squads s ON s.id=m.room WHERE m.player=? AND m.heartbeat>? AND s.expires>? AND x.seq>m.since_message
+          AND ${chatVisible} AND x.room=? AND x.id=? AND x.sender<>?`,room,target,uid,room,uid,uid,Date.now()-120000,Date.now(),room,target,uid);
     }
     default: requireThat(false);
   }
@@ -103,7 +106,7 @@ function removeItem(db,{kind,target,subject,context,reporter}) {
   switch(kind) {
     case 'post':return deletePost(db,target,subject);
     case 'comment':return [
-      stmt(db,`DELETE FROM notices WHERE kind='comment' AND actor=? AND target=? AND
+      stmt(db,`DELETE FROM notices WHERE kind='comment' AND comment_id IS NULL AND actor=? AND target=? AND
         body=(SELECT substr(content,1,100) FROM comments WHERE id=? AND author=?)`,subject,context,target,subject),
       stmt(db,'DELETE FROM comments WHERE id=? AND author=?',target,subject)
     ];
@@ -112,7 +115,10 @@ function removeItem(db,{kind,target,subject,context,reporter}) {
       stmt(db,'DELETE FROM events WHERE id=? AND host=?',target,subject)
     ];
     case 'dm':return [stmt(db,'DELETE FROM messages WHERE id=? AND sender=? AND recipient=?',target,subject,reporter)];
-    case 'room':return [stmt(db,'DELETE FROM room_messages WHERE id=? AND sender=? AND room=?',target,subject,context)];
+    case 'room':return [
+      stmt(db,'DELETE FROM room_messages WHERE id=? AND sender=? AND room=?',target,subject,context),
+      stmt(db,'DELETE FROM squad_messages WHERE id=? AND sender=? AND room=?',target,subject,context)
+    ];
     default:requireThat(false);
   }
 }
@@ -158,7 +164,11 @@ async function decide(c) {
       ON CONFLICT(player,kind) DO UPDATE SET expires=excluded.expires`,subject,action,until));
     commands.push(stmt(db,`DELETE FROM duo_invites WHERE sender=? OR (recipient=? AND ?='ban') RETURNING sender,recipient`,
       subject,subject,action));
-    if(action==='mute') commands.push(stmt(db,"UPDATE seats SET tag='',listing=NULL,listed_by=NULL WHERE player=?",subject));
+    if(action==='mute') commands.push(
+      stmt(db,"UPDATE seats SET tag='',listing=NULL,listed_by=NULL WHERE player=?",subject),
+      stmt(db,"UPDATE squad_members SET tag='' WHERE player=?",subject),
+      stmt(db,'DELETE FROM squads WHERE owner=?',subject)
+    );
     if(action==='ban') commands.push(
       ...evict(db,subject),
       forgetPlayer(db,subject),

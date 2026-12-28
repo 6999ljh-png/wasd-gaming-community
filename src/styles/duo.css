@@ -203,3 +203,21 @@
   .duo-setup .duo-preferences { gap:5px; }
   .duo-choices label { gap:4px; }
 }
+.duo-extra { min-width:0; color:#cbbaff; font-size:13px; }
+.duo-extra summary { cursor:pointer; line-height:2.1; }
+.duo-extra summary b { margin-left:8px; font-size:12px; color:#ede9ff; }
+.duo-extra .duo-choices { margin:8px 0; }
+.duo-extra small { display:block; }
+
+/* The primary action stays reachable with extra preferences expanded. */
+.duo-idle .duo-setup { min-height:0; grid-template-rows:minmax(0,1fr) auto; }
+.duo-options-body { display:grid; grid-template-columns:minmax(0,1fr); gap:inherit; min-width:0; }
+.duo-start-area { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
+.duo-idle .duo-options {
+  min-width:0; min-height:0; gap:inherit; border:0; padding:3px; margin:-3px;
+  overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; scroll-padding-block:10px;
+}
+.duo-idle .duo-heading, .duo-idle .duo-notice { flex:none; }
+@media(max-height:400px) {
+  .duo-idle .duo-setup { min-height:175px; }
+}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Bell, Bookmark, ChevronDown, CircleUserRound, Compass, Gamepad2, Globe2, Library, LogOut,
-  Menu, MessageSquareText, Moon, Plus, Search, Sun, Trophy, Users, Zap, CalendarDays, ShieldCheck, SquarePen } from 'lucide-react';
+  Medal, Menu, MessageSquareText, Moon, Plus, Search, Sun, Trophy, Users, Zap, CalendarDays, ShieldCheck, SquarePen } from 'lucide-react';
 import { useCommunity } from '../contexts/CommunityContext';
 import { useUser } from '../contexts/UserContext';
 import { useTheme } from '../contexts/ThemeContext';
@@ -53,7 +53,7 @@ export function Navigation() {
   ];
   const search = l('搜索','Search','搜尋');
   const publish = l('发帖','Post','發文');
-  const active = page==='lobby'?'duo':['security','privacy','admin'].includes(page) ? 'personal' : ['game','games','post','tag'].includes(page) ? 'forum' : page;
+  const active = (page==='lobby'||page==='squads')?'duo':['security','privacy','admin','growth'].includes(page) ? 'personal' : ['game','games','post','tag'].includes(page) ? 'forum' : page;
   const visit = (target:Page) => {
     if (['friends','personal','bookmarks','library'].includes(target)) member(() => go(target));
     else go(target);
@@ -90,6 +90,7 @@ export function Navigation() {
             {user && <div className="fly-title"><b>{user.name}</b>
               <small>{'LV. ' + user.level}</small></div>}
             <button onClick={() => visit('personal')}><CircleUserRound/>{t('auth.profile')}</button>
+            {user && <button onClick={() => go('growth')}><Medal/>{l('成长中心','Progress','成長中心')}</button>}
             {user && <button onClick={() => go('security')}><ShieldCheck/>{l('账号安全中心','Account security','帳號安全中心')}</button>}
             {user && <button onClick={() => open('edit')}><SquarePen/>{t('personal.editProfile')}</button>}
             <button onClick={() => visit('bookmarks')}><Bookmark/>{l('我的收藏','Saved','我的收藏')}</button>

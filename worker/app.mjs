@@ -1,3 +1,5 @@
+import {mountGrowth} from './growth.mjs';
+import {mountConnections} from './connections.mjs';
 import { incident } from './operations.mjs';
 import { connectLive } from './live.mjs';
 import { mountFactors } from './factors.mjs';
@@ -7,17 +9,17 @@ import { mountEvents } from './events.mjs';
 import { mountForum } from './forum.mjs';
 import { mountPlayers } from './players.mjs';
 import { mountParty } from './party.mjs';
+import { mountSquads } from './squads.mjs';
 import { mountMatch } from './match.mjs';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { bodyLimit } from 'hono/body-limit';
 import { mountAuth } from './auth.mjs';
 import { mountAccounts } from './accounts.mjs';
-import { first, profile, profileQuery, rate, requireThat, rows } from './db.mjs';
+import { first, rate, requireThat } from './db.mjs';
 
 import { mountModeration } from './moderation.mjs';
 import { enabled, widget } from './challenge.mjs';
-import { visibleTo } from './social.mjs';
 const root=new Hono();
 const app=root.basePath('/api/1');
 root.onError((error,c)=>{
@@ -67,8 +69,11 @@ mountAccounts(app);
 app.get('/live',connectLive);
 app.use('*',async(c,next)=>{
   if(c.get('user') && !['GET','HEAD'].includes(c.req.method)){
-    await rate(c.env.DB,'write/'+c.get('user'),100);
     const path=c.req.path.slice('/api/1'.length);
+    // Squad snapshots refresh a heartbeat. A lively chat must not consume
+    // the same rate limit used to send messages, leave or manage an account.
+    if(path==='/squads/room'||path==='/squads/ping')await rate(c.env.DB,'squad-sync/'+c.get('user'),75);
+    else await rate(c.env.DB,'write/'+c.get('user'),100);
     if(c.get('muted')&&c.req.method!=='DELETE'&&
       (/^\/(?:posts(?:\/[^/]+\/comments)?|match\/(?:message|invite)|messages\/send|friends\/add|events|users\/[^/]+\/profile)$/.test(path)||
         path.startsWith('/upload/'))) requireThat(false,423);
@@ -78,16 +83,13 @@ app.use('*',async(c,next)=>{
 mountAuth(app);
 mountPasskeys(app);
 mountFactors(app);
-app.get('/leaderboard',async c=>{
-  const uid=c.get('user')||'';
-  const leaderboard=(await rows(c.env.DB,profileQuery+' WHERE '+visibleTo('p.id')+
-    ' ORDER BY p.created DESC LIMIT 2000',uid,uid)).map(profile);
-  return c.json({leaderboard:leaderboard.sort((a,b)=>b.score-a.score)});
-});
+mountGrowth(app);
 mountModeration(app);
 mountMatch(app);
+mountSquads(app);
 mountParty(app);
 mountPlayers(app);
+mountConnections(app);
 mountForum(app);
 mountEvents(app);
 mountUploads(app,root);

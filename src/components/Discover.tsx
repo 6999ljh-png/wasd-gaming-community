@@ -59,15 +59,27 @@ export function NotificationsDialog() {
     join:l('报名了你的活动','joined your event','報名了你的活動'),
     leave:l('取消了报名','left your event','取消了報名'),
     cancel:l('取消了你参加的活动','cancelled your event','取消了你參加的活動'),
+    follow:l('关注了你','followed you','關注了你'),
+    mention:l('在评论中提到了你','mentioned you','在留言中提及你'),
+    comment_like:l('赞了你的评论','liked your comment','給你的留言按讚'),
     reply:l('回复了你的评论','replied to your comment','回覆了你的留言'),
   };
+  const [filter,choose]=useState('all');
+  const kinds=[
+    {key:'all',name:l('全部','All','全部')},{key:'new',name:l('未读','Unread','未讀')},
+    {key:'discussion',name:l('评论与提及','Discussion','留言與提及')},{key:'likes',name:l('赞','Likes','讚')},
+    {key:'people',name:l('关注','Follows','關注')},{key:'events',name:l('活动','Events','活動')}
+  ];
+  const matches=(n:Notice,k:string)=>k==='all'||(k==='new'?!n.read:k==='discussion'?['comment','reply','mention'].includes(n.type):
+    k==='likes'?['like','comment_like'].includes(n.type):k==='people'?n.type==='follow':['join','cancel','leave'].includes(n.type));
+  const filtered=notes.filter(n=>matches(n,filter));
   function read(note?: Notice) {
     void run('read',async () => {
       if (!note?.read) {
         await api(note ? '/notifications/' + encodeURIComponent(note.id) + '/read' : '/notifications/read-all',{});
         setNotes(all => all.map(n => !note || note.id === n.id ? {...n,read:true} : n));
       }
-      if (note?.targetId) go(note.targetId.startsWith('event:') ? 'events' : 'post',note.targetId);
+      if (note?.targetId) go(note.targetId.startsWith('event:') ? 'events' : 'post',note.targetId,note.commentId);
       else if (note?.actorId) go('player',note.actorId);
     });
   }
@@ -75,8 +87,13 @@ export function NotificationsDialog() {
     {!notes.length ? <Blank>{l('暂时没有通知。','Nothing new yet.','暫時沒有通知。')}</Blank> : <>
       <button className="text-link" onClick={() => read()} disabled={busy.includes('read') || !notes.some(n => !n.read)}>
         <CheckCheck size={16}/>{l('全部已读','Mark all read','全部已讀')}</button>
+      <div className="chips notification-groups">
+        {kinds.map(k=><button key={k.key} aria-pressed={filter===k.key} onClick={()=>choose(k.key)}>{k.name}
+          {k.key==='new'?' '+notes.filter(n=>!n.read).length:''}</button>)}
+      </div>
       <div className="notes-list">
-        {notes.map(note => {
+        {!filtered.length&&<Blank>{l('这个分类下没有通知。','No notifications in this category.','此分類暫無通知。')}</Blank>}
+        {filtered.map(note => {
           const player = byId.get(note.actorId);
           const name = player?.name || note.actorName;
           return <button key={note.id} className={note.read ? '' : 'unread'} disabled={busy.includes('read')} onClick={() => read(note)}>

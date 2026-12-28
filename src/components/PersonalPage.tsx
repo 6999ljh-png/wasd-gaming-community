@@ -1,6 +1,10 @@
+import {useEffect,useState} from 'react';
+import {useTitles} from '../utils/titles';
+import {FollowStrip} from './Connections';
+import {Kudos} from './TeammateFeedback';
 import { BlockButton, ReportButton } from './SafetyActions';
-import { SlidersHorizontal, Gavel, BookOpen, Bookmark, Gamepad2, Library, MessageCircle, Share2, ShieldCheck, ChevronRight, SquarePen, ThumbsUp, Users } from 'lucide-react';
-import { useHub } from '../contexts/HubContext';
+import { Medal,SlidersHorizontal, Gavel, BookOpen, Bookmark, Gamepad2, Library, MessageCircle, Share2, ShieldCheck, ChevronRight, SquarePen, ThumbsUp, Users } from 'lucide-react';
+import { type Player,useHub } from '../contexts/HubContext';
 import { useCommunity } from '../contexts/CommunityContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { gameFor, gameTitle } from '../utils/games';
@@ -10,12 +14,21 @@ import { PostFeed } from './PostFeed';
 import { AddFriendButton } from './AddFriendDialog';
 
 export function PersonalPage() {
-  const { user, page, id, byId, go, open, loading, l, language, bookmarks, library } = useHub();
+  const { user, page, id, byId, go, open, loading, l, language, bookmarks, library,api } = useHub();
   const { t } = useLanguage();
   const { friends, openChat } = useCommunity();
   const own = page === 'personal' || (!!user && user.id === id);
-  const player = own && user ? byId.get(user.id) ?? user : byId.get(id);
-  if (!player) return loading ? <Spinner/> :
+  const titles=useTitles();
+  const [remote,set]=useState<Player|null>();
+  const listed=byId.get(own&&user?user.id:id);
+  useEffect(()=>{
+    if(own||loading||!id)return;
+    let live=true;
+    void api<{player:Player}>('/players/'+encodeURIComponent(id)).then(r=>{if(live)set(r.player);}).catch(()=>{if(live)set(null);});
+    return ()=>{live=false;};
+  },[api,own,listed,loading,id]);
+  const player = own ? listed||user : remote;
+  if (!player) return loading||remote===undefined&&!!id ? <Spinner/> :
     <Blank action={<Back fallback={() => go('home')}/>}>{l('找不到该玩家。','Player not found.','找不到這位玩家。')}</Blank>;
   const friend = friends.find(f => f.id === player.id);
   const level = Math.max(player.level || 1,1);
@@ -39,7 +52,10 @@ export function PersonalPage() {
           </div>
         </div>
         <h1>{player.name}<span>LV. {level}</span></h1>
+        {player.title&&titles[player.title]&&<div className="worn-title"><Medal size={16}/>{titles[player.title]}</div>}
         <p>{player.bio || l('这位玩家还没写简介。','No bio yet.','這位玩家還沒寫簡介。')}</p>
+        <FollowStrip key={'follow-'+player.id} peer={player.id}/>
+        <Kudos key={player.id} peer={player.id}/>
         <div className="id-line"><code>ID · {player.id}</code><Copy label={l('复制玩家 ID','Copy player ID','複製玩家 ID')} text={player.id} compact/></div>
         {!own&&user&&<div className="profile-safety">
           <ReportButton kind="player" peer={player.id} target={player.id}/>
@@ -54,6 +70,9 @@ export function PersonalPage() {
       </div>
     </Panel>
     {own&&<div className="safety-entries">
+    <button className="pane security-entry" onClick={()=>go('growth')}>
+      <Medal size={21}/>{l('成长中心','Progress','成長中心')}<ChevronRight size={18}/>
+    </button>
     <button className="pane security-entry" onClick={()=>go('security')}>
       <ShieldCheck size={21}/>{l('账号安全中心','Account security','帳號安全中心')}<ChevronRight size={18}/>
     </button>

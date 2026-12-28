@@ -1,8 +1,8 @@
-import {ChevronDown,Globe2,ChartNoAxesColumn,Mic,MicOff} from 'lucide-react';
+import {Languages,Gamepad2,ChevronDown,Globe2,ChartNoAxesColumn,Mic,MicOff} from 'lucide-react';
 import {useLanguage} from '../contexts/LanguageContext';
 import type {Options,Room} from '../hooks/useDuo';
 
-import { regions, type Region } from '../utils/duoPrefs';
+import { styles,languages,regions, type Region } from '../utils/duoPrefs';
 
 export function useDuoLabels(){
   const {l}=useLanguage();
@@ -10,11 +10,14 @@ export function useDuoLabels(){
     l('熟练','Experienced','熟練'),l('高手','Expert','高手')];
   const names:Record<Region,string>={any:l('不限','Any'),cn:l('国服','China','國服'),asia:l('亚服','Asia','亞服'),
     na:l('美服','Americas','美服'),eu:l('欧服','Europe','歐服'),oce:l('大洋洲','Oceania')};
-  return {l,skills,names};
+  const focus={any:l('不限','Any'),relaxed:l('轻松玩','Relaxed','輕鬆玩'),focus:l('认真打','Focused','認真打'),
+    learn:l('想学技巧','Learning','想學技巧'),guide:l('愿意带人','Teaching','願意帶人')};
+  const speech={any:l('不限','Any'),zh:'中文',en:'English',ja:'日本語',ko:'한국어'};
+  return {l,skills,names,focus,speech};
 }
 
 export function MatchOptions({value,onChange}:{value:Options;onChange:(changes:Partial<Options>)=>void}){
-  const {l,skills,names}=useDuoLabels();
+  const {l,skills,names,focus,speech}=useDuoLabels();
   return <div className="duo-preferences">
     <div className="duo-choices">
       <label><span><Globe2 size={15}/>{l('游戏区服','Server','遊戲區服')}</span>
@@ -33,13 +36,32 @@ export function MatchOptions({value,onChange}:{value:Options;onChange:(changes:P
       {value.mic?l('只匹配能开麦的队友','Only match with voice chat','只配對能開麥的隊友'):
         l('只匹配不开麦的队友','Only match without voice chat','只配對不開麥的隊友')}
     </label>
+    <details className="duo-extra">
+      <summary>{l('玩法与语言偏好','Play style & language','玩法與語言偏好')}
+        {[value.style&&value.style!=='any'&&focus[value.style],value.language&&value.language!=='any'&&speech[value.language]].filter(Boolean).map(v=><b key={String(v)}>{v}</b>)}
+      </summary>
+      <div className="duo-choices">
+        <label><span><Gamepad2 size={15}/>{l('我的玩法','Play style','我的玩法')}</span>
+          <select value={value.style||'any'} onChange={e=>onChange({style:e.target.value as Options['style']})}>
+            {styles.map(k=><option key={k} value={k}>{focus[k]}</option>)}
+          </select><ChevronDown size={15}/>
+        </label>
+        <label><span><Languages size={15}/>{l('交流语言','Language','交流語言')}</span>
+          <select value={value.language||'any'} onChange={e=>onChange({language:e.target.value as Options['language']})}>
+            {languages.map(k=><option key={k} value={k}>{speech[k]}</option>)}
+          </select><ChevronDown size={15}/>
+        </label>
+      </div>
+      <small>{l('优先同语言、相似玩法或带新组合，找不到时仍可匹配其他队友。','We favor a shared language, similar goals or mentor pairs. Other matches remain possible.','優先同語言、相似玩法或帶新組合，找不到時仍可配對其他隊友。')}</small>
+    </details>
     {value.skill>0&&<small>{l('优先同水平，等待时逐步放宽熟练度。','Similar skill first. The range widens over time.','優先配對同程度玩家，等候時逐步放寬。')}</small>}
   </div>;
 }
 
 export function SearchPreferences({value,elapsed}:{value:Options;elapsed:number}){
-  const {l,skills,names}=useDuoLabels();
+  const {l,skills,names,focus,speech}=useDuoLabels();
   const details=[value.region==='any'?l('区服不限','All servers','不限區服'):names[value.region],
+    value.style&&value.style!=='any'&&focus[value.style],value.language&&value.language!=='any'&&speech[value.language],
     value.skill?skills[value.skill]:'',value.sameMic?(value.mic?l('只开麦','Voice only','限開麥'):l('不开麦','No voice','不開麥')):''].filter(Boolean);
   return <div className="duo-progress">
     <div>{details.join(' · ')}</div>
@@ -50,15 +72,17 @@ export function SearchPreferences({value,elapsed}:{value:Options;elapsed:number}
 }
 
 export function PairDetails({room}:{room:Room}){
-  const {l,skills,names}=useDuoLabels();
+  const {l,skills,names,focus,speech}=useDuoLabels();
   const region=room.region==='any'?room.opponent.region:room.region;
   const sameMic=room.mic===room.opponent.mic;
-  if(!region||region==='any'&&!room.opponent.skill&&!room.sameMic)return null;
+  if(!region||region==='any'&&!room.opponent.skill&&!room.sameMic&&!room.opponent.style&&!room.opponent.language)return null;
   const Voice=room.opponent.mic?Mic:MicOff;
   return <div className="pair-details">
     {region!=='any'&&<span><Globe2 size={14}/>{names[region]}</span>}
     {!!room.opponent.skill&&<span><ChartNoAxesColumn size={14}/>
       {room.skill===room.opponent.skill?l('水平相近','Similar skill','程度相近'):l('队友 · ','Peer · ','隊友 · ')+skills[room.opponent.skill]}</span>}
+    {room.opponent.style&&<span><Gamepad2 size={14}/>{l('队友 · ','Peer · ','隊友 · ')+focus[room.opponent.style]}</span>}
+    {room.opponent.language&&<span><Languages size={14}/>{speech[room.opponent.language]}</span>}
     {sameMic&&<span><Voice size={14}/>{room.mic?l('都可开麦','Both on mic','皆可開麥'):l('都不开麦','Both off mic','皆不開麥')}</span>}
   </div>;
 }

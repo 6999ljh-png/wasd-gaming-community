@@ -285,3 +285,39 @@ test('exit stays under the same touch point while the other player confirms',asy
     await expect(lobby(b)).toHaveCount(0);
   });
 });
+
+test('play styles, a private endorsement and pausing a peer can be managed on the phone',async({browser})=>{
+  await localParty(browser,async({a,b,host,guest})=>{
+    for(const p of [a,b]){
+      await p.locator('.match-hot').click();
+      const setup=p.locator('.duo-setup');
+      await setup.locator('.duo-extra summary').click();
+      await setup.getByLabel('我的玩法').selectOption(p===a?'learn':'guide');
+      await setup.getByLabel('交流语言').selectOption('zh');
+      await fits(p);
+      await expect(btn(setup,'开始匹配')).toBeInViewport({ratio:0.99});
+      if(p===a)await shot(a,'style');
+      await btn(setup,'开始匹配').click();
+    }
+    await expect(lobby(a)).toContainText('愿意带人');
+    await expect(lobby(b)).toContainText('想学技巧');
+    await btn(a,'准备').click();await btn(b,'准备').click();
+    await expect(lobby(a)).toContainText('最近队友');
+    await btn(b,'退出房间').click();
+    await expect(lobby(a)).toHaveCount(0);
+    await a.evaluate(()=>location.hash='#/friends/recent');
+    await btn(rows(a),'评价队友').click();
+    await btn(a,'沟通友好').click();
+    await fits(a);await shot(a,'endorsement');
+    await btn(a,'保存好评').click();
+    await expect(btn(rows(a),'沟通友好')).toBeVisible();
+    expect((await guest.ask('/match/recent')).teammates[0].commendation).toBeUndefined();
+    await btn(rows(a),'沟通友好').click();
+    await btn(a,'暂停匹配 7 天').click();
+    await expect(rows(a)).toContainText('已暂停匹配');
+    await a.evaluate(()=>location.hash='#/privacy');
+    await btn(a,'恢复匹配').click();
+    await expect(a.locator('.paused-players .security-row')).toHaveCount(0);
+    expect((await host.ask('/match/paused')).players).toHaveLength(0);
+  });
+});

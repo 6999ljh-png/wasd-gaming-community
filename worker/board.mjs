@@ -1,3 +1,5 @@
+import {compatible} from './feedback.mjs';
+import { clearSquads } from './squad-state.mjs';
 import { body, games, id, isId, member, rate, requireThat, rows, stmt } from './db.mjs';
 import { signal } from './live.mjs';
 import { clearStale, regions, validateSearch } from './seats.mjs';
@@ -10,8 +12,9 @@ const limit=36;
 const source=`FROM seats s JOIN sessions auth ON auth.token_hash=s.listed_by AND auth.player=s.player
   WHERE s.room IS NULL AND s.listing IS NOT NULL AND s.listed_by IS NOT NULL
     AND s.heartbeat>? AND auth.expires>? AND s.player<>? AND ${visibleTo('s.player')}
+    AND ${compatible('?','s.player')}
     AND NOT EXISTS(SELECT 1 FROM restrictions WHERE player=s.player AND expires>?)`;
-const scope=(uid,now)=>[now-45000,now,uid,uid,uid,now];
+const scope=(uid,now)=>[now-45000,now,uid,uid,uid,uid,uid,now,now];
 
 async function list(c){
   const uid=member(c),db=c.env.DB,now=Date.now();
@@ -52,27 +55,30 @@ async function take(c) {
   // Both writes are in one D1 transaction. A stale card cannot fall through
   // to random matching, consume an invitation or replace an existing search.
   const result=await db.batch([
-    ...clearStale(db,now),
+    ...clearStale(db,now),...clearSquads(db,now),
     stmt(db,`INSERT OR IGNORE INTO seats(player,ticket,game,mode,mic,joined,heartbeat,region,same_mic,skill)
       SELECT ?,?,s.game,s.mode,?,?,?,?,?,? ${source}
         AND s.listing=? AND s.game=? AND s.mode=?
         AND (s.region=? OR s.region='any' OR ?='any')
         AND (s.mic=? OR (s.same_mic=0 AND ?=0))
         AND (s.skill=0 OR ?=0 OR s.skill=?)
+        AND NOT EXISTS(SELECT 1 FROM squad_members WHERE player=?)
         AND NOT EXISTS(SELECT 1 FROM duo_invites WHERE sender=? AND expires>?)
         AND NOT EXISTS(SELECT 1 FROM restrictions WHERE kind='ban' AND player=? AND expires>?)
         AND EXISTS(SELECT 1 FROM sessions WHERE token_hash=? AND player=? AND expires>?)`,
       uid,ticket,+mic,now,now,region,+sameMic,skill,...scope(uid,now),
-      listingId,game,mode,region,region,+mic,+sameMic,skill,skill,uid,now,uid,now,c.get('token'),uid,now),
+      listingId,game,mode,region,region,+mic,+sameMic,skill,skill,uid,uid,now,uid,now,c.get('token'),uid,now),
     stmt(db,`UPDATE seats SET room=?,deadline=?,listing=NULL,listed_by=NULL
       WHERE changes()=1 AND room IS NULL AND (listing=? OR (player=? AND ticket=?)) RETURNING player`,
       room,now+60000,listingId,uid,ticket),
-    stmt(db,`DELETE FROM duo_invites WHERE recipient=? AND changes()=2 RETURNING sender`,uid)
+    stmt(db,`DELETE FROM duo_invites WHERE recipient=? AND changes()=2 RETURNING sender`,uid),
+    stmt(db,`DELETE FROM squad_invites WHERE recipient=? AND EXISTS (
+      SELECT 1 FROM seats WHERE player=? AND room=?) RETURNING sender`,uid,uid,room)
   ]);
-  const seats=result.at(-2).results;
+  const seats=result.at(-3).results;
   requireThat(seats.length===2,409);
   signal(c,'match',...seats.map(s=>s.player));
-  signal(c,'party',uid,...result.at(-1).results.map(i=>i.sender));
+  signal(c,'party',uid,...result.slice(-2).flatMap(r=>r.results.map(i=>i.sender)));
   return c.json({ticketId:ticket});
 }
 

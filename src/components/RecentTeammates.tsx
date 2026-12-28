@@ -1,3 +1,4 @@
+import {TeammateFeedback,type Feedback} from './TeammateFeedback';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {ChevronDown,Gamepad2,History,LockKeyhole,MessageCircle,Search,Trash2,UserCheck,X,Zap} from 'lucide-react';
 import {useHub} from '../contexts/HubContext';
@@ -13,12 +14,12 @@ import {GameIcon,Portrait} from './ui/portrait';
 import {Blank,Sheet,Spinner} from './Surface';
 import '../styles/recent.css';
 
-type Teammate=Pick<Options,'game'|'mode'|'region'>&{
-  peer:string; name:string; avatar:string; pairedAt:number;
+type Teammate=Feedback&Pick<Options,'game'|'mode'|'region'>&{
+  avatar:string;
 };
 type HistoryPage={now:number;teammates:Teammate[]};
 
-function TeammateCard({item,offset,forget}:{item:Teammate;offset:number;forget:()=>void}){
+function TeammateCard({item,offset,forget,reload}:{item:Teammate;offset:number;forget:()=>void;reload:()=>void}){
   const {user,go,language}=useHub();
   const {friends,openChat}=useCommunity();
   const {invite,invitations,outgoing,active}=useTeam();
@@ -56,6 +57,7 @@ function TeammateCard({item,offset,forget}:{item:Teammate;offset:number;forget:(
           invite(peer,{...readPrefs(user.id,game),game,mode,region})}><Gamepad2 size={17}/>{title}</button>:
         <AddFriendButton userId={peer}/>}
     </div>
+    <TeammateFeedback item={item} reload={reload}/>
   </article>;
 }
 
@@ -125,9 +127,9 @@ export function RecentTeammates(){
     <div>{enabled?<History size={28}/>:<LockKeyhole size={28}/>}</div>
     <h2>{enabled?l('还没有最近队友','No recent teammates','還沒有最近隊友'):
       l('最近队友记录已关闭','History is off','最近隊友記錄已關閉')}</h2>
-    <p>{enabled?l('双排时，双方都勾选记录并准备后，就能在这里找到彼此。记录保留 7 天。',
+    <p>{enabled?l('组队时，双方都勾选记录并准备后，就能在这里找到彼此。记录保留 7 天。',
       'When both players agree and get ready, they appear here for 7 days.',
-      '雙排時，雙方都勾選記錄並準備後，就能在這裡找到彼此。記錄保留 7 天。'):
+      '組隊時，雙方都勾選記錄並準備後，就能在這裡找到彼此。記錄保留 7 天。'):
       l('你和队友都不会留下新的组队记录。','Neither player will save new pairings with you.','你和隊友都不會留下新的組隊記錄。')}</p>
     {enabled?<button className="btn solid" onClick={()=>open('match')}><Zap size={17}/>{l('去双排','Find a duo','去雙排')}</button>:
       <button className="btn soft" onClick={()=>go('privacy')}>{l('前往隐私设置','Privacy settings','前往隱私設定')}</button>}
@@ -157,7 +159,7 @@ export function RecentTeammates(){
       </div>}
     </div>
     {shown.length?<div className="recent-grid">{shown.map(item=>
-      <TeammateCard key={item.peer} item={item} offset={data!.offset} forget={()=>confirm(item)}/>
+      <TeammateCard key={item.peer+item.pairedAt} reload={load} item={item} offset={data!.offset} forget={()=>confirm(item)}/>
     )}</div>:<Blank action={<button className="btn soft" onClick={()=>{setFilter('');setQuery('');}}>
       {l('重置筛选','Reset filters','重設篩選')}</button>}>{l('没有匹配的队友','No matches','沒有符合的隊友')}</Blank>}
     {shown.some(i=>!friends.some(f=>f.id===i.peer))&&<small className="recent-tip"><UserCheck size={16}/>{l('互加好友后，可以用上次的游戏和区服再约一局。',
@@ -166,9 +168,9 @@ export function RecentTeammates(){
     {selected&&<Sheet title={all?l('清空最近队友？','Clear recent teammates?','清空最近隊友？'):
       l('移除这条记录？','Remove this entry?','移除這條記錄？')} onClose={()=>{if(!busy)select(undefined);}}>
       <p className="recent-prompt">{!all&&<strong>{selected.name}</strong>}
-        {l('只会从你的列表移除，好友关系和私信不受影响。',
-          'This only changes your list. Your friends and messages stay intact.',
-          '只會從你的清單移除，好友關係和私訊不受影響。')}</p>
+        {l('移除自己的记录和好评，好友关系和私信不受影响。',
+          'Removes your entries and endorsements. Friends and messages stay intact.',
+          '移除自己的記錄和好評，好友關係和私訊不受影響。')}</p>
       {writeError&&<p className="form-error" role="alert">{errorText}</p>}
       <div className="form-actions">
         <button className="btn soft" disabled={busy} onClick={()=>select(undefined)}>{l('取消','Cancel')}</button>

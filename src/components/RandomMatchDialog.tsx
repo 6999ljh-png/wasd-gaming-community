@@ -1,3 +1,4 @@
+import { Sheet } from './Surface';
 import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Check, Coffee, Headphones, Loader2, Mic, MicOff, Search, Swords, X, Zap, Minus, UsersRound, History, Radio, ChevronRight } from 'lucide-react';
@@ -16,6 +17,8 @@ import { games, gameMatches } from '../utils/games';
 import { queueLink } from '../utils/runtime';
 import { Copy } from './Surface';
 import '../styles/duo.css';
+import '../styles/board.css';
+import '../styles/recent.css';
 
 function BoardOption({listed,change,disabled,waiting=false}:{
   listed:boolean;change:(on:boolean)=>void;disabled?:boolean;waiting?:boolean;
@@ -42,7 +45,7 @@ function BoardOption({listed,change,disabled,waiting=false}:{
 function Setup({ join, pending }: { join: (settings: Options,listed:boolean) => void; pending: boolean }) {
   const { t,l } = useLanguage();
   const { invite,outgoing,showInvites,recruitment }=useTeam();
-  const { preferred,user } = useHub();
+  const { preferred,user,go } = useHub();
   const uid=user?.id||'';
   const muted=!!user?.mutedUntil&&user.mutedUntil>Date.now();
   const [options, setOptions] = useState(() => ({...loadOptions(preferred,uid),...recruitment}));
@@ -57,60 +60,69 @@ function Setup({ join, pending }: { join: (settings: Options,listed:boolean) => 
   }
 
   return (
-    <fieldset className="duo-setup" disabled={pending}>
-      <div className="duo-section">
-        <div className="duo-section-label">
-          <h3>{t('duo.game')}</h3>
-          <label className="duo-filter">
-            <Search size={15} />
-            <input type="search" value={query} onChange={e => setQuery(e.target.value)}
-              placeholder={t('duo.search')} aria-label={t('home.search')} />
-          </label>
-        </div>
-        <div className="duo-games">
-          {filtered.map(game => (
-            <button type="button" key={game.id} aria-pressed={game.id === options.game}
-              onClick={() => select({ game: game.id })}>
-              <GameIcon game={game}/>
-              {t('duo.game.' + game.id)}
-              {game.id === options.game && <Check size={15} />}
+    <div className="duo-setup">
+      <div className="duo-options">
+        <fieldset className="duo-options-body" disabled={pending}>
+          <div className="duo-section">
+            <button type="button" className="switch-squad" onClick={()=>go('squads',options.game)}>
+              <UsersRound size={16}/>{l('多人组队','Squads','多人組隊')} · 3–5
             </button>
-          ))}
-          {!filtered.length && <p>{t('duo.noGame')}</p>}
-        </div>
+            <div className="duo-section-label">
+              <h3>{t('duo.game')}</h3>
+              <label className="duo-filter">
+                <Search size={15} />
+                <input type="search" value={query} onChange={e => setQuery(e.target.value)}
+                  placeholder={t('duo.search')} aria-label={t('home.search')} />
+              </label>
+            </div>
+            <div className="duo-games">
+              {filtered.map(game => (
+                <button type="button" key={game.id} aria-pressed={game.id === options.game}
+                  onClick={() => select({ game: game.id })}>
+                  <GameIcon game={game}/>
+                  {t('duo.game.' + game.id)}
+                  {game.id === options.game && <Check size={15} />}
+                </button>
+              ))}
+              {!filtered.length && <p>{t('duo.noGame')}</p>}
+            </div>
+          </div>
+          <div className="duo-section">
+            <h3>{t('duo.mode')}</h3>
+            <div className="duo-modes">
+              {(['casual', 'competitive'] as const).map(mode => (
+                <button type="button" key={mode} onClick={() => select({ mode })} aria-pressed={mode === options.mode}>
+                  {mode === 'casual' ? <Coffee size={18} /> : <Swords size={18} />}{t('duo.' + mode)}
+                </button>
+              ))}
+            </div>
+          </div>
+          <button type="button" role="switch" aria-checked={options.mic} className="duo-mic"
+            onClick={() => select({ mic: !options.mic })}>
+            {options.mic ? <Mic size={17} /> : <MicOff size={17} />}
+            {t('duo.mic')}<span />
+          </button>
+          <MatchOptions value={options} onChange={select}/>
+          {!outgoing&&!muted&&<BoardOption listed={listed} change={setListed}/>}
+        </fieldset>
       </div>
-      <div className="duo-section">
-        <h3>{t('duo.mode')}</h3>
-        <div className="duo-modes">
-          {(['casual', 'competitive'] as const).map(mode => (
-            <button type="button" key={mode} onClick={() => select({ mode })} aria-pressed={mode === options.mode}>
-              {mode === 'casual' ? <Coffee size={18} /> : <Swords size={18} />}{t('duo.' + mode)}
-            </button>
-          ))}
-        </div>
+      <div className="duo-start-area">
+        {!outgoing&&<InviteNotice/>}
+        {outgoing?<button type="button" disabled={pending} className="duo-primary" onClick={()=>showInvites(outgoing.peer)}>
+          <UsersRound size={18}/>{l('查看已发邀请','View sent invite','查看已發邀請')}
+        </button>:<div className="duo-start">
+          <button className="duo-secondary" type="button" onClick={()=>invite('',options)}
+            disabled={pending||!filtered.some(game=>game.id===options.game)}>
+            <UsersRound size={18}/>{l('邀请好友','Invite friend','邀請好友')}
+          </button>
+          <button type="button" className="duo-primary" onClick={() => { select({}); join(options,listed&&!muted); }}
+            disabled={pending||!filtered.some(game => game.id === options.game)}>
+            {pending ? <Loader2 className="animate-spin" size={19} /> : <Zap size={18} fill="currentColor" />}
+            {listed&&!muted?l('开始招募','List & search','開始招募'):t('match.start')}
+          </button>
+        </div>}
       </div>
-      <button type="button" role="switch" aria-checked={options.mic} className="duo-mic"
-        onClick={() => select({ mic: !options.mic })}>
-        {options.mic ? <Mic size={17} /> : <MicOff size={17} />}
-        {t('duo.mic')}<span />
-      </button>
-      <MatchOptions value={options} onChange={select}/>
-      {!outgoing&&!muted&&<BoardOption listed={listed} change={setListed}/>}
-      {!outgoing&&<InviteNotice/>}
-      {outgoing?<button type="button" className="duo-primary" onClick={()=>showInvites(outgoing.peer)}>
-        <UsersRound size={18}/>{l('查看已发邀请','View sent invite','查看已發邀請')}
-      </button>:<div className="duo-start">
-        <button className="duo-secondary" type="button" onClick={()=>invite('',options)}
-          disabled={!filtered.some(game=>game.id===options.game)}>
-          <UsersRound size={18}/>{l('邀请好友','Invite friend','邀請好友')}
-        </button>
-        <button type="button" className="duo-primary" onClick={() => { select({}); join(options,listed&&!muted); }}
-          disabled={!filtered.some(game => game.id === options.game)}>
-          {pending ? <Loader2 className="animate-spin" size={19} /> : <Zap size={18} fill="currentColor" />}
-          {listed&&!muted?l('开始招募','List & search','開始招募'):t('match.start')}
-        </button>
-      </div>}
-    </fieldset>
+    </div>
   );
 }
 
@@ -157,11 +169,14 @@ function Waiting({ options, cancel, leaving }: {
 export function RandomMatchDialog() {
   const {t,l}=useLanguage();
   const {close,go}=useHub();
-  const {duo,current}=useTeam();
+  const {duo,current,squad}=useTeam();
   const { match, notice, pending, disconnected, join, leave, ready, send } = duo;
   const ongoing=match.status!=='idle'||!!pending||!!current;
   const fold=l('收起双排','Minimize duo','收起雙排');
   const found = match.status === 'found';
+  if(squad&&!ongoing)return <Sheet title={l('已加入小队','In a squad','已加入小隊')} onClose={close}>
+    <div className="stack"><p>{l('请先离开多人队伍，再开始双排。','Leave your squad before joining a duo.','請先離開多人隊伍，再開始雙排。')}</p>
+      <button className="btn solid" onClick={()=>go('squads')}>{l('返回小队','My squad','返回小隊')}</button></div></Sheet>;
   const leaving = pending === 'leave';
   return (
     <Dialog.Root open onOpenChange={open => { if (!open && !leaving) close(); }}>

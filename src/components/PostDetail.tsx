@@ -1,22 +1,20 @@
-import {contentProblem} from './ContentChecks';
-import { useEffect, useState, useRef, type FormEvent } from 'react';
-import { ExternalLink, Link, Send, ThumbsDown, Trash2, X } from 'lucide-react';
-import { type Author, useHub } from '../contexts/HubContext';
+import { useEffect, useState, useRef } from 'react';
+import { ExternalLink, Pencil, ThumbsDown, Trash2 } from 'lucide-react';
+import { type Post, useHub } from '../contexts/HubContext';
 import { timeAgo } from '../utils/games';
-import { Portrait, Sprite } from './ui/portrait';
+import { Sprite } from './ui/portrait';
+import { PostEditor } from './PostEditor';
+import { Discussion } from './Discussion';
 import { Blank, Sheet, Spinner, Copy, Back } from './Surface';
 import { PostByline, PostActions } from './PostFeed';
 import { ReportButton } from './SafetyActions';
 import { QuickReactions } from './QuickReactions';
 import { Rail } from './HomePage';
 
-type Reply = { id:string; userId:string; author:Author; createdAt:string; content:string };
 export function PostDetail() {
-  const { posts, front, id, api, loading, user, refresh, setPosts, go, open, l, language, vote, errorText, busy } = useHub();
+  const { posts, front, id, api, loading, user, refresh, setPosts, go, l, language, vote, notify, errorText, busy } = useHub();
   const post = posts.find(p => p.id === id);
-  const [comments, setComments] = useState<Reply[]>([]);
-  const [text, setText] = useState('');
-  const [error, setError] = useState<string|boolean>(false);
+  const [editing,edit]=useState<Post>();
   const [posting, setPosting] = useState(false);
   const [remove,setRemove] = useState('');
   const [large,setLarge] = useState('');
@@ -52,37 +50,13 @@ export function PostDetail() {
     return () => { live = false; };
   }, [id, loaded, key, api, setPosts]);
 
-  useEffect(() => {
-    if (!loaded) return;
-    let live = true;
-    void api<{comments:Reply[]}>(key + '/comments')
-      .then(data => { if (live) setComments(data.comments); })
-      .catch(() => { if (live) setError(true); });
-    return () => { live = false; };
-  }, [post?.comments, loaded, key, api]);
-
-  async function comment(e:FormEvent) {
-    e.preventDefault();
-    if (!user) return open('auth');
-    if (muted || !text.trim() || posting) return;
-    setPosting(true); setError(false);
-    try {
-      const data = await api<{comment:Reply}>(key + '/comments',{content:text.trim()});
-      setComments(rows => [...rows,data.comment]);
-      setText('');
-      await refresh();
-    } catch(err) { setError(contentProblem(err,l)||errorText); }
-    finally { setPosting(false); }
-  }
   async function deleteItem() {
     setPosting(true);
     try {
-      await api(remove === id ? key : '/comments/' + encodeURIComponent(remove), undefined, 'DELETE');
-      if (remove === id) go('forum');
-      else setComments(rows => rows.filter(row => row.id !== remove));
-      setRemove('');
+      await api(key, undefined, 'DELETE');
+      go('forum');
       await refresh();
-    } catch { setError(true); }
+    } catch { setRemove('');notify(errorText); }
     finally { setPosting(false); }
   }
 
@@ -95,6 +69,11 @@ export function PostDetail() {
       <article tabIndex={-1} ref={article} className="pane full-story">
         <PostByline post={post}/>
         <h1>{post.title}</h1>
+        {(post.editedAt||user?.id===post.userId&&!muted)&&<div className="edited-line">
+          {post.editedAt&&<time dateTime={post.editedAt}>{l('已编辑','Edited','已編輯')} · {timeAgo(post.editedAt,language)}</time>}
+          {user?.id===post.userId&&!muted&&<button className="text-link" onClick={()=>edit(post)}><Pencil size={14}/>
+            {l('编辑帖子','Edit post','編輯貼文')}</button>}
+        </div>}
         <p className="story-copy">{post.content}</p>
         {post.videoUrl?.startsWith('https://') && <a href={post.videoUrl} className="btn soft" target="_blank" rel="noopener noreferrer">
           <ExternalLink size={16}/>{l('查看视频','Watch video','觀看影片')}</a>}
@@ -113,28 +92,11 @@ export function PostDetail() {
             onClick={() => setRemove(id)}><Trash2 size={17}/></button>}
         </div>
       </article>
-      <section className="pane replies">
-        <h2>{l('评论','Comments','留言')} · {comments.length}</h2>
-        <form onSubmit={comment}>
-          <textarea ref={box} className="field" placeholder={l('说说你的看法…','Join the conversation…','說說你的看法…')}
-            value={text} disabled={muted} maxLength={1000} onChange={e => setText(e.target.value)} />
-          <button className="btn solid" disabled={muted || posting || (!!user && !text.trim())}>{posting ? <Spinner/> : <Send size={15}/>}
-            {user ? l('发表评论','Send','發表留言') : l('登录后评论','Sign in','登入後留言')}</button>
-        </form>
-        {error && <p role="alert" className="form-error">{typeof error==='string'?error:errorText}</p>}
-        {comments.map(row => <div className="reply" key={row.id}>
-          <button className="author-link" onClick={() => go('player',row.userId)}>
-            <Portrait name={row.author?.name} avatar={row.author?.avatar} size={33}/>{row.author?.name}
-          </button>
-          <time>{timeAgo(row.createdAt,language)}</time>
-          <ReportButton kind="comment" peer={row.userId} target={row.id} compact/>
-          {(row.userId === user?.id||post.userId===user?.id) && <button className="tool danger-text" aria-label={l('删除评论','Delete comment','刪除留言')} onClick={() => setRemove(row.id)}><Trash2 size={15}/></button>}
-          <p>{row.content}</p>
-        </div>)}
-      </section>
+      <Discussion key={post.id+(user?.id||'')} post={post} box={box}/>
     </div>
     <Rail />
-    {remove && <Sheet title={remove === id ? l('删除这篇帖子？','Delete this post?','刪除這篇貼文？') : l('删除这条评论？','Delete this comment?','刪除這則留言？')}
+    {editing&&<PostEditor initial={editing} close={()=>edit(undefined)}/>}
+    {remove && <Sheet title={l('删除这篇帖子？','Delete this post?','刪除這篇貼文？')}
       onClose={() => setRemove('')}>
       <p>{l('删除后无法恢复。','This cannot be undone.','刪除後無法復原。')}</p>
       <div className="form-actions"><button className="btn soft" onClick={() => setRemove('')}>{l('取消','Cancel')}</button>

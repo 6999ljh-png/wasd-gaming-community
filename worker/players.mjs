@@ -1,3 +1,4 @@
+import { squadUpdates } from './squad-state.mjs';
 import { partyQueries, partySnapshot } from './party.mjs';
 import { publishChecked } from './screen.mjs';
 import { signal } from './live.mjs';
@@ -115,7 +116,7 @@ export function mountPlayers(app) {
   });
   app.get('/updates',async c=>{
     const uid=member(c),db=c.env.DB,now=Date.now();
-    const [counts,seat,invites]=await db.batch([
+    const [counts,seat,invites,squad,teamInvites]=await db.batch([
       stmt(db,contacts+`SELECT
       (SELECT count(*) FROM contacts) AS friends,
       (SELECT count(*) FROM friend_requests WHERE (recipient=? OR sender=?) AND declined=0 AND expires>?) AS requests,
@@ -124,9 +125,9 @@ export function mountPlayers(app) {
       (SELECT max(created) FROM notices WHERE recipient=?) AS notice,
       (SELECT count(*) FROM security_events WHERE player=? AND acknowledged=0 AND created>?) AS security,
       (SELECT max(created) FROM posts) AS post`,uid,uid,uid,uid,now,uid,uid,uid,uid,now-2592000000),
-      ...partyQueries(db,uid,now)
+      ...partyQueries(db,uid,now),...squadUpdates(db,uid,now)
     ]);
-    return c.json({...counts.results[0],party:partySnapshot(seat,invites,now),
+    return c.json({...counts.results[0],squad:squad.results[0]||null,teamInvites:teamInvites.results,party:partySnapshot(seat,invites,now),
       slot:c.env.WASD_SLOT,mutedUntil:c.get('muted')||0});
   });
 }

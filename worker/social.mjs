@@ -1,3 +1,4 @@
+import { separateSquad } from './squad-state.mjs';
 import { forgetPair, forgetPlayer } from './recent.mjs';
 import { signal } from './live.mjs';
 import { body, first, id, isId, iso, member, rate, requireThat, rows, run, stmt } from './db.mjs';
@@ -16,7 +17,7 @@ const requestsRead=`SELECT r.id,r.sender,r.recipient,r.created,p.id AS peer,p.na
 
 export async function socialInfo(db,uid) {
   const [prefs,requests,blocked]=await db.batch([
-    stmt(db,`SELECT show_presence,allow_requests,allow_invites,remember_teammates FROM players WHERE id=?`,uid),
+    stmt(db,`SELECT show_presence,allow_requests,allow_invites,remember_teammates,allow_follows FROM players WHERE id=?`,uid),
     stmt(db,requestsRead,uid,uid,uid,Date.now()),
     stmt(db,`SELECT p.id,p.name,p.avatar FROM blocks b JOIN players p ON p.id=b.peer
       WHERE b.player=? ORDER BY b.created DESC`,uid)
@@ -24,7 +25,7 @@ export async function socialInfo(db,uid) {
   const me=prefs.results[0];
   requireThat(me,401);
   return {presence:!!me.show_presence,allowRequests:!!me.allow_requests,allowInvites:!!me.allow_invites,
-    rememberTeammates:!!me.remember_teammates,blocked:blocked.results,
+    rememberTeammates:!!me.remember_teammates,allowFollows:!!me.allow_follows,blocked:blocked.results,
     requests:requests.results.map(r=>({id:r.id,userId:r.peer,name:r.name,avatar:r.avatar,
       incoming:r.recipient===uid,createdAt:iso(r.created)}))};
 }
@@ -105,24 +106,30 @@ export function mountSocial(app) {
     return c.json({success:true});
   });
   app.put('/privacy',async c=>{
-    const uid=member(c),db=c.env.DB,{presence,allowRequests,allowInvites,rememberTeammates}=await body(c);
+    const uid=member(c),db=c.env.DB,{presence,allowRequests,allowInvites,rememberTeammates,allowFollows}=await body(c);
     // Older clients send the original pair together. New clients only write
     // the switch they changed so stale settings cannot undo another device's choice.
-    const prefs=[presence,allowRequests,allowInvites,rememberTeammates];
+    const prefs=[presence,allowRequests,allowInvites,rememberTeammates,allowFollows];
     requireThat(prefs.some(x=>x!==undefined)&&prefs.every(x=>x===undefined||typeof x==='boolean'));
     const commands=[stmt(db,`UPDATE players SET show_presence=COALESCE(?,show_presence),
       allow_requests=COALESCE(?,allow_requests),allow_invites=COALESCE(?,allow_invites),
-      remember_teammates=COALESCE(?,remember_teammates) WHERE id=?`,...prefs.map(x=>x===undefined?null:+x),uid)];
+      remember_teammates=COALESCE(?,remember_teammates),allow_follows=COALESCE(?,allow_follows) WHERE id=?`,...prefs.map(x=>x===undefined?null:+x),uid)];
     if(allowInvites===false)commands.push(stmt(db,'DELETE FROM duo_invites WHERE recipient=? RETURNING sender',uid));
     const affected=commands.length;
     if(rememberTeammates===false)commands.push(
       stmt(db,'SELECT player FROM recent_teammates WHERE peer=? ORDER BY paired_at DESC LIMIT 20',uid),
       stmt(db,'UPDATE seats SET keep_recent=0 WHERE player=?',uid),
+      stmt(db,'UPDATE squad_members SET keep_recent=0 WHERE player=?',uid),
       forgetPlayer(db,uid)
     );
+    if(allowInvites===false)commands.push(stmt(db,'DELETE FROM squad_invites WHERE recipient=? RETURNING sender',uid));
     const result=await db.batch(commands);
-    if(allowInvites===false&&result[1].results.length)signal(c,'party',...result[1].results.map(row=>row.sender));
-    signal(c,'friends',uid,...(result[affected]?.results||[]).map(r=>r.player));
+    if(allowInvites===false){
+      const offers=[...result[1].results,...result.at(-1).results];
+      if(offers.length)signal(c,'party',...offers.map(row=>row.sender));
+    }
+    const previous=rememberTeammates===false?result[affected].results:[];
+    signal(c,'friends',uid,...previous.map(r=>r.player));
     return c.json({success:true});
   });
   app.post('/blocks',async c=>{
@@ -135,8 +142,12 @@ export function mountSocial(app) {
       stmt(db,'DELETE FROM friend_requests WHERE '+pairWhere,uid,peer,uid,peer),
       stmt(db,'DELETE FROM notices WHERE (actor=? AND recipient=?) OR (actor=? AND recipient=?)',peer,uid,uid,peer),
       forgetPair(db,uid,peer),
+      ...separateSquad(db,uid,peer),
+      stmt(db,'DELETE FROM match_pauses WHERE (player=? AND peer=?) OR (player=? AND peer=?)',uid,peer,peer,uid),
+      stmt(db,'DELETE FROM follows WHERE (player=? AND author=?) OR (player=? AND author=?)',uid,peer,peer,uid),
       ...evict(db,uid,peer)
     ]);
+    if(changes[5].results.length||changes[6].meta.changes)signal(c,'party',uid,peer);
     if(changes[0].meta.changes)signal(c,'friends',uid);
     if(changes[1].meta.changes||changes[2].meta.changes||changes[4].meta.changes)signal(c,'friends',peer);
     if(changes.at(-1).results.length)signal(c,'match',uid,peer);

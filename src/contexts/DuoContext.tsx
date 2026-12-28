@@ -5,8 +5,8 @@ import { useHub } from './HubContext';
 import { useCommunity } from './CommunityContext';
 
 function useDuoState() {
-  const { user, open, close, modal, preferred, l, notify, toast } = useHub();
-  const { party, refreshParty, openChat, chatWith } = useCommunity();
+  const { user, open, close, go, modal, preferred, l, notify, toast } = useHub();
+  const { party, squad, refreshParty, openChat, chatWith } = useCommunity();
   const duo=useDuo(user?.id||'',user?.accessToken||'',close);
   const [draft,setDraft]=useState<{peer:string; options:Options}>();
   type Preset=Partial<Pick<Options,'game'|'mode'|'region'>>;
@@ -71,13 +71,14 @@ function useDuoState() {
   }
   function invite(peer='',options?:Options) {
     if(!user)return;
+    if(squad){openChat(null);return go('squads');}
     if(active)return showMatch(current?.ticketId);
     if(outgoing||invitations.some(i=>i.peer===peer))return showInvites(peer);
     setDraft({peer,options:options??loadOptions(preferred,user.id)});
     openChat(null);
     open('invite');
   }
-  return {duo,current,active,recruit,recruitment,invitations,outgoing,invite,showInvites,showMatch,draft,drafts,sentMessage,acceptedTicket,priorityPeer};
+  return {duo,current,active,squad,recruit,recruitment,invitations,outgoing,invite,showInvites,showMatch,draft,drafts,sentMessage,acceptedTicket,priorityPeer};
 }
 const DuoContext=createContext<ReturnType<typeof useDuoState>|null>(null);
 

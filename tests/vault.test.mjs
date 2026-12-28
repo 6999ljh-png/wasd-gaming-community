@@ -58,22 +58,36 @@ test('a damaged or misbound archive, unknown application table or missing migrat
   assert.equal(store.size,1);
 });
 
-test('the pre-upgrade 12-migration database can be cloned with its original history intact',async()=>{
+for(const count of [12,16])test(`a ${count}-migration database can be cloned and upgraded without changing its original history`,async()=>{
   const {env}=await vaultFixture();
   env.DB=bindings({empty:true}).DB;
-  await migrate(env.DB,plan.slice(0,12));
+  await migrate(env.DB,plan.slice(0,count));
   await checkBinding(env);
   const db=env.DB.db;
   db.exec("INSERT INTO players(id,login_key,password_hash,name,avatar,created,seen) VALUES('a','a','a','玩家','',1,1)");
   db.exec("INSERT INTO posts(id,author,category,game,title,content,images,tags,video,created) VALUES('b','a','team','CS2','双排','一起玩吧','[]','[]','',1)");
+  db.exec("INSERT INTO comments(id,post,author,content,created) VALUES('c','b','a','收到',2)");
+  db.exec("INSERT INTO seats(player,ticket,game,mode,mic,joined,heartbeat) VALUES('a','ticket','cs2','casual',1,1,1)");
   await archive(env,'release','2'.repeat(40));
   const {key}=await latestArchive(env);
   const target=bindings({empty:true});
   await restoreEmpty(env,target.DB,key,plan);
   assert.equal(target.DB.db.prepare('SELECT author FROM posts').get().author,'a');
-  assert.equal(target.DB.db.prepare('SELECT count(*) AS n FROM d1_migrations').get().n,12);
-  assert.equal(await migrate(target.DB,plan),plan.length-12);
-  assert.equal(db.prepare('SELECT count(*) AS n FROM d1_migrations').get().n,12);
+  assert.equal(target.DB.db.prepare('SELECT count(*) AS n FROM d1_migrations').get().n,count);
+  assert.equal(await migrate(target.DB,plan),plan.length-count);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM d1_migrations').get().n,count);
+  assert.equal(target.DB.db.prepare('SELECT count(*) AS n FROM seats').get().n,0);
+  // Run the same upgrade in place with a pre-existing queue ticket.
+  assert.equal(await migrate(env.DB,plan),plan.length-count);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM seats WHERE ticket='ticket' AND style='any' AND language='any'").get().n,1);
+  for (const upgraded of [env.DB,target.DB]){
+    assert.equal(await migrate(upgraded,plan),0);
+    const check=upgraded.db;
+    assert.equal(check.prepare("SELECT name FROM players WHERE id='a' AND allow_follows=1").get().name,'玩家');
+    assert.equal(check.prepare("SELECT content FROM posts WHERE id='b' AND edited IS NULL").get().content,'一起玩吧');
+    assert.equal(check.prepare("SELECT content FROM comments WHERE post='b' AND mentioned IS NULL AND reply_to IS NULL").get().content,'收到');
+    assert.deepEqual(check.prepare('PRAGMA foreign_key_check').all(),[]);
+  }
 });
 
 test('slot and recovery checks reject a different pair of keys before exposing any records',async()=>{
@@ -128,4 +142,41 @@ test('limited D1 compounds check total capacity across all table groups before r
   await assert.rejects(archive(env,'release','4'.repeat(40)),/archive_capacity/);
   assert(groups>1);
   assert.equal(store.size,0);
+});
+
+test('community restore keeps authorship, follows, comment replies, likes, progress, and discards transient squads and feedback',async()=>{
+  const {env}=await vaultFixture(),a=visitor(env),b=visitor(env);
+  const {id}=await a.ask('/session/signup',credentials);
+  const friend=await b.ask('/session/signup',{...credentials,email:'friend02',name:'Friend 2'});
+  const {requestId}=await a.ask('/friends/add',{friendId:friend.id});
+  await b.ask('/friends/requests/'+requestId,{action:'accept'});
+  await b.ask('/connections/'+id,{},200,{},'PUT');
+  const {post}=await a.ask('/posts',{title:'New post',content:'Testing archives'});
+  await a.ask('/posts/'+post.id,{title:'Edited post',content:'Updated archive',tags:[],revision:null},200,{},'PUT');
+  const root=(await a.ask('/posts/'+post.id+'/comments',{content:'One'})).comment;
+  const child=(await b.ask('/posts/'+post.id+'/comments',{content:'Two',replyTo:root.id,mention:id})).comment;
+  await a.ask('/comments/'+child.id+'/like',{},200,{},'PUT');
+  const {day}=await a.ask('/growth');
+  await a.ask('/growth/claim',{action:'checkin',day});
+  await a.ask('/growth/title',{title:'debut'},200,{},'PUT');
+  await a.ask('/squads/enter',{action:'create',game:'cs2',mic:false,mode:'casual',capacity:5});
+  env.DB.db.prepare('INSERT INTO match_pauses VALUES(?,?,?)').run(id,friend.id,Date.now()+60000);
+  const original=await archive(env,'manual','1'.repeat(40));
+  assert(original.checked);
+  const target=bindings({empty:true});
+  await restoreEmpty(env,target.DB,(await latestArchive(env)).key,plan);
+  const db=target.DB.db;
+  for(const t of ['squads','squad_members','match_pauses','recent_teammates','sessions']){
+    assert.equal(db.prepare('SELECT count(*) n FROM '+t).get().n,0);
+  }
+  assert.equal(db.prepare('SELECT author FROM follows WHERE player=?').get(friend.id).author,id);
+  assert.equal(db.prepare('SELECT title FROM posts').get().title,'Edited post');
+  assert.equal(db.prepare('SELECT reply_to FROM comments WHERE id=?').get(child.id).reply_to,root.id);
+  assert.equal(db.prepare('SELECT player FROM comment_likes WHERE comment=?').get(child.id).player,id);
+  assert.equal(db.prepare("SELECT comment_id FROM notices WHERE kind='reply'").get().comment_id,child.id);
+  assert.equal(db.prepare("SELECT count(*) n FROM post_search WHERE post_search MATCH 'Updated'").get().n,1);
+  const progress=db.prepare('SELECT * FROM player_progress WHERE player=?').get(id);
+  assert.equal(progress.bonus,10);
+  assert.equal(progress.title,'debut');
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
 });

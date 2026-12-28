@@ -30,7 +30,7 @@ export function mountEvents(app) {
     const saved=await publishChecked(c,'event',[title,description,game],[
       stmt(db,`INSERT INTO events(id,host,title,game,category,description,starts,ends,capacity)
         VALUES(?,?,?,?,?,?,?,?,?)`,key,uid,title,game,type,description,starts,ends,capacity),
-      stmt(db,'INSERT INTO participants(event,player) VALUES(?,?)',key,uid),
+      stmt(db,'INSERT INTO participants(event,player,joined) VALUES(?,?,?)',key,uid,Date.now()),
       stmt(db,read+' WHERE e.id=?',key)
     ]);
     return c.json({event:format(saved[2].results[0])});
@@ -44,8 +44,8 @@ export function mountEvents(app) {
         AND NOT EXISTS(SELECT 1 FROM participants WHERE event=e.id AND player=?)`;
       commands=[
         stmt(db,note+`SELECT host,?,id,'join',title,? FROM events e WHERE `+eligible+' RETURNING recipient',uid,now,key,uid,now,uid,uid,uid),
-        stmt(db,`INSERT INTO participants(event,player) SELECT id,? FROM events e WHERE `+eligible+
-          ' RETURNING player',uid,key,uid,now,uid,uid,uid),
+        stmt(db,`INSERT INTO participants(event,player,joined) SELECT id,?,? FROM events e WHERE `+eligible+
+          ' RETURNING player',uid,now,key,uid,now,uid,uid,uid),
       ];
     } else if(action==='leave') {
       commands=[

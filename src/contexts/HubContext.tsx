@@ -6,14 +6,14 @@ import { useLanguage } from './LanguageContext';
 import { takeReturn } from '../utils/signIn';
 import { games } from '../utils/games';
 
-export type Page = 'home'|'lobby'|'forum'|'post'|'game'|'games'|'player'|'personal'|'friends'|'leaderboard'|'events'|'bookmarks'|'tag'|'library'|'security'|'privacy'|'admin';
+export type Page = 'home'|'lobby'|'squads'|'forum'|'post'|'game'|'games'|'player'|'personal'|'growth'|'friends'|'leaderboard'|'events'|'bookmarks'|'tag'|'library'|'security'|'privacy'|'admin';
 export type Modal = 'auth'|'signup'|'search'|'submit'|'edit'|'event'|'share'|'notifications'|'match'|'invite'|'party'|'add'|null;
 export type Player = Omit<UserData,'email'|'accessToken'> & { score: number };
 export type Author = Pick<Player,'id'|'name'|'avatar'|'level'>;
 export type Post = {
   id: string; title: string; content: string; userId: string; author: Author | null; type: string;
   gameName: string; likes: number; dislikes: number; likedBy: string[]; dislikedBy: string[]; views: number;
-  images: string[]; videoUrl?: string; tags: string[]; createdAt: string; comments: number; art?: number;
+  images: string[]; videoUrl?: string; tags: string[]; createdAt: string; editedAt?:string; comments: number; art?: number;
 };
 export type PostPage = { posts:Post[]; next:string|null };
 export type Activity = {
@@ -22,15 +22,16 @@ export type Activity = {
 };
 export type LibraryItem = { gameId: string; gameName: string; status: string; playTime: number };
 export type Notice = {
-  id: string; actorId: string; actorName: string; actorAvatar: string; targetId: string;
+  id: string; actorId: string; actorName: string; actorAvatar: string; targetId: string; commentId?:string;
   type: string; content?: string; timestamp: string; read: boolean;
 };
 
 function route() {
-  const [,section,key] = window.location.hash.split('/');
+  const [,section,key,anchor] = window.location.hash.split('/');
   let id = '';
   try { id = decodeURIComponent(key || ''); } catch { /* Bad incoming link. */ }
-  return { page:(section || 'home') as Page, id };
+  const commentId=anchor&&/^comment%3A[0-9a-f-]{36}$/i.test(anchor)?decodeURIComponent(anchor):'';
+  return { page:(section || 'home') as Page, id,commentId };
 }
 const Context = createContext<ReturnType<typeof useHubState> | null>(null);
 
@@ -157,9 +158,9 @@ function useHubState() {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  function go(page: Page, id = '') {
+  function go(page: Page, id = '',commentId='') {
     setModal(null);
-    const next = '#/' + page + (id ? '/' + encodeURIComponent(id) : '');
+    const next = '#/' + page + (id ? '/' + encodeURIComponent(id) : '') + (page==='post'&&commentId?'/'+encodeURIComponent(commentId):'');
     if (window.location.hash !== next) {
       history.replaceState({...history.state,scroll:window.scrollY},'');
       history.pushState({wasd:true},'',next);

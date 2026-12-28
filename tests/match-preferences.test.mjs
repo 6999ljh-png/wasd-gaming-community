@@ -71,3 +71,21 @@ test('profile input is limited to supported types, and a duplicate join cannot r
   assert.equal(old.region,'asia');
   assert.equal(old.skill,3);
 });
+
+test('language and complementary play styles are soft choices and do not outrank queue fairness',async()=>{
+  for(const oldest of [true,false]){
+    const {players,join,waited}=await setup(4);
+    await join(0,{style:'unknown'},400);
+    await join(0,{language:'unknown'},400);
+    await join(0,{language:'en',region:'na',style:'focus'});
+    await join(1,{language:'zh',region:'asia',style:'guide'});
+    await join(2,{language:'zh',region:'eu',style:'focus'});
+    waited(oldest?61000:5000,0);
+    waited(1000,2);
+    const found=await join(3,{language:'zh',region:'any',style:'learn'});
+    assert.equal(found.opponent.id,players[oldest?0:1].id);
+    assert.equal(found.opponent.language,oldest?'en':'zh');
+    assert.equal(found.style,'learn');
+    assert.equal(found.opponent.style,oldest?'focus':'guide');
+  }
+});

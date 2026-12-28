@@ -33,6 +33,8 @@ export interface Room extends Options {
     avatar: string;
     mic: boolean;
     region: Preferences['region'];
+    style?: Preferences['style'];
+    language?: Preferences['language'];
     skill: number;
     ready: boolean;
     gameTag?: string;

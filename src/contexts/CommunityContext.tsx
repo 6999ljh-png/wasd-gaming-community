@@ -21,7 +21,7 @@ export interface FriendRequest {
   id:string;userId:string;name:string;avatar:string;incoming:boolean;createdAt:string;
 }
 export type Blocked=Pick<Friend,'id'|'name'|'avatar'>;
-export type Prefs={presence:boolean;allowRequests:boolean;allowInvites:boolean;rememberTeammates:boolean};
+export type Prefs={presence:boolean;allowRequests:boolean;allowInvites:boolean;allowFollows:boolean;rememberTeammates:boolean};
 export interface Invitation extends Pick<Options,'game'|'mode'|'mic'|'region'> {
   id:string; peer:string; name:string; avatar:string; expires:number; outgoing:boolean;
 }
@@ -30,10 +30,14 @@ export type Party = {
   current:null|{game:string;mode:Options['mode'];ticketId:string;paired:boolean;privateRoom:boolean;readyUntil:number|null};
   invitations:Invitation[];
 };
+export type SquadBrief={id:string;game:string;capacity:number;members:number;last:number|null;version:number};
+export type TeamInvitation=Pick<Invitation,'game'|'mode'|'region'|'expires'|'name'|'avatar'|'id'>&{capacity:number;requireMic:number};
 type Social=Prefs&{requests:FriendRequest[];blocked:Blocked[]};
 interface Community {
   social:Social;
   party:Party;
+  squad:SquadBrief|null;
+  teamInvites:TeamInvitation[];
   refreshParty:()=>void;
   answer:(id:string,action:'accept'|'decline'|'cancel')=>Promise<void>;
   block:(peer:string,blocking:boolean)=>Promise<void>;
@@ -71,8 +75,10 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
 
 function AccountCommunity({ userId, token, children }: { userId?: string; token?: string; children: ReactNode }) {
   const { refresh: refreshHub, setCurrentUser } = useHub();
-  const [social,setSocial]=useState<Social>({requests:[],blocked:[],presence:true,allowRequests:true,allowInvites:true,rememberTeammates:false});
+  const [social,setSocial]=useState<Social>({requests:[],blocked:[],presence:true,allowRequests:true,allowInvites:true,allowFollows:true,rememberTeammates:false});
   const [party,setParty]=useState<Party>({now:0,current:null,invitations:[]});
+  const [squad,setSquad]=useState<SquadBrief|null>(null);
+  const [teamInvites,setTeamInvites]=useState<TeamInvitation[]>([]);
   const checkRef=useRef<()=>void>(()=>{});
   const refreshParty=useCallback(()=>checkRef.current(),[]);
   const [friends, setFriends] = useState<Friend[]>([]);
@@ -95,7 +101,7 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
       if (request !== friendsRequest.current) return;
       setFriends(data.friends);
       setSocial({requests:data.requests||[],blocked:data.blocked||[],presence:data.presence??true,allowRequests:data.allowRequests??true,allowInvites:data.allowInvites??true,
-        rememberTeammates:data.rememberTeammates===true});
+        allowFollows:data.allowFollows??true,rememberTeammates:data.rememberTeammates===true});
       setLoadFailed(false);
       openChat(id => data.friends.some(f => f.id === id) ? id : null);
     } catch {
@@ -172,7 +178,7 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
         void refreshInbox();
       }
     };
-    type Update = {security?:number;party?:Party;slot?:string;mutedUntil:number;friends:number;requests:number;latest:number|null;unread:number;notice:number|null;post:number|null};
+    type Update = {squad?:SquadBrief|null;teamInvites?:TeamInvitation[];security?:number;party?:Party;slot?:string;mutedUntil:number;friends:number;requests:number;latest:number|null;unread:number;notice:number|null;post:number|null};
     let prior:Update|undefined;
     let waiting=false,checkAgain=false;
     const check=async()=>{
@@ -184,6 +190,9 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
         if(!active)return;
         lastUpdate=Date.now();
         channel.follow(next.slot);
+        setSquad(next.squad||null);
+        const shift=next.party?lastUpdate-next.party.now:0;
+        setTeamInvites((next.teamInvites||[]).map(t=>({...t,expires:t.expires+shift})));
         if(next.party) {
           // Translate server timestamps once, even if a phone clock is off.
           const offset=lastUpdate-next.party.now;
@@ -239,7 +248,7 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
     });
     void check();
     const updates=setInterval(()=>{
-      if(!live||prior?.party?.invitations.length||Date.now()-lastUpdate>=24500)void check();
+      if(!live||prior?.party?.invitations.length||prior?.teamInvites?.length||Date.now()-lastUpdate>=24500)void check();
     },6500);
     document.addEventListener('visibilitychange',check);
     return () => {
@@ -293,7 +302,7 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
     await refresh();
   };
   return <CommunityContext.Provider value={{
-    social,answer,block,privacy,party,refreshParty,
+    social,answer,block,privacy,party,refreshParty,squad,teamInvites,
     friends, loading, loadFailed, refresh, add, remove, unread, openChat, markRead,
     chatWith: friends.find(f => f.id === chatId), matchVersion, messageVersion, connected,
   }}>{children}</CommunityContext.Provider>;

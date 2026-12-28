@@ -1,3 +1,4 @@
+import { clearSquads } from './squad-state.mjs';
 import { body, first, id, isId, member, rate, requireThat, stmt } from './db.mjs';
 import { signal } from './live.mjs';
 import { clearStale, validateDuo } from './seats.mjs';
@@ -41,7 +42,7 @@ async function invite(c) {
   // One outstanding invite per sender, up to five per inbox. Fail with the
   // same message if unavailable, busy or private. Never disclose online state.
   const results=await db.batch([
-    ...clearStale(db,now),
+    ...clearStale(db,now),...clearSquads(db,now),
     stmt(db,'DELETE FROM duo_invites WHERE expires<=?',now),
     stmt(db,`INSERT OR IGNORE INTO duo_invites(id,sender,recipient,a,b,game,mode,mic,region,created,expires,sender_session)
       SELECT ?,?,?,?,?,?,?,?,?,?,?,s.token_hash FROM friends f JOIN players p ON p.id=?
@@ -51,6 +52,7 @@ async function invite(c) {
         AND NOT EXISTS (SELECT 1 FROM restrictions WHERE expires>? AND
           ((kind='ban' AND player IN (f.a,f.b)) OR (kind='mute' AND player=?)))
         AND NOT EXISTS (SELECT 1 FROM seats WHERE player IN (f.a,f.b))
+        AND NOT EXISTS (SELECT 1 FROM squad_members WHERE player IN (f.a,f.b))
         AND NOT EXISTS (SELECT 1 FROM duo_invites WHERE a=f.a AND b=f.b)
         AND (SELECT count(*) FROM duo_invites WHERE recipient=?)<5
         RETURNING id`,key,uid,peer,a,b,game,mode,+mic,region,now,expires,peer,c.get('token'),uid,now,a,b,now,uid,peer)
@@ -77,7 +79,7 @@ async function reply(c) {
   // A concurrent public join, block, cancellation, second acceptance or ban
   // wins or loses as a whole. Never replace or steal another existing seat.
   const results=await db.batch([
-    ...clearStale(db,now),
+    ...clearStale(db,now),...clearSquads(db,now),
     stmt(db,`WITH invitation AS MATERIALIZED (
       SELECT i.* FROM duo_invites i
         JOIN friends f ON f.a=i.a AND f.b=i.b JOIN players p ON p.id=i.recipient
@@ -86,6 +88,7 @@ async function reply(c) {
             ((kind='ban' AND player IN (i.a,i.b)) OR (kind='mute' AND player=i.sender)))
           AND NOT EXISTS(SELECT 1 FROM blocks WHERE (player=i.a AND peer=i.b) OR (player=i.b AND peer=i.a))
           AND NOT EXISTS(SELECT 1 FROM seats WHERE player IN (i.a,i.b))
+          AND NOT EXISTS(SELECT 1 FROM squad_members WHERE player IN (i.a,i.b))
     )
     INSERT INTO seats(player,ticket,game,mode,mic,joined,heartbeat,room,deadline,region,invitation)
     SELECT CASE WHEN guest THEN i.recipient ELSE i.sender END,
@@ -93,10 +96,12 @@ async function reply(c) {
       ?,?,?,?,i.region,i.id FROM invitation i CROSS JOIN (SELECT 0 AS guest UNION ALL SELECT 1)
     RETURNING player`,key,uid,now,now,ticket,id(),+mic,now,now,room,now+60000),
     stmt(db,`DELETE FROM duo_invites WHERE sender IN (SELECT player FROM seats WHERE room=?)
-      OR recipient IN (SELECT player FROM seats WHERE room=?) RETURNING sender,recipient`,room,room)
+      OR recipient IN (SELECT player FROM seats WHERE room=?) RETURNING sender,recipient`,room,room),
+    stmt(db,`DELETE FROM squad_invites WHERE recipient IN (SELECT player FROM seats WHERE room=?)
+      RETURNING sender,recipient`,room)
   ]);
-  requireThat(results.at(-2).results.length===2,409);
-  signal(c,'party',...results.at(-1).results.flatMap(r=>[r.sender,r.recipient]));
+  requireThat(results.at(-3).results.length===2,409);
+  signal(c,'party',...results.slice(-2).flatMap(item=>item.results.flatMap(r=>[r.sender,r.recipient])));
   return c.json({ticketId:ticket});
 }
 

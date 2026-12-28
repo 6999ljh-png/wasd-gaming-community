@@ -103,7 +103,7 @@ try {
     assert.equal((await request(p,'/match/leave',{ticketId:p.ticketId})).status,'idle');
   });
   assert.equal((await db.prepare('SELECT count(*) AS n FROM seats').first()).n,0);
-  const queries=['order=recent','category=team','query=双排','query=双排练习组','order=popular'];
+  const queries=['order=recent','category=team','query=双排','query=双排练习组','order=popular','order=recommended'];
   await measure('twoPages',players,async(p,i)=>{
     const path='/posts?'+encodeURI(queries[i%queries.length]);
     const first=await request(p,path);
@@ -114,7 +114,50 @@ try {
     assert.equal(new Set(list.map(item=>item.id)).size,16);
     if(path.includes('query='))assert.ok(list.every(item=>item.content==='双排练习组'));
   });
-  console.log(JSON.stringify({requests:total,rooms:rooms.size,remainingSeats:0,ok:true}));
+  // Submit all four-person quick fills through the Worker. No preallocated
+  // teams: correctness depends on the atomic claim-or-create path in D1.
+  await measure('quickSquads',players,async p=>{
+    const team=await request(p,'/squads/enter',{action:'quick',game:'cs2',mode:'casual',mic:true,region:'asia',capacity:4});
+    p.squad=team.id;
+  });
+  const groups=new Set(players.map(p=>p.squad));
+  assert.equal(groups.size,players.length/4);
+  await measure('rosters',players,async p=>{
+    const {room}=await request(p,'/squads/room',{room:p.squad});
+    assert.equal(room.players.length,4);
+    assert.ok(room.players.every(x=>!x.ready&&x.gameTag===undefined&&byId.get(x.id)?.squad===p.squad));
+    assert.equal(room.players.some(x=>x.id===p.id),true);
+    p.leader=room.owner===p.id;p.version=room.version;
+    assert.equal(!!room.code,p.leader);
+  });
+  await measure('readySquads',players,async p=>{
+    await request(p,'/squads/update',{action:'ready',version:p.version,room:p.squad,ready:true,remember:true,gameTag:'squad-'+p.n});
+  });
+  await measure('confirmedSquads',players,async p=>{
+    const {room}=await request(p,'/squads/room',{room:p.squad});
+    assert.equal(room.players.length,4);
+    for(const x of room.players){
+      assert.ok(x.ready);
+      assert.equal(x.gameTag,'squad-'+byId.get(x.id).n);
+    }
+    const {teammates}=await request(p,'/match/recent');
+    assert.equal(teammates.length,3);
+    assert.ok(teammates.every(x=>x.peer!==p.id&&byId.get(x.peer)?.squad===p.squad));
+  });
+  await measure('disband',players.filter(p=>p.leader),async p=>{
+    await request(p,'/squads/update',{action:'leave',room:p.squad,version:p.version});
+  });
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM squad_members').first()).n,0);
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM squads').first()).n,0);
+  await measure('growth',players,async p=>{
+    const {day}=await request(p,'/growth');
+    const result=await request(p,'/growth/claim',{action:'checkin',day});
+    assert.equal(result.granted,10);
+    assert.equal(result.attendance.checked,true);
+    const duplicate=await request(p,'/growth/claim',{action:'checkin',day});
+    assert.equal(duplicate.granted,0);
+  });
+  console.log(JSON.stringify({requests:total,rooms:rooms.size,squads:groups.size,remainingSeats:0,ok:true}));
 }finally{
   await mf.dispose();
 }

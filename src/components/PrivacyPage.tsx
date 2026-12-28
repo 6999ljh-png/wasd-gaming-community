@@ -1,3 +1,4 @@
+import {PausedPlayers} from './TeammateFeedback';
 import { useEffect, useState } from 'react';
 import { BellOff, Eye, Flag, Gamepad2, History, ShieldCheck, UserRoundPlus, UserRoundX } from 'lucide-react';
 import { useHub } from '../contexts/HubContext';
@@ -28,8 +29,10 @@ export function PrivacyPage() {
   const prefs=[
     {key:'presence',icon:Eye,label:l('向好友显示在线状态','Show online status','向好友顯示在線狀態'),
       hint:l('关闭后，好友也看不到你上次在线的时间。','Turn off to hide your last active time too.','關閉後，好友也看不到你上次在線的時間。')},
-    {key:'allowInvites',icon:Gamepad2,label:l('接收好友双排邀请','Allow duo invites','接收好友雙排邀請'),
-      hint:l('关闭后会清空已收到的邀请，已加入的房间不受影响。','Turning this off dismisses incoming invites and keeps active rooms.','關閉後會清空已收到的邀請，已加入的房間不受影響。')},
+    {key:'allowFollows',icon:UserRoundPlus,label:l('允许新关注和玩家推荐','Allow new followers and discovery','允許新關注和玩家推薦'),
+      hint:l('关闭后不再被推荐，已关注你的人仍能看到公开帖子。','Turn off to stop recommendations and new followers. Existing followers keep seeing public posts.','關閉後不再被推薦，已關注你的人仍能看到公開貼文。')},
+    {key:'allowInvites',icon:Gamepad2,label:l('接收好友组队邀请','Allow team invites','接收好友組隊邀請'),
+      hint:l('包括双排和多人小队。关闭后清空待处理邀请，已加入的房间不受影响。','Includes duos and squads. Turning this off clears pending invites and keeps active rooms.','包括雙排和多人小隊。關閉後清空待處理邀請，已加入的房間不受影響。')},
     {key:'rememberTeammates',icon:History,label:l('记录最近队友','Remember teammates','記錄最近隊友'),
       hint:l('双方都同意时保留 7 天，最多 20 人。关闭后双方的相关记录都会清空。',
         'Keep up to 20 teammates for 7 days with mutual consent. Turning this off clears both sides.',
@@ -67,6 +70,7 @@ export function PrivacyPage() {
             }}><span/></button>
         </div>)}
       </Panel>
+      <PausedPlayers/>
       <Panel className="security-panel">
         <h2><UserRoundX size={18}/>{l('黑名单','Blocked players','黑名單')} <small>{social.blocked.length}</small></h2>
         {!social.blocked.length&&<p className="privacy-note">{l('拉黑后，对方不能给你发私信或和你配对。','Blocked players can’t message or match with you.','封鎖後，對方不能私訊你或與你配對。')}</p>}

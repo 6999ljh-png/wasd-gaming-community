@@ -1,6 +1,7 @@
+import {People} from './Connections';
 import { usePostPages } from '../hooks/usePostPages';
 import { useLayoutEffect, useState, useRef } from 'react';
-import { Bookmark, ChevronDown, Eye, MessageCircle, SquarePen, ThumbsUp, Video, ArrowDownWideNarrow } from 'lucide-react';
+import { UserRoundPlus,Bookmark, ChevronDown, Eye, MessageCircle, SquarePen, ThumbsUp, Video, ArrowDownWideNarrow } from 'lucide-react';
 import { type Post, useHub } from '../contexts/HubContext';
 import { categories, type Category, categoryLabel, gameFor, gameTitle, timeAgo } from '../utils/games';
 import { GameIcon, Portrait, Sprite } from './ui/portrait';
@@ -67,28 +68,43 @@ function FeedCard({post}: {post:Post}) {
 export function PostFeed({ scope = '', filters = true, start = 'all', sortable = true }:{
   scope?: string; filters?: boolean; start?: Category; sortable?: boolean;
 }) {
-  const { language, open, l, page, id, bookmarks, errorText } = useHub();
+  const { language, open, l, page, id, bookmarks, errorText, user, refresh } = useHub();
   const saved = history.state?.feed;
   const [category,setCategory] = useState<Category>(filters && categories.includes(saved?.category) ? saved.category : start);
   const [order,setOrder] = useState(saved?.order === 'popular' ? 'popular' : 'recent');
+  const [source,choose]=useState<'all'|'recommended'|'following'>(saved?.source==='recommended'||saved?.source==='following'?saved.source:'all');
+  const [people,show]=useState(false);
+  const canSwitch=page==='forum'&&filters&&!!user;
+  const selected=canSwitch?source:'all';
   const query=new URLSearchParams(scope);
+  if(selected==='following')query.set('following','1');
+  if(selected==='recommended')query.set('order','recommended');
   if(category!=='all')query.set('category',category);
-  if(order==='popular'&&sortable)query.set('order',order);
+  if(order==='popular'&&sortable&&selected!=='recommended')query.set('order',order);
   const feed=usePostPages(query.toString(),saved?.limit);
   const filtered=page==='bookmarks'?feed.items.filter(p=>bookmarks.includes(p.id)):feed.items;
   const restore=useRef(history.state?.scroll);
   useLayoutEffect(() => {
     if(!feed.ready)return;
-    history.replaceState({...history.state,feed:{category,order,limit:feed.items.length}},'');
+    history.replaceState({...history.state,feed:{category,order,source:selected,limit:feed.items.length}},'');
     if(restore.current){
       window.scrollTo({top:restore.current,behavior:'instant'});restore.current=0;
     }
-  },[category,order,feed.ready,feed.items.length]);
+  },[category,order,selected,feed.ready,feed.items.length]);
   return <>
+    {canSwitch&&<div className="feed-sources">
+      <div><button aria-pressed={source==='all'} onClick={()=>choose('all')}>{l('广场','All posts','廣場')}</button>
+        <button aria-pressed={source==='recommended'} onClick={()=>choose('recommended')}>{l('推荐','For you','推薦')}</button>
+        <button aria-pressed={source==='following'} onClick={()=>choose('following')}>{l('关注','Following','關注')}</button>
+      </div>
+      <button className="text-link" onClick={()=>show(true)}><UserRoundPlus size={16}/>{l('发现玩家','Players','發現玩家')}</button>
+    </div>}
+    {canSwitch&&people&&<People close={changed=>{show(false);if(changed)void refresh();}}/>}
+    {selected==='recommended'&&<p className="why-feed">{l('根据关注、常玩游戏、游戏库和近期互动推荐。','Based on follows, favorite games, library and recent activity.','根據關注、常玩遊戲、遊戲庫和近期互動推薦。')}</p>}
     {filters && <div className="feed-filter">
       <div className="chips">{categories.map(key => <button key={key} aria-pressed={category === key}
         onClick={() => setCategory(key)}>{categoryLabel(key,language)}</button>)}</div>
-      {sortable && <label className="feed-sort"><ArrowDownWideNarrow size={16}/>
+      {sortable&&selected!=='recommended' && <label className="feed-sort"><ArrowDownWideNarrow size={16}/>
         <select value={order} aria-label={l('排序','Sort','排序')} onChange={e => setOrder(e.target.value)}>
           <option value="recent">{l('最新','Latest','最新')}</option>
           <option value="popular">{l('热门','Popular','熱門')}</option>
@@ -97,7 +113,10 @@ export function PostFeed({ scope = '', filters = true, start = 'all', sortable =
     <div className="feed">
       {feed.error&&<div className="load-error" role="alert">{errorText}
         <button className="text-link" onClick={feed.retry}>{l('重试','Retry','重試')}</button></div>}
-      {!feed.ready ? feed.error?null:<Spinner/> : filtered.length === 0 ? <Blank action={<button className="btn soft" onClick={() => open('submit',page === 'game' ? id : '')}>
+      {!feed.ready ? feed.error?null:<Spinner/> : filtered.length===0&&selected==='following'?<Blank action={<button className="btn soft" onClick={()=>show(true)}>
+        <UserRoundPlus size={16}/>{l('发现玩家','Discover players','發現玩家')}</button>}>
+        {l('关注的玩家还没有符合条件的帖子。','No matching posts from players you follow.','關注的玩家還沒有符合條件的貼文。')}</Blank>:
+        filtered.length === 0 ? <Blank action={<button className="btn soft" onClick={() => open('submit',page === 'game' ? id : '')}>
         <SquarePen size={16}/>{l('发帖','Post','發文')}</button>}>{l('这里还没有帖子。','No posts here yet.','這裡還沒有貼文。')}</Blank>
         : filtered.map(post => <FeedCard post={post} key={post.id}/>)}
       {feed.next && <button className="btn more-feed" disabled={feed.busy} onClick={feed.more}>

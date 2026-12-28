@@ -47,12 +47,19 @@ function search(input,filters,params) {
 // Reapply visibility and ownership on every page, including search and saves.
 export async function pageOfPosts(c,selection,format) {
   const db=c.env.DB,q=c.req.query(),uid=c.get('user')||'';
-  const {order='recent',category='all',tag,author,game,query,saved}=q;
+  const {order='recent',category='all',tag,author,game,query,saved,following}=q;
   const limit=Number(q.limit??8),cursor=readCursor(q.cursor);
   requireThat(Number.isInteger(limit)&&limit>=1&&limit<=24);
-  requireThat(['popular','recent'].includes(order)&&['all','team','discussion','guide','highlight'].includes(category));
+  requireThat(['popular','recent','recommended'].includes(order)&&['all','team','discussion','guide','highlight'].includes(category));
   requireThat(saved===undefined||saved==='1');
+  const recommended=order==='recommended';
+  requireThat(following===undefined||following==='1');
+  if(recommended||following)member(c);
   const filters=[visibleTo('t.author')],params=[uid,uid];
+  if(following){
+    filters.push('EXISTS (SELECT 1 FROM follows f WHERE f.player=? AND f.author=t.author)');
+    params.push(uid);
+  }
   if(saved){member(c);filters.push('b.player=?');params.push(uid);}
   if(author!==undefined){requireThat(isId(author));filters.push('t.author=?');params.push(author);}
   if(tag!==undefined){
@@ -71,21 +78,33 @@ export async function pageOfPosts(c,selection,format) {
     filters.push('t.category IN (?,?)');params.push(category,legacy);
   }
   if(query!==undefined)search(query,filters,params);
-  const popular=order==='popular';
-  const score=popular?`((SELECT count(*) FROM votes WHERE post=t.id AND vote=1)+
-    2*(SELECT count(*) FROM comments WHERE post=t.id))`:'0';
+  const engagement=`((SELECT count(*) FROM votes WHERE post=t.id AND vote=1)+
+    2*(SELECT count(*) FROM comments WHERE post=t.id))`;
+  // Rank by a timestamp with bounded boosts. Unlike "now minus age", this
+  // score stays stable between cursor pages, and old posts naturally drop.
+  const interests=recommended?`mine AS MATERIALIZED (
+    SELECT value AS game FROM players me,json_each(me.preferences) WHERE me.id=?
+    UNION SELECT game FROM library WHERE player=?
+  ), favorites AS MATERIALIZED (
+    SELECT author FROM follows WHERE player=?
+  ), `:'';
+  const score=recommended?`t.created+3600000*(
+      48*(t.author IN (SELECT author FROM favorites))
+      +24*((CASE lower(replace(t.game,' ','')) WHEN '英雄联盟' THEN 'lol' WHEN '无畏契约' THEN 'valorant'
+        WHEN 'apex英雄' THEN 'apex' WHEN '原神' THEN 'genshin' WHEN '守望先锋2' THEN 'ow2'
+        WHEN '我的世界' THEN 'minecraft' ELSE lower(replace(t.game,' ','')) END) IN (SELECT game FROM mine))
+      +min(12,${engagement}))`:order==='popular'?engagement:'0';
   const time=saved?'b.created':'t.created';
-  if(cursor) {
-    filters.push(popular?`(${score},${time},t.id)<(?,?,?)`:`(${time},t.id)<(?,?)`);
-    params.push(...(popular?cursor:cursor.slice(1)));
-  }
-  const orderBy=popular?'score DESC,':'';
-  const list=await rows(db,`WITH page AS (
+  if(recommended)params.unshift(uid,uid,uid);
+  if(cursor)params.push(...cursor);
+  const list=await rows(db,`WITH ${interests}ranked AS (
     SELECT t.id AS key,${score} AS score,${time} AS stamp FROM posts t
     ${saved?'JOIN bookmarks b ON b.post=t.id':''} WHERE ${filters.join(' AND ')}
-    ORDER BY ${orderBy}stamp DESC,t.id DESC LIMIT ?
+  ), page AS (
+    SELECT * FROM ranked ${cursor?'WHERE (score,stamp,key)<(?,?,?)':''}
+    ORDER BY score DESC,stamp DESC,key DESC LIMIT ?
   ) SELECT page.score,page.stamp,${selection}
-    JOIN page ON page.key=t.id ORDER BY ${orderBy}page.stamp DESC,t.id DESC`,...params,limit+1,uid);
+    JOIN page ON page.key=t.id ORDER BY page.score DESC,page.stamp DESC,t.id DESC`,...params,limit+1,uid);
   const more=list.length>limit;
   if(more)list.pop();
   const last=list.at(-1);

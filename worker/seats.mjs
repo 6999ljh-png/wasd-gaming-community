@@ -7,7 +7,8 @@ export function validateDuo({game,mode,mic,region='any'}) {
 
 export function validateSearch(input) {
   validateDuo(input);
-  const {skill=0,sameMic=false}=input;
+  const {skill=0,sameMic=false,style='any',language='any'}=input;
+  requireThat(['any','relaxed','focus','learn','guide'].includes(style)&&['any','zh','en','ja','ko'].includes(language));
   requireThat(Number.isInteger(skill)&&skill>=0&&skill<=4&&typeof sameMic==='boolean');
 }
 

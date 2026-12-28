@@ -33,7 +33,16 @@ async function localParty(browser,run,{pollGuest=false,alreadyFriends=true}={}) 
     bindings:{WASD_SLOT:'a',WASD_RELEASE:JSON.stringify(release)},
     outboundService:async()=>new Response(null,{status:503})
   }]}));
-  const connections=new Set(),contexts=[],problems=[];
+  const connections=new Set(),contexts=[],problems=[],pending=new Set();
+  // Closing a page can finish before its intercepted HTTP requests. Drain
+  // those local fetches before shutting workerd down, without retrying or
+  // swallowing any handler failure.
+  const dispatch=async(...args)=>{
+    const request=mf.dispatchFetch(...args).then(async res=>res.status===101?res:
+      {status:res.status,body:await res.text()});
+    pending.add(request);
+    try{return await request;}finally{pending.delete(request);}
+  };
   const player=async(name)=>{
     const headers={Origin:site,'Content-Type':'application/json'};
     const ask=async(path,input,method=input?'POST':'GET')=>{
@@ -54,7 +63,7 @@ async function localParty(browser,run,{pollGuest=false,alreadyFriends=true}={}) 
     p.on('pageerror',e=>problems.push(e.name+': '+e.message.slice(0,120)));
     await p.routeWebSocket('**/*',async socket=>{
       if(!live||socket.url()!==site.replace('https:','wss:')+'/api/1/live')return socket.close();
-      const response=await mf.dispatchFetch(site+'/api/1/live',{headers:{...actor.headers,Upgrade:'websocket'}});
+      const response=await dispatch(site+'/api/1/live',{headers:{...actor.headers,Upgrade:'websocket'}});
       if(response.status!==101){problems.push('live status '+response.status);return socket.close();}
       const channel=response.webSocket;
       connections.add(channel);
@@ -72,9 +81,9 @@ async function localParty(browser,run,{pollGuest=false,alreadyFriends=true}={}) 
       const req=intercept.request(),url=new URL(req.url());
       if(url.origin!==site)return intercept.abort();
       if(!url.pathname.startsWith('/api/'))return intercept.fulfill({path:url.pathname==='/'?'build/index.html':'build'+url.pathname});
-      const res=await mf.dispatchFetch(url.href,{method:req.method(),headers:actor.headers,body:req.postDataBuffer()||undefined});
+      const res=await dispatch(url.href,{method:req.method(),headers:actor.headers,body:req.postDataBuffer()||undefined});
       if(res.status>=500)problems.push('server error '+url.pathname);
-      return intercept.fulfill({status:res.status,contentType:'application/json',body:await res.text()});
+      return intercept.fulfill({status:res.status,contentType:'application/json',body:res.body});
     });
     await p.goto(site+'/#/'+route);
     if(route==='friends')await expect(p.locator('.sync-mode')).toHaveText(live?'实时同步':'定时刷新',{timeout:8000});
@@ -95,8 +104,10 @@ async function localParty(browser,run,{pollGuest=false,alreadyFriends=true}={}) 
     if(problems.length)console.log('Browser checks',problems);
     for(const channel of connections)if(channel.readyState===1)channel.close(1000,'done');
     connections.clear();
-    await Promise.all(contexts.map(ctx=>ctx.close()));
-    await mf.dispose();
+    try{
+      await Promise.all(contexts.map(ctx=>ctx.close()));
+      await Promise.all([...pending]);
+    }finally{await mf.dispose();}
   }
 }
 

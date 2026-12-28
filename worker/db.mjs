@@ -1,3 +1,4 @@
+import {selectedTitle} from './progression.mjs';
 import { HTTPException } from 'hono/http-exception';
 
 export function requireThat(valid, status = 400) {
@@ -42,17 +43,18 @@ export async function rate(db, label, max, duration = 60000) {
   return result.attempts;
 }
 
-export const profileQuery = `SELECT p.id, p.name, p.avatar, p.bio, p.preferences,
+export const profileQuery = `SELECT p.id, p.name, p.avatar, p.bio, p.preferences, p.created,
+    g.last_day,g.checkins,g.streak,g.best,g.week_bits,g.reward_day,g.reward_bits,g.completed,g.bonus,g.title,
     (SELECT COUNT(*) FROM posts WHERE author=p.id) AS postsCount,
     (SELECT COUNT(*) FROM library WHERE player=p.id) AS gamesCount,
     (SELECT COUNT(*) FROM comments WHERE author=p.id) AS commentsCount,
-    (SELECT COUNT(*) FROM votes v JOIN posts t ON v.post=t.id WHERE t.author=p.id AND v.vote=1) AS likesReceived
-  FROM players p`;
+    (SELECT COUNT(*) FROM votes v JOIN posts t ON v.post=t.id WHERE t.author=p.id AND v.vote=1 AND v.player<>t.author) AS likesReceived
+  FROM players p LEFT JOIN player_progress g ON g.player=p.id`;
 export function profile(row) {
   const {id,name,avatar,bio,preferences,postsCount,gamesCount,commentsCount,likesReceived} = row;
   const score = postsCount*10 + likesReceived*5 + commentsCount*3;
-  const experience = score*2 + gamesCount*5;
-  return {id,name,avatar,bio,gamePreferences:JSON.parse(preferences),score,experience,
+  const experience = score*2 + gamesCount*5+(row.bonus||0);
+  return {id,name,avatar,bio,gamePreferences:JSON.parse(preferences),score,experience,...(selectedTitle(row)&&{title:row.title}),
     level:Math.max(1,Math.floor(Math.sqrt(experience/100))),
     stats:{postsCount,gamesCount,commentsCount,likesReceived}};
 }

@@ -96,7 +96,7 @@ test('invite picker keeps game choices, DM drafts survive a declined invitation,
     await expect(draft).toHaveValue('今晚几点开黑？');
     await b.keyboard.press('Escape');
     await btn(b,'隐私设置与黑名单').click();
-    const toggle=b.getByRole('switch',{name:'接收好友双排邀请'});
+    const toggle=b.getByRole('switch',{name:'接收好友组队邀请'});
     await expect(toggle).toBeChecked();
     await a.locator('.friends-grid .party-invite').click();
     await btn(a,'发送邀请').click();

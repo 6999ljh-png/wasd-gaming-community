@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { Component,lazy,Suspense,useEffect,type ReactNode } from 'react';
 import { BellOff, RefreshCw } from 'lucide-react';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { LanguageProvider } from './contexts/LanguageContext';
@@ -11,11 +11,7 @@ import { registerServiceWorker } from './utils/registerServiceWorker';
 import { gameFor, gameTitle } from './utils/games';
 import { Navigation } from './components/Navigation';
 import { HomePage } from './components/HomePage';
-import { PersonalPage } from './components/PersonalPage';
-import { LeaderboardPage } from './components/LeaderboardPage';
 import { ForumPage } from './components/ForumPage';
-import { FriendsPage } from './components/FriendsPage';
-import { PostDetail } from './components/PostDetail';
 import { GamePage, GamesPage, LibraryPage } from './components/GamePages';
 import { EventsPage, EventDialog } from './components/EventsPage';
 import { SearchDialog, NotificationsDialog } from './components/Discover';
@@ -24,34 +20,54 @@ import { ShareProfileDialog } from './components/ShareProfileDialog';
 import { EditProfileDialog } from './components/EditProfileDialog';
 import { FriendChatDialog } from './components/FriendChatDialog';
 import { AddFriendDialog } from './components/AddFriendDialog';
-import { DuoBoard } from './components/DuoBoard';
+import { SquadPage,SquadDock } from './components/Squads';
 import { RandomMatchDialog } from './components/RandomMatchDialog';
-import { PrivacyPage } from './components/PrivacyPage';
-import { ModerationPage } from './components/ModerationPage';
-import { SecurityPage } from './components/SecurityPage';
 import { SecurityReminder } from './components/AccountGuard';
 import { AuthDialog } from './components/AuthDialog';
-import { Blank } from './components/Surface';
+import { Blank,Spinner } from './components/Surface';
 import './styles/community.css';
 import './styles/hub.css';
 import './styles/sections.css';
 import './styles/sheets.css';
 import './styles/account.css';
 import './styles/safety.css';
+import './styles/squads.css';
+import './styles/social.css';
+import './styles/growth.css';
+
+const GrowthPage=lazy(()=>import('./components/GrowthPage').then(m=>({default:m.GrowthPage})));
+const ModerationPage=lazy(()=>import('./components/ModerationPage').then(m=>({default:m.ModerationPage})));
+const PrivacyPage=lazy(()=>import('./components/PrivacyPage').then(m=>({default:m.PrivacyPage})));
+const SecurityPage=lazy(()=>import('./components/SecurityPage').then(m=>({default:m.SecurityPage})));
+const DuoBoard=lazy(()=>import('./components/DuoBoard').then(m=>({default:m.DuoBoard})));
+const PersonalPage=lazy(()=>import('./components/PersonalPage').then(m=>({default:m.PersonalPage})));
+const LeaderboardPage=lazy(()=>import('./components/LeaderboardPage').then(m=>({default:m.LeaderboardPage})));
+const PostDetail=lazy(()=>import('./components/PostDetail').then(m=>({default:m.PostDetail})));
+const FriendsPage=lazy(()=>import('./components/FriendsPage').then(m=>({default:m.FriendsPage})));
+
+// An older tab can request a route chunk from the preceding release. Keep
+// navigation and the active match dock available while offering a reload.
+class RouteBoundary extends Component<{children:ReactNode;fallback:ReactNode},{failed:boolean}> {
+  state={failed:false};
+  static getDerivedStateFromError(){return {failed:true};}
+  render(){return this.state.failed?this.props.fallback:this.props.children;}
+}
 
 function Content() {
   const { page, id, user, open, l } = useHub();
-  if (['personal','security','privacy','admin','friends','library','bookmarks'].includes(page) && !user) {
+  if (['personal','growth','security','privacy','admin','friends','library','bookmarks'].includes(page) && !user) {
     return <Blank action={<button className="btn solid" onClick={() => open('auth')}>{l('登录 / 注册','Sign in / join','登入 / 註冊')}</button>}>
       {l('登录后查看此页面。','Sign in to see this page.','登入後檢視此頁。')}</Blank>;
   }
   switch (page) {
     case 'player': case 'personal': return <PersonalPage key={id}/>;
     case 'friends': return <FriendsPage/>;
+    case 'squads': return <SquadPage key={id}/>;
     case 'lobby': return <DuoBoard key={id}/>;
     case 'privacy': return <PrivacyPage key={user?.id}/>;
     case 'admin': return <ModerationPage key={user?.id}/>;
     case 'security': return <SecurityPage key={user?.id}/>;
+    case 'growth': return <GrowthPage key={user?.id}/>;
     case 'leaderboard': return <LeaderboardPage/>;
     case 'games': return <GamesPage/>;
     case 'game': return <GamePage key={id}/>;
@@ -102,9 +118,13 @@ function Shell() {
         <BellOff size={17}/><span>{l('暂时无法发言，解除时间','Posting and chat paused until','暫時無法發言，解除時間')}
         {' '}{new Date(user.mutedUntil).toLocaleString(language)}</span>
       </div>}
-      <Content/>
+      <RouteBoundary key={page+'/'+id} fallback={<Blank action={<button className="btn soft" onClick={()=>location.reload()}>
+        <RefreshCw size={16}/>{l('重新加载','Reload','重新載入')}</button>}>
+        {l('页面暂时无法打开，请检查网络或刷新到最新版本。','Check your connection or reload the latest version.','頁面暫時無法開啟，請檢查網路或更新到最新版本。')}</Blank>}>
+        <Suspense fallback={<Spinner/>}><Content/></Suspense>
+      </RouteBoundary>
     </main>
-    {user&&<PartyDock/>}
+    {user&&<><PartyDock/><SquadDock/></>}
     <Dialogs/>
     <FriendChatDialog/>
     {toast && <div className="toast" role="status">{toast}</div>}

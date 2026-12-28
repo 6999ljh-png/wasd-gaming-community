@@ -1,3 +1,4 @@
+import {mountComments} from './comments.mjs';
 import { indexPost, pageOfPosts } from './post-search.mjs';
 import { publishChecked } from './screen.mjs';
 import { signal } from './live.mjs';
@@ -17,13 +18,9 @@ const articles='SELECT '+selection;
 function post(row,uid) {
   return {id:row.id,author:author(row),userId:row.author,type:row.category,gameName:row.game,
     title:row.title,content:row.content,images:JSON.parse(row.images),tags:JSON.parse(row.tags),
-    videoUrl:row.video,createdAt:iso(row.created),views:row.views,comments:row.comments,
+    videoUrl:row.video,createdAt:iso(row.created),...(row.edited&&{editedAt:iso(row.edited)}),views:row.views,comments:row.comments,
     likes:row.likes,dislikes:row.dislikes,likedBy:row.mine===1?[uid]:[],dislikedBy:row.mine===-1?[uid]:[]};
 }
-function reply(row) {
-  return {id:row.id,author:author(row),userId:row.author,createdAt:iso(row.created),content:row.content};
-}
-const replies=`SELECT t.*,p.name,p.avatar FROM comments t JOIN players p ON t.author=p.id `;
 const notify=`INSERT INTO notices(recipient,actor,target,kind,body,created)
   SELECT author,?,id,?,?,? FROM posts WHERE id=? AND author<>? `;
 const emojis=['👍','😂','😭','🔥','💯','👏'];
@@ -70,6 +67,31 @@ export function mountForum(app) {
     ]);
     return c.json({post:post(list.results[0],uid)});
   });
+  app.put('/posts/:id',async c=>{
+    const db=c.env.DB,uid=member(c),key=c.req.param('id'),data=await body(c);
+    requireThat(!c.get('muted'),423);
+    const title=clean(data.title,100),content=clean(data.content,5000);
+    requireThat(Array.isArray(data.tags)&&data.tags.length<=5);
+    const tags=[...new Set(data.tags.map(t=>clean(t,20)))];
+    requireThat(data.revision===null||typeof data.revision==='string');
+    const previous=await first(db,'SELECT author,game,video,edited FROM posts WHERE id=?',key);
+    requireThat(previous?.author===uid,403);
+    requireThat((previous.edited?iso(previous.edited):null)===data.revision,409);
+    const now=Math.max(Date.now(),(previous.edited||0)+1);
+    await rate(db,'edit-post/'+uid,6);
+    // Only text and tags are editable. Keep media ownership, likes, creation
+    // time and search results consistent even with two open editor tabs.
+    const [updated,,,next]=await publishChecked(c,'post',[title,content,previous.game,previous.video,...tags],[
+      stmt(db,`UPDATE posts SET title=?,content=?,tags=?,edited=?,search_ready=1
+        WHERE id=? AND author=? AND edited IS ? RETURNING id`,title,content,JSON.stringify(tags),now,key,uid,previous.edited),
+      stmt(db,'DELETE FROM post_search WHERE post=?',key),
+      indexPost(db,key),
+      stmt(db,articles+'WHERE t.id=?',uid,key)
+    ],key);
+    requireThat(updated.results.length&&next.results.length,409);
+    signal(c,'community',uid);
+    return c.json({post:post(next.results[0],uid)});
+  });
   app.delete('/posts/:id',async c=>{
     const db=c.env.DB, uid=member(c), key=c.req.param('id');
     const result=await db.batch(deletePost(db,key,uid));
@@ -82,34 +104,7 @@ export function mountForum(app) {
     requireThat(changed,404);
     return c.json(changed);
   });
-  app.get('/posts/:id/comments',async c=>{
-    const uid=c.get('user')||'';
-    const list=await rows(c.env.DB,replies+'WHERE t.post=? AND '+visibleTo('t.author')+
-      ' ORDER BY t.created,t.rowid LIMIT 1000',c.req.param('id'),uid,uid);
-    return c.json({comments:list.map(reply)});
-  });
-  app.post('/posts/:id/comments',async c=>{
-    const db=c.env.DB,uid=member(c),key=c.req.param('id'),cid='comment:'+id();
-    const content=clean((await body(c)).content,1000),now=Date.now();
-    await rate(db,'reply/'+uid,20);
-    const results=await publishChecked(c,'comment',[content],[
-      stmt(db,`INSERT INTO comments(id,post,author,content,created)
-        SELECT ?,id,?,?,? FROM posts WHERE id=?`,cid,uid,content,now,key),
-      stmt(db,notify+'RETURNING recipient',uid,'comment',content.slice(0,100),now,key,uid),
-      stmt(db,replies+'WHERE t.id=?',cid)
-    ],key);
-    const saved=results[2].results[0];
-    requireThat(saved,404);
-    if(results[1].results.length)signal(c,'community',results[1].results[0].recipient);
-    return c.json({comment:reply(saved)});
-  });
-  app.delete('/comments/:comment',async c=>{
-    const uid=member(c);
-    const changed=await first(c.env.DB,`DELETE FROM comments WHERE id=? AND
-      (author=? OR post IN (SELECT id FROM posts WHERE author=?)) RETURNING id`,c.req.param('comment'),uid,uid);
-    requireThat(changed,403);
-    return c.json({success:true});
-  });
+  mountComments(app);
   for (const [action,value] of [['like',1],['dislike',-1]]) app.post('/posts/:id/'+action,async c=>{
     const db=c.env.DB,uid=member(c),key=c.req.param('id');
     const result=await db.batch([
@@ -158,9 +153,11 @@ export function mountForum(app) {
   app.get('/notifications',async c=>{
     const uid=member(c);
     const list=await rows(c.env.DB,`SELECT n.*,p.name,p.avatar FROM notices n JOIN players p ON p.id=n.actor
-      WHERE recipient=? AND ${visibleTo('n.actor')} ORDER BY n.created DESC,n.id DESC LIMIT 100`,uid,uid,uid);
+      WHERE recipient=? AND ${visibleTo('n.actor')}
+        AND (n.comment_id IS NULL OR EXISTS (SELECT 1 FROM posts t WHERE t.id=n.target AND ${visibleTo('t.author')}))
+      ORDER BY n.created DESC,n.id DESC LIMIT 100`,uid,uid,uid,uid,uid);
     return c.json({notifications:list.map(n=>({id:String(n.id),type:n.kind,actorId:n.actor,
-      actorName:n.name,actorAvatar:n.avatar,targetId:n.target,content:n.body,timestamp:iso(n.created),read:!!n.seen}))});
+      actorName:n.name,actorAvatar:n.avatar,targetId:n.target,...(n.comment_id&&{commentId:n.comment_id}),content:n.body,timestamp:iso(n.created),read:!!n.seen}))});
   });
   app.post('/notifications/read-all',async c=>{
     await run(c.env.DB,'UPDATE notices SET seen=1 WHERE recipient=? AND seen=0',member(c));
