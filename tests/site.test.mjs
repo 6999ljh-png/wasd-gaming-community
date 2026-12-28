@@ -49,17 +49,13 @@ test('new community is empty, signup and login use private revocable sessions',a
   const rank=JSON.stringify(await guest.ask('/leaderboard'));
   for(const field of ['email','password','login_key','site_identity'])assert(!rank.includes(field));
 });
-test('dispatch identities opt into a separate WASD profile with a chosen nickname',async()=>{
+test('external identity headers cannot create or sign in a player',async()=>{
   const env=bindings();
-  await visitor(env).ask('/session/claim',{name:'Visitor'},401);
-  const signed=visitor(env,{'oai-authenticated-user-id':'opaque-user-id'});
-  assert.equal((await signed.ask('/session')).id,null);
-  const {id}=await signed.ask('/session/claim',{name:'玩家'});
-  assert.equal((await signed.ask('/session')).id,id);
-  assert.equal((await signed.ask('/auth/user')).user.name,'玩家');
-  assert.equal((await visitor(env).ask('/session')).id,null);
+  const visitorWithHeader=visitor(env,{'oai-authenticated-user-id':'ignored','x-wasd-client':'ignored'});
+  await visitorWithHeader.ask('/session/claim',{name:'Visitor'},404);
+  assert.deepEqual(await visitorWithHeader.ask('/session'),{id:null});
+  await visitorWithHeader.ask('/auth/user',null,401);
 });
-
 
 const options=(game='lol',mode='casual')=>({game,mode,mic:true,ticketId:uuid()});
 const status=(a,t)=>a.ask('/match/status?ticketId='+t.ticketId);
@@ -94,8 +90,7 @@ test('pairing respects game, mode and ticket, hides tags until both ready and is
 });
 test('parallel joins pair each player once, expiring both seats when one stops responding',async()=>{
   const env=bindings();
-  const people=await Promise.all(Array.from({length:20},(_,i)=>visitor(env,{'oai-authenticated-user-id':'tester-'+i})));
-  await Promise.all(people.map((p,i)=>p.ask('/session/claim',{name:'玩家 '+i})));
+  const people=await Promise.all(Array.from({length:20},(_,i)=>visitor(env).signup('玩家 '+i)));
   const tickets=people.map(()=>options('cs2'));
   await Promise.all(people.map((p,i)=>p.ask('/match/join',tickets[i])));
   const matches=await Promise.all(people.map((p,i)=>status(p,tickets[i])));

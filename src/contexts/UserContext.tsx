@@ -22,13 +22,11 @@ export interface UserData {
 
 interface Session {
   id:string|null;
-  site?:boolean;
 }
 interface UserContextType {
   currentUser: UserData | null;
   setCurrentUser: Dispatch<SetStateAction<UserData|null>>;
-  siteAvailable: boolean;
-  login: (action:'signup'|'login'|'claim',data:object)=>Promise<void>;
+  login: (action:'signup'|'login',data:object)=>Promise<void>;
   logout: ()=>Promise<void>;
   removeAccount:(password:string)=>Promise<void>;
 }
@@ -37,7 +35,6 @@ const UserContext=createContext<UserContextType|undefined>(undefined);
 
 export function UserProvider({children}:{children:ReactNode}) {
   const [currentUser,setCurrentUser]=useState<UserData|null>(null);
-  const [siteAvailable,setSiteAvailable]=useState(false);
   const [checking,setChecking]=useState(true);
   const [failed,setFailed]=useState(false);
   const serial=useRef(0);
@@ -46,7 +43,6 @@ export function UserProvider({children}:{children:ReactNode}) {
     const request=++serial.current;
     const session=data??await communityApi<Session>('','/session');
     if (request!==serial.current) return;
-    setSiteAvailable(!!session.site);
     if(!session.id) {setCurrentUser(null);return;}
     const profile=await communityApi<{user:UserData}>('','/auth/user');
     if (request!==serial.current) return;
@@ -69,33 +65,31 @@ export function UserProvider({children}:{children:ReactNode}) {
       window.removeEventListener('wasd-expired',recheck);
     };
   },[restore]);
-  async function login(action:'signup'|'login'|'claim',data:object) {
+  async function login(action:'signup'|'login',data:object) {
     const session=await communityApi<Session>('','/session/'+action,data);
     await restore(session);
     try { localStorage.setItem('wasd-account',session.id||''); } catch {}
   }
-  function drop(site?:boolean) {
+  function drop() {
     ++serial.current;
     if(currentUser) {
       sessionStorage.removeItem('wasd-duo:'+currentUser.id);
       sessionStorage.removeItem('wasd-draft-'+currentUser.id);
     }
     setCurrentUser(null);
-    setSiteAvailable(false);
     try { localStorage.setItem('wasd-account',''); } catch {}
-    if(site) location.assign('/signout-with-chatgpt?return_to=%2F');
   }
   async function logout() {
-    const reply=await communityApi<{site:boolean}>('','/session/logout',{});
-    drop(reply.site);
+    await communityApi('','/session/logout',{});
+    drop();
   }
   async function removeAccount(password:string) {
     if(!currentUser) return;
-    const reply=await communityApi<{site:boolean}>('','/account',{confirm:currentUser.id,password},'DELETE');
-    drop(reply.site);
+    await communityApi('','/account',{confirm:currentUser.id,password},'DELETE');
+    drop();
   }
   if(checking) return <main className="wrap site-main loading" aria-busy="true">{t('common.loading')}</main>;
-  return <UserContext.Provider value={{currentUser,setCurrentUser,siteAvailable,login,logout,removeAccount}}>
+  return <UserContext.Provider value={{currentUser,setCurrentUser,login,logout,removeAccount}}>
     {failed && <div className="load-error" role="alert">
       {l('暂时无法检查登录状态。','Could not check your session.','暫時無法確認登入狀態。')}
       <button className="text-link" onClick={()=>location.reload()}>{l('重新连接','Reconnect','重新連線')}</button>

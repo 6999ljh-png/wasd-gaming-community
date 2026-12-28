@@ -1,12 +1,11 @@
 // Only the production job runs this script. It receives the two tested artifacts
-// and an OIDC token bound to the exact release, never a Sites Git credential.
+// and an OIDC token scoped to the exact Cloudflare bundle and service.
 import { appendFile, readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { matchesFile } from './verify-file.mjs';
-import { waitForBuild, publishPrepared } from '../deploy/builds.mjs';
-import { managed } from '../worker/production.mjs';
+import { waitForBuild, publishPrepared, matchesCandidate } from '../deploy/builds.mjs';
 import { checkHistory, migrations, validate } from '../deploy/migrations.mjs';
-import { audience, checkFiles, endpoint, maxBytes, repository, site } from '../worker/release-format.mjs';
+import { audience, checkFiles, endpoint, repository, site, storage } from '../worker/release-format.mjs';
 
 const env = process.env;
 const commit = env.GITHUB_SHA;
@@ -28,24 +27,23 @@ async function assertMain() {
   if (head.object?.sha !== commit) throw Error('main has moved, refusing to deploy an older commit');
 }
 
-async function deliver(bytes, digest) {
+async function deliver(release) {
   const idURL = new URL(env.ACTIONS_ID_TOKEN_REQUEST_URL);
-  idURL.searchParams.set('audience', audience(digest));
+  idURL.searchParams.set('audience', audience(release));
   const {value: token} = await json(idURL, {
     headers:{Authorization:'Bearer ' + env.ACTIONS_ID_TOKEN_REQUEST_TOKEN},
   });
   if (!token) throw Error('GitHub did not return an identity token');
   console.log('::add-mask::' + token);
   return request(site + endpoint, {
-    method:'POST', body:bytes,
-    headers:{'Authorization':'Bearer ' + token, 'Content-Type':'application/json', 'X-WASD-SHA256':digest},
+    method:'POST',
+    headers:{'Authorization':'Bearer ' + token},
   });
 }
 
-async function verify({files, backend, schema, target}, digest, marker) {
+async function verify(files, release, marker) {
   const current = await json(versionURL + '&check=after');
-  if (current.commit !== commit || current.digest !== digest || current.backend !== backend ||
-      current.schema?.hash !== schema.hash || current.target?.origin !== target?.origin) {
+  if (current.source!=='cloudflare' || !matchesCandidate(current,release)) {
     throw Error('Published version does not match this build');
   }
   for (const [path, expected] of Object.entries(files)) {
@@ -65,11 +63,11 @@ async function verify({files, backend, schema, target}, digest, marker) {
     }
   }
   const result = await request(healthURL);
-  if (!result.ok || (target && result.headers.get('X-WASD-API-Commit') !== commit)) throw Error('Unexpected live API revision');
+  if (!result.ok || result.headers.get('X-WASD-API-Commit') !== commit) throw Error('Unexpected live API revision');
   const health = await result.json();
   if (health.status !== 'ok' || !health.database || !health.images) throw Error('API health check failed');
   console.log('Verified ' + commit + ' at ' + site + ' (' + Object.keys(files).length + ' files and API)');
-  const scope = 'Frontend, API and D1 verified. Cloudflare Workers Builds and GitHub Actions use the same commit. Media stays on Sites R2.';
+  const scope = 'Cloudflare Workers, Static Assets, D1 and KV verified against main.';
   console.log(scope);
   if (env.GITHUB_STEP_SUMMARY) await appendFile(env.GITHUB_STEP_SUMMARY,
     '### WASD production\n' + scope + '\n\n[Website](' + site + ') · [Release](' + site + '/version.json) · ' + commit + '\n');
@@ -81,33 +79,31 @@ async function main() {
       !env.ACTIONS_ID_TOKEN_REQUEST_TOKEN || !env.GH_TOKEN) throw Error('Requires the production job on main');
 
   const data = JSON.parse(await readFile('dist/frontend.json','utf8'));
-  const {files, backend, schema} = data;
+  const {files,release}=data;
   checkFiles(files);
-  const marker = 'name="wasd-revision" content="' + commit + '"';
-  if (!Buffer.from(files['/index.html'], 'base64').includes(marker)) throw Error('Unexpected build revision');
-  if (data.target || data.api !== sha(await readFile('dist/api.mjs'))) throw Error('Unexpected API artifact');
-  const sql = await migrations();
-  if (validate(sql).hash !== schema.hash || sql.length !== schema.count) throw Error('Unexpected migration artifact');
-
-  await assertMain();
-  const active = await json(versionURL);
-  checkHistory(sql, active.schema);
-  const run = Number(env.GITHUB_RUN_NUMBER);
-  if (active.run > run || (active.run === run && active.commit !== commit)) throw Error('Stale run');
-  const alreadyLive = active.commit===commit && managed(active.target);
-  if (alreadyLive) {
-    // A repeated dispatch of a live commit verifies it without toggling slots.
-    data.target = active.target;
-  } else {
-    if (active.run===run) throw Error('Start a new release for this commit.');
-    console.log('Waiting for Cloudflare to stage the tested API on the inactive Worker.');
-    data.target = await waitForBuild(active,commit,data);
+  const marker='name="wasd-revision" content="'+commit+'"';
+  const {digest,...contract}=release;
+  if (release.commit!==commit || release.storage!==storage ||
+      !Buffer.from(files['/index.html'],'base64').includes(marker) ||
+      release.assets!==sha(JSON.stringify(files)) || digest!==sha(JSON.stringify(contract)) ||
+      release.backend!==sha(await readFile('dist/api.mjs'))) throw Error('Unexpected build artifact');
+  const sql=await migrations();
+  if (validate(sql).hash!==release.schema.hash || sql.length!==release.schema.count) {
+    throw Error('Unexpected migration artifact');
   }
-  const bytes = Buffer.from(JSON.stringify(data));
-  if (bytes.length > maxBytes) throw Error('Release too large');
-  const digest = sha(bytes);
-  if (!alreadyLive) await publishPrepared({checkMain:assertMain,deliver:()=>deliver(bytes,digest)});
-  await verify(data,digest,marker);
+  await assertMain();
+  const active=await json(versionURL);
+  if (active.run!==0) checkHistory(sql,active.schema);
+  const run=Number(env.GITHUB_RUN_NUMBER);
+  if (active.run>run || (active.run===run && active.commit!==commit)) throw Error('Stale run');
+  if (active.commit===commit) {
+    await verify(files,{...release,slot:active.slot},marker);
+    return;
+  }
+  console.log('Waiting for Cloudflare to stage the frontend and API on the inactive Worker.');
+  const expected=await waitForBuild(active,release);
+  await publishPrepared({checkMain:assertMain,deliver:()=>deliver(expected)});
+  await verify(files,expected,marker);
 }
 
 main().catch(error => {

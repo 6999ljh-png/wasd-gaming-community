@@ -35,8 +35,11 @@ app.use('*',async(c,next)=>{
   return bodyLimit({maxSize,onError:ctx=>ctx.json({error:413},413)})(c,next);
 });
 app.get('/health',async c=>{
-  const ok=await first(c.env.DB,'SELECT 1 AS healthy FROM players LIMIT 1');
-  return c.json({status:'ok',database:!!c.env.DB,images:!!c.env.BUCKET});
+  await Promise.all([
+    first(c.env.DB,'SELECT id FROM players LIMIT 1'),
+    c.env.IMAGES.get('wasd-readiness'),
+  ]);
+  return c.json({status:'ok',database:true,images:true});
 });
 mountAccounts(app);
 app.use('*',async(c,next)=>{

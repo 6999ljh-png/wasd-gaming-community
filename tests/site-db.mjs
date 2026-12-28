@@ -31,9 +31,9 @@ export function bindings({empty=false}={}) {
       catch(e) {db.exec('ROLLBACK');throw e;}
     },
     db,
-  }, BUCKET:{
-    async put(path,bytes,opts){store.set(path,{body:bytes,httpMetadata:opts.httpMetadata});},
-    async get(path){return store.get(path);},
-    async delete(path){for(const key of Array.isArray(path)?path:[path])store.delete(key);}
+  }, IMAGES:{
+    async put(path,bytes){store.set(path,bytes.slice());},
+    async get(path){return store.get(path)?.buffer ?? null;},
+    async delete(path){store.delete(path);}
   }};
 }

@@ -14,6 +14,15 @@ export async function migrations(directory='drizzle') {
   }));
 }
 
+export const migrationName = file => file.name.slice(0,-4) + '_' + file.hash + '.sql';
+
+export function planOf(files) {
+  return files.map(file=>({
+    name:migrationName(file),
+    statements:file.sql.split('--> statement-breakpoint').map(statement=>statement.trim()),
+  }));
+}
+
 export function schemaOf(files) {
   return {count:files.length,hash:sha(JSON.stringify(files.map(({name,hash})=>[name,hash])))};
 }

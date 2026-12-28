@@ -1,9 +1,11 @@
-// Shared by the build, the deploy job and the public Worker. No credentials.
-export const site = 'https://wasd-gaming.shiningorchid8.chatgpt.site';
+import production from '../deploy/production.json' with {type:'json'};
+
+export const site = production.origin;
+export const storage = production.storage;
 export const repository = '6999ljh-png/wasd-gaming-community';
-export const endpoint = '/api/deploy';
-export const maxBytes = 8 * 1024 * 1024;
-export const audience = digest => site + endpoint + '/' + digest;
+export const endpoint = '/_wasd/activate';
+export const audience = ({slot,digest}) => site + endpoint + '/' + slot + '/' + digest;
+export const other = slot => slot==='a'?'b':'a';
 
 const mime = {
   css: 'text/css; charset=utf-8', html: 'text/html; charset=utf-8',
@@ -16,7 +18,7 @@ const mime = {
 // The release cannot add API routes, address user media, or set HTTP headers.
 export function contentType(path) {
   if (path.length > 240 || !/^\/(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)+$/.test(path) ||
-      /^\/(?:api|media)\//i.test(path) || path === '/version.json') return null;
+      /^\/(?:api|media|_wasd)\//i.test(path) || path === '/version.json') return null;
   const ext = path.split('.').at(-1);
   return Object.hasOwn(mime, ext) ? mime[ext] : null;
 }

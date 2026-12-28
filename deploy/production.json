@@ -1,7 +1,4 @@
 {
-  "origins": [
-    "https://wasd-gaming-community.6999ljh.workers.dev",
-    "https://wasd-gaming-community-b.6999ljh.workers.dev"
-  ],
-  "storage": "16f80b8c795b799d8238c243b9a8a90713f85778c401412666f6f0ee36efa225"
+  "origin": "https://wasd.6999ljh.workers.dev",
+  "storage": "b7a67ac1d95ecfbb52cc6c143237a3c039c7e3fb96fb34b9e8ac6d443e1501dd"
 }

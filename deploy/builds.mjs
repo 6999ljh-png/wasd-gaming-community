@@ -1,60 +1,59 @@
 import { createHash } from 'node:crypto';
-import { nextTarget } from '../worker/production.mjs';
-import production from './production.json' with {type:'json'};
+import { site, other, storage } from '../worker/release-format.mjs';
 
-export const storageFor = uuid =>
-  createHash('sha256').update('wasd-1096243462/' + uuid + '/sites-r2').digest('hex');
+export const storageFor=(db,kv)=>createHash('sha256').update('wasd-1096243462/'+db+'/kv/'+kv).digest('hex');
 
-export function buildsConfig({slot,uuid,commit,contract}, expected=production) {
-  if (!['a','b'].includes(slot) || !/^[a-f0-9]{40}$/.test(commit) ||
-      !/^[a-f0-9-]{36}$/.test(uuid) || storageFor(uuid)!==expected.storage) {
-    throw Error('Unknown slot, commit or D1 identity');
+export function buildsConfig({slot,db,kv,release},expected=storage) {
+  if (!['a','b'].includes(slot) || !/^[a-f0-9]{40}$/.test(release.commit) ||
+      !/^[a-f0-9-]{36}$/.test(db) || !/^[a-f0-9]{32}$/.test(kv) ||
+      storageFor(db,kv)!==expected || release.storage!==expected) {
+    throw Error('Unknown service, revision or production storage');
   }
-  const {schema,backend,api} = contract;
-  const origin = expected.origins[slot==='a'?0:1];
   return {
-    name:new URL(origin).hostname.split('.')[0],main:'bundle/api.mjs',base_dir:'bundle',
-    compatibility_date:'2026-06-01', workers_dev:true,preview_urls:false,no_bundle:true,send_metrics:false,
+    name:slot==='a'?'wasd-gaming-community':'wasd-gaming-community-b',
+    main:'bundle/api.mjs',base_dir:'bundle',compatibility_date:'2026-06-01',
+    workers_dev:false,preview_urls:false,no_bundle:true,send_metrics:false,
+    assets:{directory:'../build',binding:'ASSETS',run_worker_first:true,html_handling:'none',not_found_handling:'none'},
     observability:{enabled:true,head_sampling_rate:0.05,
       logs:{enabled:true,invocation_logs:false},traces:{enabled:true,head_sampling_rate:0.01}},
-    d1_databases:[{binding:'DB',database_name:'wasd-1096243462-data',database_id:uuid}],
-    vars:{WASD_PROJECT:'wasd-1096243462',WASD_COMMIT:commit,WASD_CONTRACT:backend,
-      WASD_MEDIA:'sites',WASD_STORAGE:expected.storage,WASD_ORIGIN:origin,WASD_API:api,
-      WASD_SCHEMA:schema.hash,WASD_MIGRATIONS:String(schema.count)},
+    d1_databases:[{binding:'DB',database_name:'wasd-1096243462-data',database_id:db}],
+    kv_namespaces:[{binding:'IMAGES',id:kv}],
+    vars:{WASD_SLOT:slot,WASD_RELEASE:JSON.stringify(release)},
   };
 }
 
-export function canStage(origin,active,commit) {
-  if (!active || !['github-actions','sites'].includes(active.source)) throw Error('Unknown live version');
-  const next = nextTarget(active.target);
-  return origin===next.origin && (!active.target || active.commit!==commit);
+export function canStage(slot,active,commit) {
+  if (active?.source!=='cloudflare' || ![null,'a','b'].includes(active.slot) ||
+      (active.slot && active.storage!==storage) || (!active.slot && active.run!==0)) {
+    throw Error('Unknown production installation');
+  }
+  return slot===other(active.slot) && active.commit!==commit;
 }
 
-export function matchesCandidate(state,target,commit,data) {
-  return state?.commit===commit && state.storage===target.storage &&
-    state.backend===data.backend && state.api===data.api;
+export function matchesCandidate(candidate,expected) {
+  return ['slot','commit','digest','backend','assets','storage'].every(k=>candidate?.[k]===expected[k]) &&
+    candidate?.schema?.hash===expected.schema.hash && candidate.schema.count===expected.schema.count;
 }
 
-// Cloudflare builds and GitHub checks run independently on the same push.
-// An old or incomplete build is never acknowledged on behalf of a newer one.
-export async function waitForBuild(active,commit,data,options={}) {
-  const target = nextTarget(active.target);
-  const read = options.read ?? fetch;
-  const deadline = Date.now() + (options.timeout ?? 360000);
+export async function waitForBuild(active,release,options={}) {
+  const expected={...release,slot:other(active.slot)};
+  if (!canStage(expected.slot,active,release.commit)) throw Error('Already deployed');
+  const read=options.read??fetch;
+  const deadline=Date.now()+(options.timeout??360000);
   do {
     try {
-      const r = await read(target.origin + '/_wasd/candidate?commit=' + commit,{
-        redirect:'error',signal:AbortSignal.timeout(10000),headers:{'Cache-Control':'no-cache'},
+      const r=await read(site+'/_wasd/candidate?commit='+release.commit,{
+        redirect:'error',signal:AbortSignal.timeout(12000),headers:{'Cache-Control':'no-cache'},
       });
-      if (r.ok && matchesCandidate(await r.json(),target,commit,data)) return target;
-    } catch { /* New workers.dev names and versions can take time to propagate. */ }
+      if (r.ok && matchesCandidate(await r.json(),expected)) return expected;
+    } catch { /* The new static assets and service may still be deploying. */ }
     if (Date.now()>=deadline) break;
     await new Promise(done=>setTimeout(done,5000));
-  } while (Date.now()<deadline);
-  throw Error('Matching API artifact unavailable at ' + target.origin + '. Check Cloudflare Workers Builds. Live release unchanged.');
+  } while(Date.now()<deadline);
+  throw Error('Matching service unavailable. Check Workers Builds. Live release unchanged.');
 }
 
-// A candidate can be visible to the runner before the gateway can reach it.
+// A candidate can be visible to the runner before all regions can reach it.
 // Both errors are returned before publication. The signed D1 plan is immutable
 // and safe to replay. Stop on an unknown outcome, a different build or a new head.
 export async function publishPrepared({checkMain,deliver,wait=ms=>new Promise(done=>setTimeout(done,ms))}) {
@@ -72,7 +71,7 @@ export async function publishPrepared({checkMain,deliver,wait=ms=>new Promise(do
       continue;
     }
     if (reason==='existing_data_or_concurrent_publish') {
-      throw Error('Cutover blocked. Check for existing Sites accounts or a concurrent deploy. Migrate existing data before switching.');
+      throw Error('Cutover blocked. Check for existing external logins, uploads or a concurrent deploy. Migrate existing data before switching.');
     }
     const code=/^[a-z_]{1,48}$/.test(reason) ? reason : 'gateway';
     throw Error('Publication refused (HTTP ' + result.status + ', ' + code + ')');

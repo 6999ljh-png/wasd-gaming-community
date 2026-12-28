@@ -17,7 +17,7 @@ export default defineConfig({
     name: 'wasd-build-revision',
     apply: 'build',
     transformIndexHtml() {
-      const revision = process.env.GITHUB_SHA;
+      const revision = process.env.GITHUB_SHA || '0'.repeat(40);
       if (revision && /^[a-f0-9]{40}$/.test(revision)) {
         return [{ tag: 'meta', attrs: { name: 'wasd-revision', content: revision } }];
       }

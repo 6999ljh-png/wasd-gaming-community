@@ -29,7 +29,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - name: Test the packaged API and replay migrations on isolated D1
+      - name: Test the packaged frontend, API, D1 migrations and KV on isolated Workers
         run: node deploy/check.mjs
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -46,7 +46,7 @@ jobs:
     timeout-minutes: 12
     environment:
       name: production
-      url: https://wasd-gaming.shiningorchid8.chatgpt.site
+      url: https://wasd.6999ljh.workers.dev
     permissions:
       contents: read
       id-token: write

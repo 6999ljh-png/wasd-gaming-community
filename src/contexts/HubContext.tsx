@@ -33,7 +33,7 @@ function route() {
 const Context = createContext<ReturnType<typeof useHubState> | null>(null);
 
 function useHubState() {
-  const { currentUser, setCurrentUser, siteAvailable } = useUser();
+  const { currentUser, setCurrentUser } = useUser();
   const { l, language } = useLanguage();
   const [path, setPath] = useState(route);
   const [modal,setModal] = useState<Modal>(null);
@@ -117,14 +117,12 @@ function useHubState() {
   useEffect(() => {
     const query = new URLSearchParams(location.search);
     const game = games.find(g => g.id === query.get('game'));
-    const via = query.get('via') === 'chatgpt';
     setModal(null);
     if (!userId) {
-      if (via && siteAvailable) setModal('signup');
-      else if (game || via) setModal('auth');
+      if (game) setModal('auth');
       return;
     }
-    if (via || game) history.replaceState(history.state, '', location.pathname + location.hash);
+    if (game) history.replaceState(history.state, '', location.pathname + location.hash);
     if (afterLogin.current) {
       const next = afterLogin.current;
       afterLogin.current = null;
@@ -135,7 +133,7 @@ function useHubState() {
       localStorage.setItem('randomMatch_lastMode', query.get('mode') === 'competitive' ? 'competitive' : 'casual');
       setModal('match');
     }
-  }, [userId,siteAvailable]);
+  }, [userId]);
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => notify(''), 2800);

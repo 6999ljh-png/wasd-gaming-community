@@ -12,7 +12,7 @@ import { ImagePicker } from './CreatePostDialog';
 export function EditProfileDialog() {
   const { user, close, api, setCurrentUser, refresh, l, language, byId, notify, errorText } = useHub();
   const { t } = useLanguage();
-  const {siteAvailable,removeAccount}=useUser();
+  const {removeAccount}=useUser();
   const [closing,setClosing]=useState(false);
   const [password,setPassword]=useState('');
   const [confirm,setConfirm]=useState('');
@@ -30,15 +30,15 @@ export function EditProfileDialog() {
       if(confirm!==user.name||busy) return;
       setBusy(true);
       setFailure(false);
-      try {await removeAccount(password);close();if(!siteAvailable)location.replace('/');}
+      try {await removeAccount(password);close();location.replace('/');}
       catch {setFailure(true);}
       finally {setBusy(false);}
     }}>
       <p>{l('此操作会永久删除你的 WASD 资料、帖子、私信、活动和上传图片，无法恢复。','Your WASD profile, posts, messages, events and uploads will be permanently removed.','你的 WASD 資料、貼文、私訊、活動和上傳圖片將永久刪除。')}</p>
       <label>{l('输入昵称确认','Type your nickname to confirm','輸入暱稱確認')} · {user.name}
         <input className="field" required autoComplete="off" value={confirm} onChange={e=>setConfirm(e.target.value)}/></label>
-      {!siteAvailable&&<label>{t('auth.password')}
-        <input className="field" type="password" required autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>}
+      <label>{t('auth.password')}
+        <input className="field" type="password" required autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>
       {failure&&<p role="alert" className="form-error">{l('请检查密码和网络连接。','Check your password and connection.','請檢查密碼與網路連線。')}</p>}
       <div className="form-actions">
         <button type="button" className="btn soft" onClick={()=>setClosing(false)} disabled={busy}>{l('取消','Cancel','取消')}</button>

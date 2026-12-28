@@ -1,34 +1,25 @@
 import api from './app.mjs';
-import embedded from 'wasd:assets';
 import { frontend } from './frontend.mjs';
-import { endpoint } from './release-format.mjs';
 import { deploy } from './releases.mjs';
-import { currentPublication } from './publication.mjs';
-import { relay } from './bridge.mjs';
-import { managed } from './production.mjs';
-import { objectEndpoint, storeMedia } from './site-media.mjs';
+import { endpoint, site } from './release-format.mjs';
 
-export default {
-  async fetch(request, env, ctx) {
-    const path = new URL(request.url).pathname;
-    if (path === endpoint) return deploy(request, env, embedded);
-    if (path === objectEndpoint) return storeMedia(request,env).catch(()=>new Response(null,{status:503}));
-    const service = path.startsWith('/api/') || path.startsWith('/media/');
-    if (!service && request.method !== 'GET' && request.method !== 'HEAD') return new Response(null,{status:405});
-    try {
-      // Hashed chunks from the preceding version can finish loading after a swap.
-      const active = path.startsWith('/assets/') ? null : await currentPublication(env.DB);
-      if (service) {
-        if (active?.target && !(managed(active.target) && path.startsWith('/media/'))) {
-          return await relay(request,active.target,env);
-        }
-        return await api.fetch(request,env,ctx);
-      }
-      const activeFrontend = active?.target || active?.backend === embedded.backend ? active : null;
-      return await frontend(path,request.method === 'HEAD',env.BUCKET,embedded,activeFrontend);
-    } catch (err) {
-      console.error('WASD gateway failed',err.name);
-      return Response.json({error:503},{status:503,headers:{'Cache-Control':'no-store','Retry-After':'5'}});
-    }
-  },
-};
+const plan=typeof __WASD_PLAN==='undefined' ? [] : __WASD_PLAN;
+
+export async function serve(request,env,ctx,key,sql=plan) {
+  const {origin,pathname}=new URL(request.url);
+  if (origin!==site) return new Response(null,{status:404});
+  const release={...JSON.parse(env.WASD_RELEASE),slot:env.WASD_SLOT};
+  if (pathname==='/_wasd/candidate' && request.method==='GET') {
+    return Response.json(release,{headers:{'Cache-Control':'no-store'}});
+  }
+  if (pathname===endpoint) return deploy(request,env,release,sql,key);
+  if (pathname.startsWith('/api/') || pathname.startsWith('/media/')) {
+    const result=await api.fetch(request,env,ctx);
+    const out=new Response(result.body,result);
+    out.headers.set('X-WASD-API-Commit',release.commit);
+    return out;
+  }
+  return frontend(request,env,release.commit);
+}
+
+export default {fetch:(request,env,ctx)=>serve(request,env,ctx)};

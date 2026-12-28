@@ -1,4 +1,5 @@
-import { body, id, member, media, rate, requireThat, run } from './db.mjs';
+import { saveImage, imageData, collectImages } from './images.mjs';
+import { body, id, member, media, rate, requireThat } from './db.mjs';
 const types={jpg:'image/jpeg',png:'image/png',gif:'image/gif',webp:'image/webp'};
 const signature=(raw,ext)=>{
   if(ext==='jpg')return raw.startsWith('\xff\xd8\xff');
@@ -21,20 +22,18 @@ export function mountUploads(app,root) {
     for(let i=0;i<buffer.length;i++) buffer[i]=raw.charCodeAt(i);
     await rate(db,'upload/'+uid,30,3600000);
     await rate(db,'daily/'+uid,80,86400000);
-    const path='/media/'+(c.env.BUCKET.uploadId || id())+'.'+ext;
-    await c.env.BUCKET.put(path,buffer,{httpMetadata:{contentType:types[ext]}});
-    try {
-      await run(db,'INSERT INTO uploads(path,player,created) VALUES(?,?,?)',path,uid,Date.now());
-    } catch(e) {await c.env.BUCKET.delete(path); throw e;}
+    const path='/media/'+id()+'.'+ext;
+    await saveImage(c.env,path,buffer,uid);
+    await collectImages(c.env);
     return c.json({success:true,url:path});
   });
   root.get('/media/:key',async c=>{
     const url=c.req.path;
     requireThat(media(url),404);
-    const item=await c.env.BUCKET.get(url);
+    const item=await imageData(c.env,url);
     requireThat(item,404);
-    return new Response(item.body,{headers:{
-      'Content-Type':types[url.split('.').at(-1)],'Cache-Control':'public, max-age=300',
+    return new Response(item,{headers:{
+      'Content-Type':types[url.split('.').at(-1)],'Cache-Control':'private, no-store',
       'Content-Security-Policy':"default-src 'none'; sandbox",
       'X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin'
     }});

@@ -1,140 +1,110 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { resolve } from 'node:path';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
-import { generateKeyPair, exportJWK } from 'jose';
-import { build } from 'esbuild';
-import { activate } from '../worker/publication.mjs';
-import { site } from '../worker/release-format.mjs';
-import { nextTarget } from '../worker/production.mjs';
-import { relay } from '../worker/bridge.mjs';
-import { migrations, validate } from './migrations.mjs';
-import { migrationName, saveConfig, workerConfig, wrangler } from './cloudflare.mjs';
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { site, audience, repository, endpoint } from '../worker/release-format.mjs';
+import { migrate } from '../worker/managed-db.mjs';
+import { migrations, planOf, validate } from './migrations.mjs';
+import { buildsConfig, storageFor } from './builds.mjs';
 
-const commit = process.env.GITHUB_SHA || '0'.repeat(40);
-const files = await migrations();
-const {backend,schema,api} = JSON.parse(await readFile('dist/frontend.json','utf8'));
-assert.deepEqual(validate(files),schema);
-const storage = '1'.repeat(64);
-const config = workerConfig({slot:'a',uuid:'00000000-0000-4000-8000-000000000001',commit,
-  backend,storage,count:schema.count});
-await saveConfig(config,files);
-const state = await mkdtemp(join(tmpdir(),'wasd-d1-'));
-if (!process.argv.includes('--gateway-only')) {
-  const local = ['d1','migrations','apply','DB','--local','--persist-to',state];
-  await wrangler(local);
-  await wrangler(local); // replay must not apply a file twice
-  await wrangler(['deploy','--no-bundle','--dry-run','--outdir',join(state,'out')]);
+const {release,files}=JSON.parse(await readFile('dist/frontend.json','utf8'));
+const sql=await migrations();
+const plan=planOf(sql);
+assert.deepEqual(validate(sql),release.schema);
+const dbId='00000000-0000-4000-8000-000000000001',kvId='f'.repeat(32);
+const local=storageFor(dbId,kvId);
+const config=buildsConfig({slot:'a',db:dbId,kv:kvId,release:{...release,storage:local}},local);
 
-  const mf = new Miniflare(convertV4MiniflareOptions({
-    modules:true,scriptPath:'dist/api.mjs',compatibilityDate:config.compatibility_date,
-    bindings:config.vars,d1Databases:{DB:config.d1_databases[0].database_id},resourcePersistencePath:join(state,'v3'),
-    r2Buckets:['BUCKET'], cf:false,
-  }));
-  try {
-    const db = await mf.getD1Database('DB');
-    const rows = await db.prepare('SELECT name FROM d1_migrations ORDER BY id').all();
-    assert.deepEqual(rows.results.map(r=>r.name),files.map(migrationName));
-    const ready = await mf.dispatchFetch('https://wasd.example/_wasd/ready');
-    assert.equal(ready.status,200);
-    assert.deepEqual(await ready.json(),{commit,backend,storage});
-    const unauthenticated = await mf.dispatchFetch('https://wasd.example/api/1/session',{
-      headers:{'oai-authenticated-user-id':'not-from-sites'},
-    });
-    assert.equal(unauthenticated.status,403);
-    console.log('Verified the packaged Worker, D1 migrations, R2 and restricted API access locally.');
-  } finally { await mf.dispose(); }
+// Use dummy resource IDs for a local Wrangler dry run. No API token or
+// production database is required in GitHub Actions.
+if (!process.argv.includes('--test-only')) {
+  await mkdir('dist/bundle',{recursive:true});
+  await copyFile('dist/api.mjs','dist/bundle/api.mjs');
+  await writeFile('dist/wrangler.json',JSON.stringify(config));
+  const {PATH,HOME,TMPDIR}=process.env;
+  const result=spawnSync(process.execPath,['deploy/node_modules/wrangler/bin/wrangler.js','deploy',
+    '--no-bundle','--config','dist/wrangler.json','--dry-run'],{stdio:'inherit',env:{
+      PATH,HOME,TMPDIR,CI:'true',WRANGLER_SEND_METRICS:'false',WRANGLER_LOG_PATH:resolve('.wrangler/logs')+'/',
+    }});
+  assert.equal(result.status,0);
 }
 
-// Simulate two separate accounts using an ephemeral signing key. This test
-// adapter is built in memory and is never uploaded as a release artifact.
-const pair = await generateKeyPair('ES256',{extractable:true});
-const testKey = await exportJWK(pair.publicKey);
-const adapter = await build({
-  stdin:{contents:"import {cloudFetch} from './worker/cloud.mjs';" +
-    "export default {fetch:(r,e,c)=>cloudFetch(r,e,c," + JSON.stringify(testKey) + ")};",
-    resolveDir:process.cwd(),loader:'js'},
-  bundle:true,write:false,platform:'browser',format:'esm',target:'es2022',
-  define:{__WASD_PLAN:JSON.stringify(files.map(file=>({name:migrationName(file),
-    statements:file.sql.split('--> statement-breakpoint').map(statement=>statement.trim())})))},
-});
-const target = nextTarget(null);
-const gatewayKeys = {WASD_GATEWAY_JWK:JSON.stringify(await exportJWK(pair.privateKey))};
-const service = new Miniflare(convertV4MiniflareOptions({
-  modules:true,script:adapter.outputFiles[0].text,compatibilityDate:config.compatibility_date,
-  bindings:{...config.vars,WASD_STORAGE:target.storage,WASD_ORIGIN:target.origin,WASD_MEDIA:'sites',
-    WASD_API:api,WASD_SCHEMA:schema.hash},d1Databases:['DB'],cf:false,
+// Run the real bundled code. Only the outbound GitHub signing key endpoint
+// is replaced, and only inside Miniflare. Both slots share isolated D1 and KV.
+const {publicKey,privateKey}=await generateKeyPair('RS256');
+const kid='isolated-key';
+const jwk={...await exportJWK(publicKey),kid,alg:'RS256',use:'sig'};
+const common={modules:true,compatibilityDate:config.compatibility_date,d1Databases:{DB:dbId}};
+const instance=slot=>({
+  ...common,name:slot,scriptPath:'dist/api.mjs',kvNamespaces:{IMAGES:kvId},
+  bindings:{WASD_SLOT:slot,WASD_RELEASE:JSON.stringify(release)},
+  assets:{directory:resolve('build'),binding:'ASSETS',run_worker_first:true,
+    routerConfig:{has_user_worker:true},assetConfig:{html_handling:'none',not_found_handling:'none'}},
   outboundService:async request=>{
-    assert.equal(request.url,site+'/api/wasd-objects');
-    return gateway.dispatchFetch(request.url,{
-      method:request.method,headers:request.headers,body:await request.arrayBuffer(),
-    });
+    assert.equal(request.url,'https://token.actions.githubusercontent.com/.well-known/jwks');
+    return Response.json({keys:[jwk]});
   },
-}));
-const toWorker=async request=>{
-  assert.equal(new URL(request.url).origin,target.origin);
-  return service.dispatchFetch(request.url,{
-    method:request.method,headers:request.headers,body:request.body ? await request.arrayBuffer() : null,
-  });
-};
-const gateway = new Miniflare(convertV4MiniflareOptions({
-  modules:true,scriptPath:'dist/server/index.js',compatibilityDate:config.compatibility_date,
-  bindings:gatewayKeys,d1Databases:['DB'],r2Buckets:['BUCKET'],cf:false,
-  outboundService:toWorker,
-}));
+});
+const mf=new Miniflare(convertV4MiniflareOptions({cf:false,workers:[
+  {...common,name:'router',scriptPath:'worker/router.mjs',bindings:{WASD_ORIGIN:site},
+    serviceBindings:{A:'a',B:'b'}},instance('a'),instance('b'),
+]}));
+const ask=(path,options)=>mf.dispatchFetch(site+path,options);
+const {commit}=release;
 try {
-  const db = await gateway.getD1Database('DB');
-  for (const file of files) {
-    await db.batch(file.sql.split('--> statement-breakpoint').map(sql => db.prepare(sql)));
+  const db=await mf.getD1Database('DB','router');
+  const images=await mf.getKVNamespace('IMAGES','a');
+  await migrate(db,plan.slice(0,3));
+  const initial=await ask('/version.json');
+  assert.equal(initial.status,200);
+  assert.equal((await initial.json()).slot,null);
+  assert.equal((await ask('/')).status,503);
+  const candidate=await (await ask('/_wasd/candidate')).json();
+  assert.deepEqual(candidate,{...release,slot:'a'});
+  assert.equal((await ask(endpoint,{method:'POST'})).status,401);
+  const token=await new SignJWT({
+    repository,repository_id:'1096243462',repository_owner_id:'243164141',ref:'refs/heads/main',
+    workflow_ref:repository+'/.github/workflows/deploy.yml@refs/heads/main',workflow_sha:commit,
+    runner_environment:'github-hosted',environment:'production',event_name:'push',sha:commit,run_number:'1',
+  }).setProtectedHeader({alg:'RS256',kid}).setAudience(audience(candidate))
+    .setIssuer('https://token.actions.githubusercontent.com').setIssuedAt().setNotBefore('0s').setExpirationTime('120s').sign(privateKey);
+  const publish=()=>ask(endpoint,{method:'POST',headers:{Authorization:'Bearer '+token}});
+  const launched=await publish();
+  assert.equal(launched.status,200,'Activation HTTP '+launched.status+' '+(await launched.text()).slice(0,110));
+  assert.equal((await publish()).status,403);
+  assert.equal((await (await ask('/version.json')).json()).slot,'a');
+  assert.equal(await migrate(db,plan),0);
+  const ledger=await db.prepare('SELECT name FROM d1_migrations ORDER BY id').all();
+  assert.deepEqual(ledger.results.map(r=>r.name),plan.map(p=>p.name));
+  for (const [path,data] of Object.entries(files)) {
+    const r=await ask(path==='/index.html'?'/':path);
+    assert.equal(r.status,200,path);
+    assert.ok(Buffer.from(await r.arrayBuffer()).equals(Buffer.from(data,'base64')),path+' changed');
   }
-  const before = await gateway.dispatchFetch(site + '/version.json');
-  assert.equal((await before.json()).source,'sites');
-  const prepare = changes=>relay(new Request(site+'/_wasd/prepare',{
-    method:'POST',headers:{Origin:site,'Content-Type':'application/json'},
-    body:JSON.stringify({commit,backend,api,schema,storage:target.storage,...changes}),
-  }),target,gatewayKeys,toWorker);
-  assert.equal((await service.dispatchFetch(target.origin+'/_wasd/prepare',{method:'POST'})).status,403);
-  assert.equal((await prepare({api:'wrong'})).status,409);
-  assert.equal((await service.dispatchFetch(target.origin+'/_wasd/ready')).status,503);
-  assert.equal((await prepare({})).status,204);
-  assert.equal((await prepare({})).status,204);
-  assert.equal((await service.dispatchFetch(target.origin+'/_wasd/ready')).status,200);
-  assert.equal(await activate(db,null,{run:1,commit,target,backend,schema,hashes:{}}),true);
-  const connected = await gateway.dispatchFetch(site + '/api/1/health');
-  assert.equal(connected.status,200,'Signed API probe HTTP '+connected.status);
+  const health=await ask('/api/1/health');
+  assert.equal(health.headers.get('x-wasd-api-commit'),commit);
+  assert.deepEqual(await health.json(),{status:'ok',database:true,images:true});
   const password=crypto.randomUUID();
-  const login = await gateway.dispatchFetch(site + '/api/1/session/signup',{
-    method:'POST',headers:{Origin:site,'Content-Type':'application/json'},
-    body:JSON.stringify({email:'local_profile',password,name:'本地验证'}),
-  });
-  assert.equal(login.status,200,'Gateway signup HTTP ' + login.status);
-  const {id} = await login.json();
-  assert.ok(id);
-  const cookie = login.headers.get('set-cookie').split(';')[0];
-  const session = await gateway.dispatchFetch(site + '/api/1/session',{headers:{cookie}});
-  assert.equal(session.headers.get('x-wasd-api-commit'),commit);
-  assert.equal((await session.json()).id,id);
-  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM players').first()).n,0);
-  const remoteDB = await service.getD1Database('DB');
-  assert.equal((await remoteDB.prepare('SELECT id FROM players').first()).id,id);
-  const headers = {cookie,Origin:site,'Content-Type':'application/json'};
-  const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
-  const upload = await gateway.dispatchFetch(site+'/api/1/upload/avatar',{
-    method:'POST',headers,body:JSON.stringify({image}),
-  });
-  assert.equal(upload.status,200,'Signed Sites image upload');
-  const {url} = await upload.json();
-  const media = await gateway.dispatchFetch(site+url);
-  assert.equal(media.status,200);
-  assert.equal(Buffer.from(await media.arrayBuffer()).toString('base64'),image.split(',')[1]);
-  const removed = await gateway.dispatchFetch(site+'/api/1/account',{
-    method:'DELETE',headers,body:JSON.stringify({password,confirm:id}),
-  });
-  assert.equal(removed.status,200);
-  assert.equal((await gateway.dispatchFetch(site+url)).status,404);
-  console.log('Verified two Workers, signed D1 preparation, login, Sites R2 upload and account cleanup.');
-} finally {
-  await gateway.dispose();
-  await service.dispose();
-}
+  const headers={Origin:site,'Content-Type':'application/json'};
+  const signup=await ask('/api/1/session/signup',{method:'POST',headers,
+    body:JSON.stringify({email:'local_profile',password,name:'本地测试'})});
+  assert.equal(signup.status,200,'Signup failed');
+  const {id}=await signup.json();
+  headers.cookie=signup.headers.get('set-cookie').split(';')[0];
+  assert.equal((await (await ask('/api/1/session',{headers})).json()).id,id);
+  const image='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+  const upload=await ask('/api/1/upload/avatar',{method:'POST',headers,body:JSON.stringify({image})});
+  assert.equal(upload.status,200);
+  const {url}=await upload.json();
+  assert.equal(Buffer.from(await images.get(url,'arrayBuffer')).toString('base64'),image.split(',')[1]);
+  const bytes=await ask(url);
+  assert.equal(bytes.status,200);
+  assert.equal(Buffer.from(await bytes.arrayBuffer()).toString('base64'),image.split(',')[1]);
+  const close=await ask('/api/1/account',{method:'DELETE',headers,body:JSON.stringify({confirm:id,password})});
+  assert.equal(close.status,200);
+  assert.equal((await ask(url)).status,404);
+  assert.equal(await images.get(url),null);
+  console.log('Verified signed release, private Workers, Static Assets, D1 migration, sessions, KV upload and deletion.');
+} finally {await mf.dispose()}
