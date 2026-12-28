@@ -52,8 +52,14 @@ async function collect(db) {
     const size=schema.filter(r=>r.t===t).map(r=>'coalesce(length(cast('+quoted(r.col)+' AS blob)),0)+12').join('+');
     return 'SELECT count(*) AS n,coalesce(sum('+size+'),0) AS b FROM '+quoted(t);
   });
-  const totals=await first(db,'SELECT sum(n) AS n,sum(b) AS b FROM ('+checks.join(' UNION ALL ')+')')
-    .catch(()=>failed('measure'));
+  // Keep each compound SELECT within D1's five-term limit. Sum across
+  // all groups before reading any records so the capacity cap is global.
+  const groups=[];
+  for(let i=0;i<checks.length;i+=5){
+    groups.push(stmt(db,'SELECT sum(n) AS n,sum(b) AS b FROM ('+checks.slice(i,i+5).join(' UNION ALL ')+')'));
+  }
+  const measurements=await db.batch(groups).catch(()=>failed('measure'));
+  const totals=measurements.reduce(({n,b},{results:[r]})=>({n:n+r.n,b:b+r.b}),{n:0,b:0});
   ensure(totals.n<=maxRows&&totals.b<=maxBytes,'archive_capacity');
   // One D1 transaction for the ledger and every table in this snapshot.
   const [history,...data]=await db.batch([

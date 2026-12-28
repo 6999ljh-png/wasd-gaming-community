@@ -105,3 +105,27 @@ test('production D1 internal tables never reach column introspection during a re
   assert.equal(backup.checked,true);
   assert.equal((await recheck(env)).verified,true);
 });
+
+test('limited D1 compounds check total capacity across all table groups before reading any records',async()=>{
+  const {env,store}=await vaultFixture();
+  const db=env.DB.db;
+  db.exec(`INSERT INTO players(id,login_key,password_hash,name,avatar,created,seen) VALUES('a','a','a','玩家','',1,1);
+    WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM c WHERE i<10000)
+    INSERT INTO security_events(id,player,kind,device,created) SELECT CAST(i AS TEXT),'a','browser','Web',i FROM c;
+    WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM c WHERE i<10000)
+    INSERT INTO posts(id,author,category,game,title,content,images,tags,video,created)
+      SELECT CAST(i AS TEXT),'a','team','CS2','一起','玩','[]','[]','',i FROM c;`);
+  const prepare=env.DB.prepare.bind(env.DB);
+  let groups=0;
+  env.DB.prepare=sql=>{
+    if(sql.startsWith('SELECT sum(n)')){
+      assert.ok(sql.split(' UNION ALL ').length<=5);
+      groups++;
+    }
+    assert.ok(!sql.startsWith('SELECT * FROM '));
+    return prepare(sql);
+  };
+  await assert.rejects(archive(env,'release','4'.repeat(40)),/archive_capacity/);
+  assert(groups>1);
+  assert.equal(store.size,0);
+});
