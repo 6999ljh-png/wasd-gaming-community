@@ -35,9 +35,14 @@ const quoted=name=>{
   ensure(/^[A-Za-z_][A-Za-z_0-9]*$/.test(name));
   return '"'+name+'"';
 };
+// Deployment logs receive a fixed phase code, never a raw D1 or KV error.
+function failed(phase){throw Error('archive_'+phase);}
 async function collect(db) {
+  // D1 exposes internal names in sqlite_schema but restricts their column
+  // metadata. Filter *before* evaluating the table-valued PRAGMA.
   const schema=await rows(db,`SELECT s.name AS t,c.name AS col FROM sqlite_schema s JOIN pragma_table_info(s.name) c
-    WHERE s.type='table' ORDER BY s.name,c.cid`);
+    WHERE s.type='table' AND substr(s.name,1,4)<>'_cf_' AND substr(s.name,1,7)<>'sqlite_'
+    ORDER BY s.name,c.cid`).catch(()=>failed('schema'));
   const names=[...new Set(schema.map(r=>r.t))].filter(name=>!skipped.has(name)&&!/^(_cf_|sqlite_)/.test(name));
   const tables=durable.filter(t=>names.includes(t));
   ensure(tables.includes('players')&&tables.length===names.length,'archive_scope');
@@ -47,14 +52,14 @@ async function collect(db) {
     const size=schema.filter(r=>r.t===t).map(r=>'coalesce(length(cast('+quoted(r.col)+' AS blob)),0)+12').join('+');
     return 'SELECT count(*) AS n,coalesce(sum('+size+'),0) AS b FROM '+quoted(t);
   });
-  const measurements=await db.batch(checks.map(q=>stmt(db,q)));
-  const totals=measurements.reduce(({n,b},{results:[r]})=>({n:n+r.n,b:b+r.b}),{n:0,b:0});
+  const totals=await first(db,'SELECT sum(n) AS n,sum(b) AS b FROM ('+checks.join(' UNION ALL ')+')')
+    .catch(()=>failed('measure'));
   ensure(totals.n<=maxRows&&totals.b<=maxBytes,'archive_capacity');
   // One D1 transaction for the ledger and every table in this snapshot.
   const [history,...data]=await db.batch([
     stmt(db,'SELECT name FROM d1_migrations ORDER BY id'),
     ...tables.map(t=>stmt(db,'SELECT * FROM '+quoted(t)))
-  ]);
+  ]).catch(()=>failed('read'));
   return {estimate:totals.b,history:history.results.map(r=>r.name),tables:Object.fromEntries(tables.map((t,i)=>[t,data[i].results]))};
 }
 
@@ -116,11 +121,11 @@ export async function archive(env,source,revision) {
   const {key,data,created,usage}=await sealSnapshot(env,source,revision);
   // A private, isolated SQLite instance rehearses the exact encrypted bytes.
   // No backup body or decryption method is exposed over HTTP.
-  const checked=await env.RECOVERY.getByName('restore-check').verify(key,data.buffer);
+  const checked=await env.RECOVERY.getByName('restore-check').verify(key,data.buffer).catch(()=>failed('rehearsal'));
   ensure(checked.ok,'archive_check');
   const metadata={created,source,size:data.byteLength,tables:checked.tables,rows:checked.rows,
     revision,checked:true,usage:Math.max(usage,Math.ceil(100*checked.rows/maxRows)),digest:hex(await crypto.subtle.digest('SHA-256',data))};
-  await env.VAULT.put(key,data,{expirationTtl:ttl,metadata});
+  await env.VAULT.put(key,data,{expirationTtl:ttl,metadata}).catch(()=>failed('storage'));
   return metadata;
 }
 export async function latestArchive(env) {

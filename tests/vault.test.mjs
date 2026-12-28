@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import {constants} from 'node:sqlite';
 import assert from 'node:assert/strict';
 import {bindings} from './site-db.mjs';
 import {credentials,visitor,enableFactor,protectedEnv} from './account-client.mjs';
@@ -89,4 +90,18 @@ test('slot and recovery checks reject a different pair of keys before exposing a
     assert.equal(target.DB.db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='table'").get().n,0);
   }
   await assert.rejects(checkBinding({...env,WASD_TOTP_KEY:env.WASD_ARCHIVE_KEY}),/guard_binding/);
+});
+
+test('production D1 internal tables never reach column introspection during a release backup',async()=>{
+  const {env}=await vaultFixture();
+  const db=env.DB.db;
+  db.exec('CREATE TABLE _cf_KV(key TEXT PRIMARY KEY, value BLOB)');
+  db.setAuthorizer((op,name,target)=>{
+    if(op===constants.SQLITE_PRAGMA&&target?.startsWith('_cf_'))return constants.SQLITE_DENY;
+    if(op===constants.SQLITE_READ&&name?.startsWith('_cf_'))return constants.SQLITE_DENY;
+    return constants.SQLITE_OK;
+  });
+  const backup=await archive(env,'release','3'.repeat(40));
+  assert.equal(backup.checked,true);
+  assert.equal((await recheck(env)).verified,true);
 });

@@ -66,7 +66,9 @@ export async function deploy(request,env,release,plan,key=keys) {
       await archive(env,'release',previous.commit);
       console.log(JSON.stringify({event:'restore_verified'}));
     } catch(error) {
-      const reason=['archive_configuration','archive_capacity','archive_scope','archive_check'].includes(error.message)?error.message:'archive_failed';
+      const labels=['archive_configuration','archive_capacity','archive_scope','archive_check',
+        'archive_schema','archive_measure','archive_read','archive_rehearsal','archive_storage'];
+      const reason=labels.includes(error.message)?error.message:'archive_failed';
       console.error(JSON.stringify({event:reason}));
       return reply(503,{error:reason});
     }
