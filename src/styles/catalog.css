@@ -41,10 +41,22 @@
 .game-live span {gap:4px}
 .game-icon[data-game="itt"],.game-icon[data-game="dst"],.game-icon[data-game="pubg"] {background:#292538}
 .game-icon[data-game="pubg"] img {padding:4%}
-@media(min-width:761px) {
-  .game-section .game-strip {grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); grid-template-columns:none; gap:var(--g); --g:clamp(12px,1.3vw,21px); overflow-x:auto; scroll-snap-type:x proximity; scrollbar-width:thin; scrollbar-color:var(--edge) transparent; padding-bottom:7px}
-  .game-section .game-strip {grid-auto-columns:calc((100% - 7 * var(--g)) / 8)}
+@media (min-width:641px) {
+  .game-section .game-strip {
+    --g:clamp(12px,var(--strip-gap,1.3vw),21px);
+    grid-auto-flow:column; grid-template-columns:none; grid-auto-columns:calc((100% - 7 * var(--g)) / 8);
+    gap:var(--g); overflow-x:auto; scroll-snap-type:x proximity;
+    scrollbar-width:thin; scrollbar-color:var(--edge) transparent; padding-bottom:7px
+  }
   .game-strip .hub-tile {scroll-snap-align:start}
+}
+/* A fractional gap can leave Chromium scrolling one last pixel at the right edge. */
+@supports (gap:round(1vw,1px)) {
+  .game-section {--strip-gap:round(1.3vw,1px)}
+}
+/* Snap points can swallow small wheel deltas. Keep snapping for touch swipes. */
+@media (hover:hover) {
+  .game-section:hover .game-strip {scroll-snap-type:none}
 }
 @media(max-width:600px) {
   .catalog-filter button,.catalog-filter select {font-size:13px; padding:5px 10px}

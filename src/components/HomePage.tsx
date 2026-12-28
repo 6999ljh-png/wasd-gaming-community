@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { ArrowRight, CalendarDays, ChevronRight, Flame, Gamepad2, Trophy, UsersRound, Zap } from 'lucide-react';
 import { useHub } from '../contexts/HubContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -11,12 +12,37 @@ import { PostFeed } from './PostFeed';
 export function GameStrip() {
   const games=useOrderedGames();
   const { go,language,l } = useHub();
-  return <section className="game-section">
+  const sectionRef=useRef<HTMLElement>(null);
+  const stripRef=useRef<HTMLDivElement>(null);
+
+  useEffect(()=>{
+    const section=sectionRef.current, strip=stripRef.current;
+    if (!section || !strip) return;
+    const scrollGames=(event:WheelEvent)=>{
+      if (!event.cancelable || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const {deltaMode,deltaY,deltaX}=event;
+      if (Math.abs(deltaY)<=Math.abs(deltaX)) return;
+      const end=strip.scrollWidth-strip.clientWidth;
+      // Layout rounds scrollWidth to whole pixels, but scrollLeft may be fractional.
+      const remaining=deltaY>0 ? end-strip.scrollLeft : strip.scrollLeft;
+      if (end<=1 || remaining<=1) return;
+
+      const unit=deltaMode===WheelEvent.DOM_DELTA_PAGE ? strip.clientWidth :
+        deltaMode===WheelEvent.DOM_DELTA_LINE ? 32 : 1;
+      event.preventDefault();
+      strip.scrollLeft+=deltaY*unit;
+    };
+    // React delegates wheel events passively. Only this section needs to cancel page scrolling.
+    section.addEventListener('wheel',scrollGames,{passive:false});
+    return ()=>section.removeEventListener('wheel',scrollGames);
+  },[]);
+
+  return <section className="game-section" ref={sectionRef}>
     <div className="section-line">
       <h2><Gamepad2/>{l('游戏分区','Game hubs','遊戲分區')}</h2>
       <button className="more" onClick={() => go('games')}>{l('全部游戏','All games','所有遊戲')} · {games.length}<ChevronRight/></button>
     </div>
-    <div className="game-strip">{games.map(game =>
+    <div className="game-strip" ref={stripRef}>{games.map(game =>
       <button className="hub-tile" key={game.id} onClick={() => go('game',game.id)}>
         <span><GameIcon game={game}/></span>
         <strong>{gameTitle(game,language)}</strong>

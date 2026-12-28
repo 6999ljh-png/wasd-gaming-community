@@ -43,6 +43,66 @@ test('the banner fits the home column without widening the viewport', async ({ p
   }
 });
 
+test.describe('game strip wheel navigation', () => {
+  test.use({isMobile:false, hasTouch:false});
+
+  test('a vertical wheel moves the games and hands scrolling back to the page at both ends', async ({page}) => {
+    await page.setViewportSize({width:1366,height:640});
+    await page.goto('https://wasd.test/');
+    const strip=page.locator('.game-strip');
+    await expect(strip.locator('.hub-tile')).toHaveCount(24);
+    await page.getByText('这里还没有帖子。').waitFor();
+    await page.evaluate(()=>window.scrollTo(0,80));
+    const left=()=>strip.evaluate(el=>el.scrollLeft);
+    const top=()=>page.evaluate(()=>window.scrollY);
+    await strip.locator('.hub-tile').nth(2).hover();
+    const before=await top();
+    await page.mouse.wheel(0,120);
+    await expect.poll(left).toBeGreaterThan(0);
+    const forward=await left();
+    expect(await top()).toBe(before);
+    await page.locator('.game-section h2').hover();
+    await page.mouse.wheel(0,-40);
+    await expect.poll(left).toBeLessThan(forward);
+    expect(await top()).toBe(before);
+    await strip.evaluate(el=>{el.scrollLeft=el.scrollWidth});
+    await strip.hover();
+    await page.mouse.wheel(0,80);
+    await expect.poll(top).toBeGreaterThan(before);
+    const down=await top();
+    await strip.evaluate(el=>{el.scrollLeft=0});
+    await strip.hover();
+    await page.mouse.wheel(0,-80);
+    await expect.poll(top).toBeLessThan(down);
+    expect(await left()).toBe(0);
+  });
+
+  test('small wheel steps work in narrow windows without taking over native gestures', async ({page}) => {
+    await page.setViewportSize({width:700,height:720});
+    await page.goto('https://wasd.test/');
+    const strip=page.locator('.game-strip');
+    await strip.hover();
+    const wheel=init=>strip.evaluate((el,options)=>{
+      const event=new WheelEvent('wheel',{deltaY:4,bubbles:true,cancelable:true,...options});
+      el.dispatchEvent(event);
+      return {handled:event.defaultPrevented,left:el.scrollLeft};
+    },init);
+    expect(await wheel({deltaY:-4})).toEqual({handled:false,left:0});
+    expect(await wheel({})).toEqual({handled:true,left:4});
+    const line=await wheel({deltaY:1,deltaMode:1});
+    expect(line.left).toBeGreaterThan(5);
+    const width=await strip.evaluate(el=>el.clientWidth);
+    expect((await wheel({deltaY:1,deltaMode:2})).left).toBe(line.left+width);
+    // WebKit can apply the native horizontal scroll even for a synthetic wheel.
+    for(const options of [{ctrlKey:true},{metaKey:true},{shiftKey:true},{altKey:true},
+      {deltaY:0},{cancelable:false},{deltaX:24}]) {
+      expect((await wheel(options)).handled).toBe(false);
+    }
+    await strip.locator('.hub-tile:not(:first-child)').evaluateAll(tiles=>tiles.forEach(tile=>tile.remove()));
+    expect(await wheel({})).toEqual({handled:false,left:0});
+  });
+});
+
 test('each game has its own local icon on the home page and in the catalog', async ({ page }) => {
   await page.setViewportSize({ width: 402, height: 667 });
   await page.goto('https://wasd.test/');
