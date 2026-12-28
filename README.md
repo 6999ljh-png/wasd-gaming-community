@@ -26,6 +26,8 @@ node deploy/check.mjs
 
 本地测试只使用临时 SQLite、D1 和 KV。最后一步会用 Wrangler 试打包，并在 Miniflare 中验证入口、两套应用服务、静态文件、迁移、登录和图片上传删除。测试还会在保留会话和头像的情况下切换服务，确认账号和图片仍然可用。测试签名密钥只存在内存中。
 
+修改首页布局后，先执行 `npm run build`，再运行 `npx playwright test tests/home-layout.spec.mjs`。首次运行前使用 `npx playwright install webkit` 安装测试浏览器。测试会在多种屏幕宽度下检查首页横幅对齐、整页横向溢出和英文导航菜单。
+
 ## 从 main 发布
 
 1. 推送或合并到 `main`。GitHub Actions 执行类型检查、测试、构建和本地集成验证。Cloudflare Workers Builds 同时制作相同的前端和后端。两个构建都关闭了预览分支。
