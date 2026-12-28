@@ -61,18 +61,22 @@ export async function waitForBuild(active,release,options={}) {
 }
 
 // A candidate can be visible to the runner before all regions can reach it.
-// Both errors are returned before publication. The signed D1 plan is immutable
-// and safe to replay. Stop on an unknown outcome, a different build or a new head.
+// All retryable responses precede publication. The signed D1 plan is immutable.
+// A 503 archive_check occurs before migration. Allow one fresh snapshot and full
+// restore rehearsal, never a bypass. Unknown outcomes and a changed head stop here.
 export async function publishPrepared({checkMain,deliver,wait=ms=>new Promise(done=>setTimeout(done,ms))}) {
   const delays=[5000,15000,30000];
+  let retriedArchive=false;
   for (let attempt=0;;attempt++) {
     await checkMain();
     const result=await deliver();
     if (result.ok) return;
     const {error:reason}=await result.json().catch(()=>({})) ?? {};
-    if (result.status===503 && ['database_prepare_failed','backend_unavailable'].includes(reason)
-        && attempt<delays.length) {
-      const delay=delays[attempt];
+    const retryArchive=reason==='archive_check' && !retriedArchive;
+    if (result.status===503 && attempt<delays.length &&
+        (retryArchive || ['database_prepare_failed','backend_unavailable'].includes(reason))) {
+      const delay=retryArchive ? 30000 : delays[attempt];
+      if (retryArchive) retriedArchive=true;
       console.log('Candidate readiness check failed (' + reason + '). Retrying in ' + delay/1000 + 's.');
       await wait(delay);
       continue;

@@ -103,3 +103,34 @@ test('retry temporary readiness failures only after rechecking main',async()=>{
     assert.equal(sent,1);
   }
 });
+
+test('a failed restore rehearsal requires a fresh, successful publication with the same main',async()=>{
+  const calls=[];
+  const error=(reason='archive_check',status=503)=>Response.json({error:reason},{status});
+  const answers=[error(),Response.json({ok:true})];
+  const ops={
+    checkMain:async()=>calls.push('head'),
+    deliver:async()=>{calls.push('publish');return answers.shift()},
+    wait:async delay=>calls.push(delay),
+  };
+  await publishPrepared(ops);
+  assert.deepEqual(calls,['head','publish',30000,'head','publish']);
+  calls.length=0;
+  answers.push(error(),error());
+  await assert.rejects(publishPrepared(ops),/archive_check/);
+  assert.deepEqual(calls,['head','publish',30000,'head','publish']);
+  calls.length=0;
+  answers.push(error());
+  await assert.rejects(publishPrepared({...ops,checkMain:async()=>{
+    if(calls.length)throw Error('moved');
+    calls.push('head');
+  }}),/moved/);
+  assert.deepEqual(calls,['head','publish',30000]);
+  for(const response of [error('archive_scope'),error('archive_configuration'),error('archive_capacity'),
+      error('archive_schema'),error('guard_binding'),error('archive_check',409),new Response(null,{status:503})]){
+    calls.length=0;
+    answers.push(response);
+    await assert.rejects(publishPrepared(ops),/Publication refused/);
+    assert.deepEqual(calls,['head','publish']);
+  }
+});
