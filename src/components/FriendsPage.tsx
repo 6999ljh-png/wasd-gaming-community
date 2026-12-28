@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { MessageCircle, Search, Undo2, UserMinus, UserPlus } from 'lucide-react';
+import { MessageCircle, Search, Send, UserMinus, UserPlus, UserRoundCheck, ShieldCheck } from 'lucide-react';
 import { useCommunity, type Friend } from '../contexts/CommunityContext';
 import { useHub } from '../contexts/HubContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -8,8 +8,8 @@ import { Blank, Copy, Spinner } from './Surface';
 import { Portrait } from './ui/portrait';
 
 export function FriendsPage() {
-  const { user, open, go, l, language, byId, run, busy } = useHub();
-  const { friends, remove, add, unread, openChat, loading, loadFailed, refresh } = useCommunity();
+  const { user, open, go, l, language, byId, run, busy, notify } = useHub();
+  const { friends, social, answer, remove, add, unread, openChat, loading, loadFailed, refresh } = useCommunity();
   const { t } = useLanguage();
   const [online,setOnline] = useState(false);
   const [query,setQuery] = useState('');
@@ -27,6 +27,28 @@ export function FriendsPage() {
     <div className="page-title"><h1>{l('我的好友','Friends','我的好友')}</h1>
       <button className="btn solid" onClick={() => open('add')}><UserPlus size={17}/>{t('friends.addFriend')}</button>
     </div>
+    {!!social.requests.length&&<section className="pane invitations">
+      <h2><UserRoundCheck size={19}/>{l('好友申请','Friend requests','好友申請')}<small>{social.requests.length}</small></h2>
+      {[...social.requests].sort((a,b)=>+b.incoming-+a.incoming).map(r=>{
+        const act=(action:'accept'|'decline'|'cancel')=>run(r.id,async()=>{
+          await answer(r.id,action);
+          notify(action==='accept'?l('已成为好友','You’re now friends','已成為好友'):
+            action==='decline'?l('已拒绝申请','Request declined','已拒絕申請'):l('申请已撤回','Request cancelled','已撤回申請'));
+        });
+        return <div className="invite-row" key={r.id}>
+          <button className="safe-person" onClick={()=>go('player',r.userId)}>
+            <Portrait size={38} name={r.name} avatar={r.avatar}/><span><strong>{r.name}</strong>
+              <small>{r.incoming?l('想加你为好友','Wants to connect','想加你為好友'):l('等待对方同意','Request sent','等待對方同意')}</small>
+            </span>
+          </button>
+          <div className="safe-tools">
+            {r.incoming?<><button className="btn soft" disabled={busy.includes(r.id)} onClick={()=>act('decline')}>{l('拒绝','Decline','拒絕')}</button>
+              <button className="btn solid" disabled={busy.includes(r.id)} onClick={()=>act('accept')}>{l('同意','Accept')}</button></>:
+            <button className="btn soft" disabled={busy.includes(r.id)} onClick={()=>act('cancel')}>{l('撤回','Cancel','撤回')}</button>}
+          </div>
+        </div>;
+      })}
+    </section>}
     <div className="friends-tools">
       <div className="chips">
         <button aria-pressed={!online} onClick={() => setOnline(false)}>{l('全部','All')} · {friends.length}</button>
@@ -40,7 +62,7 @@ export function FriendsPage() {
       {l('已删除好友 ','Removed ','已刪除好友 ')}{removed.name}
       <button className="text-link" disabled={busy.includes(removed.id)} onClick={() => run(removed.id,async () => {
         await add(removed.id); setRemoved(undefined);
-      })}><Undo2 size={15}/>{l('撤销','Undo','復原')}</button>
+      })}><Send size={15}/>{l('重新申请','Request again','重新申請')}</button>
     </div>}
     {loading ? <Spinner/> : loadFailed ? <Blank action={<button className="btn soft" onClick={refresh}>{t('friends.retry')}</button>}>
       {l('暂时无法加载好友。','Unable to load friends.','暫時無法載入好友。')}</Blank> : !rows.length ?
@@ -59,5 +81,6 @@ export function FriendsPage() {
             onClick={() => run(friend.id,async () => { await remove(friend.id); setRemoved(friend); })}><UserMinus size={17}/></button>
         </div>;
       })}</div>}
+    <button className="privacy-link" onClick={()=>go('privacy')}><ShieldCheck size={16}/>{l('隐私设置与黑名单','Privacy & blocked players','隱私設定與黑名單')}</button>
   </div>;
 }

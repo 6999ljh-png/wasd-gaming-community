@@ -7,6 +7,7 @@ import { CommunityError, communityApi } from '../utils/communityApi';
 import { returnMessage, startVerification, type RedirectProvider } from '../utils/signIn';
 import { gameFor, gameTitle } from '../utils/games';
 import { Sheet, Spinner } from './Surface';
+import { useBotCheck } from './BotCheck';
 import { GoogleSignIn } from './GoogleSignIn';
 import { PasswordField, ProviderIcon, Verified, usePending } from './AccountFields';
 
@@ -29,6 +30,7 @@ export function AuthDialog() {
   const [pending,setPending]=useState(false);
   const finish=step==='finish',reset=step==='reset',recover=step==='recover',proofStep=finish||reset;
   const signup=step==='signup'||(finish && create);
+  const bot=useBotCheck(recover||reset?null:signup?'signup':'login');
   const {proof,expired}=usePending(proofStep);
   const title=reset?l('设置新密码','Choose a new password','設定新密碼'):
     recover?l('找回密码','Recover password','找回密碼'):
@@ -48,7 +50,10 @@ export function AuthDialog() {
   }
   function failure(err:unknown) {
     const status=err instanceof CommunityError?err.status:0;
-    setError(status===409?(signup?l('账号已注册，请换个登录名或使用已有账号。','This username is taken. Choose another or use your existing account.','帳號已註冊，請更換登入名稱或使用已有帳號。'):
+    setError(status===428?l('请完成安全验证后重试。','Complete the security check and retry.','請完成安全驗證後重試。'):
+      status===423?l('账号已被暂时停用。','This account is temporarily suspended.','帳號已被暫時停用。'):
+      status===503?l('服务暂时不可用，请稍后重试。','Service unavailable. Try again soon.','服務暫時不可用，請稍後重試。'):
+      status===409?(signup?l('账号已注册，请换个登录名或使用已有账号。','This username is taken. Choose another or use your existing account.','帳號已註冊，請更換登入名稱或使用已有帳號。'):
       l('账号或绑定状态已变化，请重新登录。','Account or link changed. Please sign in again.','帳號或綁定狀態已變更，請重新登入。')):
       status===410?returnMessage('expired',l):
       status===429?l('操作太频繁，请稍后再试。','Too many attempts. Try again shortly.','操作太頻繁，請稍後再試。'):
@@ -66,7 +71,7 @@ export function AuthDialog() {
   }
   async function submit(e:FormEvent) {
     e.preventDefault();
-    if(pending || recover) return;
+    if(pending || recover || bot.pending) return;
     if((signup||reset)&&password!==confirm) {
       setError(l('两次输入的密码不一致。','Passwords do not match.','兩次輸入的密碼不一致。'));
       return;
@@ -74,8 +79,8 @@ export function AuthDialog() {
     setPending(true);
     setError('');
     try {
-      await login(step,reset?{password}:{email:email.trim(),name:name.trim(),password,remember,create});
-    } catch(err) {failure(err);}
+      await login(step,reset?{password}:{email:email.trim(),name:name.trim(),password,remember,create,turnstile:bot.turnstile});
+    } catch(err) {bot.onFailure(err);failure(err);}
   }
   const back=<button type="button" className="text-link auth-back" disabled={pending} onClick={()=>jump('login')}>
     <ArrowLeft size={15}/>{l('返回登录','Back to sign in','返回登入')}</button>;
@@ -131,8 +136,9 @@ export function AuthDialog() {
         {!signup&&<button type="button" className="text-link" disabled={pending} onClick={()=>jump('recover')}>{l('忘记密码？','Forgot password?','忘記密碼？')}</button>}
       </div>}
       {signup&&!finish&&<small>{l('注册后请在安全中心绑定找回方式。','Add a recovery method in Account security after signup.','註冊後請在安全中心綁定找回方式。')}</small>}
+      {bot.check}
       {error&&<p role="alert" className="form-error">{error}</p>}
-      <button className="btn solid" disabled={pending||(signup&&!name.trim())}>{pending?<Spinner/>:reset&&<LockKeyhole size={16}/>}{action}</button>
+      <button className="btn solid" disabled={pending||bot.pending||(signup&&!name.trim())}>{pending?<Spinner/>:reset&&<LockKeyhole size={16}/>}{action}</button>
       {step==='login'?<>
         <div className="auth-divider">{l('其他登录方式','Other ways to sign in','其他登入方式')}</div>
         {google}

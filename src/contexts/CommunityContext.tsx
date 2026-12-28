@@ -14,7 +14,17 @@ export interface Friend {
   lastSeen?: string;
 }
 
+export interface FriendRequest {
+  id:string;userId:string;name:string;avatar:string;incoming:boolean;createdAt:string;
+}
+export type Blocked=Pick<Friend,'id'|'name'|'avatar'>;
+export type Prefs={presence:boolean;allowRequests:boolean};
+type Social=Prefs&{requests:FriendRequest[];blocked:Blocked[]};
 interface Community {
+  social:Social;
+  answer:(id:string,action:'accept'|'decline'|'cancel')=>Promise<void>;
+  block:(peer:string,blocking:boolean)=>Promise<void>;
+  privacy:(next:Prefs)=>Promise<void>;
   friends: Friend[];
   loading: boolean;
   loadFailed: boolean;
@@ -47,7 +57,8 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
 }
 
 function AccountCommunity({ userId, token, children }: { userId?: string; token?: string; children: ReactNode }) {
-  const { refresh: refreshHub } = useHub();
+  const { refresh: refreshHub, setCurrentUser } = useHub();
+  const [social,setSocial]=useState<Social>({requests:[],blocked:[],presence:true,allowRequests:true});
   const [friends, setFriends] = useState<Friend[]>([]);
   const [loading, setLoading] = useState(Boolean(token));
   const [loadFailed, setLoadFailed] = useState(false);
@@ -64,9 +75,10 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
     if (!token) return;
     const request = ++friendsRequest.current;
     try {
-      const data = await communityApi<{ friends: Friend[] }>(token, '/friends');
+      const data = await communityApi<Social&{ friends: Friend[] }>(token, '/friends');
       if (request !== friendsRequest.current) return;
       setFriends(data.friends);
+      setSocial({requests:data.requests||[],blocked:data.blocked||[],presence:data.presence??true,allowRequests:data.allowRequests??true});
       setLoadFailed(false);
       openChat(id => data.friends.some(f => f.id === id) ? id : null);
     } catch {
@@ -135,7 +147,7 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
     };
     // Matching and open conversations already refresh every 2–3 seconds.
     // Only fetch other screens on changes, pausing the idle check for hidden tabs.
-    type Update = {friends:number;latest:number|null;unread:number;notice:number|null;post:number|null};
+    type Update = {mutedUntil:number;friends:number;requests:number;latest:number|null;unread:number;notice:number|null;post:number|null};
     let prior:Update|undefined;
     let waiting=false;
     const check=async()=>{
@@ -143,8 +155,12 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
       waiting=true;
       try {
         const next=await communityApi<Update>(token,'/updates');
+        if(!active)return;
+        if(prior?.mutedUntil!==next.mutedUntil) {
+          setCurrentUser(prev=>prev?.id===userId&&prev.mutedUntil!==next.mutedUntil?{...prev,mutedUntil:next.mutedUntil}:prev);
+        }
         if(prior) {
-          if(prior.friends!==next.friends) signal('friends');
+          if(prior.friends!==next.friends||prior.requests!==next.requests) signal('friends');
           if(prior.latest!==next.latest || prior.unread!==next.unread) signal('message');
           if(prior.notice!==next.notice || prior.post!==next.post) signal('community');
         }
@@ -164,7 +180,7 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
       clearInterval(updates);
       document.removeEventListener('visibilitychange',check);
     };
-  }, [userId, token, refresh, refreshInbox, refreshHub]);
+  }, [userId, token, refresh, refreshInbox, refreshHub, setCurrentUser]);
 
   const add = async (id: string) => {
     if (!token) throw new CommunityError(401);
@@ -180,7 +196,25 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
     await refresh();
   };
 
+  const answer:Community['answer']=async(id,action)=>{
+    if(!token)throw new CommunityError(401);
+    try {await communityApi(token,'/friends/requests/'+id,{action});}
+    finally {await Promise.all([refresh(),refreshInbox()]);}
+  };
+  const block:Community['block']=async(peer,blocking)=>{
+    if(!token)throw new CommunityError(401);
+    if(blocking)await communityApi(token,'/blocks',{peer});
+    else await communityApi(token,'/blocks/'+peer,undefined,'DELETE');
+    setMatchVersion(n=>n+1);
+    await Promise.all([refresh(),refreshInbox(),refreshHub()]);
+  };
+  const privacy:Community['privacy']=async next=>{
+    if(!token)throw new CommunityError(401);
+    await communityApi(token,'/privacy',next,'PUT');
+    await refresh();
+  };
   return <CommunityContext.Provider value={{
+    social,answer,block,privacy,
     friends, loading, loadFailed, refresh, add, remove, unread, openChat, markRead,
     chatWith: friends.find(f => f.id === chatId), matchVersion, messageVersion, connected,
   }}>{children}</CommunityContext.Provider>;

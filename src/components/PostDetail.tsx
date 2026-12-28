@@ -5,6 +5,7 @@ import { timeAgo } from '../utils/games';
 import { Portrait, Sprite } from './ui/portrait';
 import { Blank, Sheet, Spinner, Copy, Back } from './Surface';
 import { PostByline, PostActions } from './PostFeed';
+import { ReportButton } from './SafetyActions';
 import { QuickReactions } from './QuickReactions';
 import { Rail } from './HomePage';
 
@@ -22,6 +23,7 @@ export function PostDetail() {
   const article = useRef<HTMLElement>(null);
   const key = '/posts/' + encodeURIComponent(id);
   const loaded = !!post;
+  const muted=!!user?.mutedUntil&&user.mutedUntil>Date.now();
 
   useEffect(() => {
     if (!loaded) return;
@@ -45,7 +47,7 @@ export function PostDetail() {
   async function comment(e:FormEvent) {
     e.preventDefault();
     if (!user) return open('auth');
-    if (!text.trim() || posting) return;
+    if (muted || !text.trim() || posting) return;
     setPosting(true); setError(false);
     try {
       const data = await api<{comment:Reply}>(key + '/comments',{content:text.trim()});
@@ -88,6 +90,7 @@ export function PostDetail() {
           <button className="tool" disabled={busy.includes(id)} aria-pressed={disliked} onClick={() => vote(post,'dislike')} aria-label={l('不赞同','Dislike','不贊同')}>
             <ThumbsDown size={16}/></button>
           <Copy text={location.href} label={l('复制链接','Copy link','複製連結')} compact/>
+          <ReportButton kind="post" peer={post.userId} target={post.id} compact/>
           {user?.id === post.userId && <button className="tool danger-text" aria-label={l('删除帖子','Delete post','刪除貼文')}
             onClick={() => setRemove(id)}><Trash2 size={17}/></button>}
         </div>
@@ -96,8 +99,8 @@ export function PostDetail() {
         <h2>{l('评论','Comments','留言')} · {comments.length}</h2>
         <form onSubmit={comment}>
           <textarea ref={box} className="field" placeholder={l('说说你的看法…','Join the conversation…','說說你的看法…')}
-            value={text} maxLength={1000} onChange={e => setText(e.target.value)} />
-          <button className="btn solid" disabled={posting || (!!user && !text.trim())}>{posting ? <Spinner/> : <Send size={15}/>}
+            value={text} disabled={muted} maxLength={1000} onChange={e => setText(e.target.value)} />
+          <button className="btn solid" disabled={muted || posting || (!!user && !text.trim())}>{posting ? <Spinner/> : <Send size={15}/>}
             {user ? l('发表评论','Send','發表留言') : l('登录后评论','Sign in','登入後留言')}</button>
         </form>
         {error && <p role="alert" className="form-error">{errorText}</p>}
@@ -106,7 +109,8 @@ export function PostDetail() {
             <Portrait name={row.author?.name} avatar={row.author?.avatar} size={33}/>{row.author?.name}
           </button>
           <time>{timeAgo(row.createdAt,language)}</time>
-          {row.userId === user?.id && <button className="tool danger-text" aria-label={l('删除评论','Delete comment','刪除留言')} onClick={() => setRemove(row.id)}><Trash2 size={15}/></button>}
+          <ReportButton kind="comment" peer={row.userId} target={row.id} compact/>
+          {(row.userId === user?.id||post.userId===user?.id) && <button className="tool danger-text" aria-label={l('删除评论','Delete comment','刪除留言')} onClick={() => setRemove(row.id)}><Trash2 size={15}/></button>}
           <p>{row.content}</p>
         </div>)}
       </section>

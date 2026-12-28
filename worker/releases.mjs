@@ -46,6 +46,7 @@ export async function deploy(request,env,release,plan,key=keys) {
     return reply(409,{error:'candidate_mismatch'});
   }
   try {
+    if(env.WASD_TURNSTILE==='1'&&!env.TURNSTILE_SECRET)return reply(503,{error:'challenge_configuration'});
     const index=await env.ASSETS.fetch(site+'/index.html');
     if (!index.ok || !(await index.text()).includes('name="wasd-revision" content="'+release.commit+'"')) {
       return reply(409,{error:'candidate_mismatch'});

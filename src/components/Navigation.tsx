@@ -24,10 +24,10 @@ export function Navigation() {
   const { t, language, setLanguage } = useLanguage();
   const { theme, toggleTheme } = useTheme();
   const { logout } = useUser();
-  const { friends, unread } = useCommunity();
+  const { friends, unread, social } = useCommunity();
   const [menu, setMenu] = useState(false);
   const area = useRef<HTMLDivElement>(null);
-  const count = friends.reduce((sum, f) => sum + (unread[f.id] || 0),0);
+  const count = social.requests.filter(r=>r.incoming).length+friends.reduce((sum, f) => sum + (unread[f.id] || 0),0);
   const alerts = notes.filter(n => !n.read).length;
   useEffect(() => {
     const outside = (e: PointerEvent) => { if (!area.current?.contains(e.target as Node)) setMenu(false); };
@@ -53,7 +53,7 @@ export function Navigation() {
   ];
   const search = l('搜索','Search','搜尋');
   const publish = l('发帖','Post','發文');
-  const active = page==='security' ? 'personal' : ['game','games','post','tag'].includes(page) ? 'forum' : page;
+  const active = ['security','privacy','admin'].includes(page) ? 'personal' : ['game','games','post','tag'].includes(page) ? 'forum' : page;
   const visit = (target:Page) => {
     if (['friends','personal','bookmarks','library'].includes(target)) member(() => go(target));
     else go(target);

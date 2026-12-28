@@ -1,4 +1,5 @@
 import { author, body, clean, first, id, iso, member, rate, requireThat, rows, stmt } from './db.mjs';
+import { visibleTo } from './social.mjs';
 const read=`SELECT e.*,p.name,p.avatar,e.host AS author,
   (SELECT json_group_array(player) FROM participants WHERE event=e.id) AS members
   FROM events e JOIN players p ON e.host=p.id `;
@@ -11,7 +12,8 @@ function format(e) {
 const note=`INSERT INTO notices(recipient,actor,target,kind,body,created) `;
 export function mountEvents(app) {
   app.get('/events',async c=>{
-    const list=await rows(c.env.DB,read+' ORDER BY e.starts DESC LIMIT 500');
+    const uid=c.get('user')||'';
+    const list=await rows(c.env.DB,read+' WHERE '+visibleTo('e.host')+' ORDER BY e.starts DESC LIMIT 500',uid,uid);
     return c.json({events:list.reverse().map(format)});
   });
   app.post('/events',async c=>{
@@ -36,12 +38,12 @@ export function mountEvents(app) {
     const active=`e.id=? AND e.host<>? AND e.cancelled=0 AND e.starts>? `;
     let commands;
     if(action==='join') {
-      const eligible=active+`AND (SELECT COUNT(*) FROM participants WHERE event=e.id)<e.capacity
+      const eligible=active+`AND ${visibleTo('e.host')} AND (SELECT COUNT(*) FROM participants WHERE event=e.id)<e.capacity
         AND NOT EXISTS(SELECT 1 FROM participants WHERE event=e.id AND player=?)`;
       commands=[
-        stmt(db,note+`SELECT host,?,id,'join',title,? FROM events e WHERE `+eligible,uid,now,key,uid,now,uid),
+        stmt(db,note+`SELECT host,?,id,'join',title,? FROM events e WHERE `+eligible,uid,now,key,uid,now,uid,uid,uid),
         stmt(db,`INSERT INTO participants(event,player) SELECT id,? FROM events e WHERE `+eligible+
-          ' RETURNING player',uid,key,uid,now,uid),
+          ' RETURNING player',uid,key,uid,now,uid,uid,uid),
       ];
     } else if(action==='leave') {
       commands=[

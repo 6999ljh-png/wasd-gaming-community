@@ -10,6 +10,9 @@ import { mountAuth } from './auth.mjs';
 import { mountAccounts } from './accounts.mjs';
 import { first, profile, profileQuery, rate, requireThat, rows } from './db.mjs';
 
+import { mountModeration } from './moderation.mjs';
+import { enabled, widget } from './challenge.mjs';
+import { visibleTo } from './social.mjs';
 const root=new Hono();
 const app=root.basePath('/api/1');
 root.onError((error,c)=>{
@@ -47,18 +50,26 @@ app.get('/health',async c=>{
   ]);
   return c.json({status:'ok',database:true,images:true});
 });
+app.get('/auth/challenge',c=>c.json({sitekey:enabled(c.env)?widget:null}));
 mountAccounts(app);
 app.use('*',async(c,next)=>{
   if(c.get('user') && !['GET','HEAD'].includes(c.req.method)){
     await rate(c.env.DB,'write/'+c.get('user'),100);
+    const path=c.req.path.slice('/api/1'.length);
+    if(c.get('muted')&&c.req.method!=='DELETE'&&
+      (/^\/(?:posts(?:\/[^/]+\/comments)?|match\/message|messages\/send|friends\/add|events|users\/[^/]+\/profile)$/.test(path)||
+        path.startsWith('/upload/'))) requireThat(false,423);
   }
   await next();
 });
 mountAuth(app);
 app.get('/leaderboard',async c=>{
-  const leaderboard=(await rows(c.env.DB,profileQuery+' ORDER BY p.created DESC LIMIT 2000')).map(profile);
+  const uid=c.get('user')||'';
+  const leaderboard=(await rows(c.env.DB,profileQuery+' WHERE '+visibleTo('p.id')+
+    ' ORDER BY p.created DESC LIMIT 2000',uid,uid)).map(profile);
   return c.json({leaderboard:leaderboard.sort((a,b)=>b.score-a.score)});
 });
+mountModeration(app);
 mountMatch(app);
 mountPlayers(app);
 mountForum(app);

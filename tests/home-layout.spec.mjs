@@ -6,6 +6,7 @@ test.use({ browserName: 'webkit', isMobile: true, hasTouch: true, locale: 'zh-CN
 test.beforeEach(async ({ page }) => {
   const guest = {
     '/api/1/session': { id:null },
+    '/api/1/auth/challenge':{sitekey:null},
     '/api/1/auth/google/options': {enabled:false},
     '/api/1/leaderboard': { leaderboard:[] },
     '/api/1/events': { events:[] },

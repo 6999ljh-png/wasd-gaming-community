@@ -9,7 +9,8 @@ import { Panel, Spinner } from './Surface';
 export function FriendsSidebar() {
   const { user, open, go, l, language, byId } = useHub();
   const { t } = useLanguage();
-  const { friends, loading, loadFailed, refresh, openChat, unread } = useCommunity();
+  const { friends, social, loading, loadFailed, refresh, openChat, unread } = useCommunity();
+  const incoming=social.requests.filter(r=>r.incoming).length;
   const list = [...friends].sort((a,b) => (unread[b.id] || 0) - (unread[a.id] || 0)
     || Number(a.status === 'offline') - Number(b.status === 'offline'));
   return <Panel className="friend-widget">
@@ -17,6 +18,8 @@ export function FriendsSidebar() {
       <h2><UsersRound/>{l('我的好友','Friends','我的好友')}{user && <small>{friends.filter(f => f.status !== 'offline').length}/{friends.length}</small>}</h2>
       {user && <button className="tool mini" aria-label={t('friends.addFriend')} onClick={() => open('add')}><UserPlus size={17}/></button>}
     </div>
+    {incoming>0&&<button className="incoming-link" onClick={()=>go('friends')}><UserPlus size={16}/>
+      {l('新的好友申请','New requests','新的好友申請')} · {incoming}<ChevronRight size={16}/></button>}
     {!user ? <div className="mini-empty"><p>{t('friends.loginRequired')}</p><button className="btn soft" onClick={() => open('auth')}>{l('登录 / 注册','Sign in / join','登入 / 註冊')}</button></div>
       : loading ? <Spinner/> : loadFailed ? <button onClick={refresh}>{t('friends.retry')}</button>
       : list.length === 0 ? <div className="mini-empty"><p>{t('friends.noFriends')}</p><button className="btn soft" onClick={() => open('add')}>{t('friends.addFriend')}</button></div>

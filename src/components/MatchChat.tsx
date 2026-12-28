@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ReportButton } from './SafetyActions';
 import { Loader2, MessagesSquare, Send } from 'lucide-react';
 import { useUser } from '../contexts/UserContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -19,13 +20,15 @@ interface ChatProps {
   messages: ChatMessage[];
   send: (message: OutgoingMessage) => Promise<void>;
   direct?: boolean;
+  room?: string;
   disabled?: boolean;
   loading?: boolean;
 }
 
-export function MatchChat({ messages, send, direct, disabled, loading }: ChatProps) {
+export function MatchChat({ messages, send, direct, room, disabled, loading }: ChatProps) {
   const { currentUser } = useUser();
-  const { t, language } = useLanguage();
+  const { t, language, l } = useLanguage();
+  const muted=!!currentUser?.mutedUntil&&currentUser.mutedUntil>Date.now();
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -42,7 +45,7 @@ export function MatchChat({ messages, send, direct, disabled, loading }: ChatPro
   async function submit(event: FormEvent) {
     event.preventDefault();
     const text = draft.trim();
-    if (!text || sending || disabled) return;
+    if (!text || sending || muted || disabled) return;
     // Retain the client ID on retry, including a lost ACK after a successful write.
     const message = retry.current?.text === text ? retry.current : { id: crypto.randomUUID(), text };
     retry.current = message;
@@ -76,6 +79,7 @@ export function MatchChat({ messages, send, direct, disabled, loading }: ChatPro
             <p>{m.text}</p>
             <time dateTime={m.createdAt}>
               {new Date(m.createdAt).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })}
+              <ReportButton kind={direct?'dm':'room'} peer={m.senderId} room={room} target={m.id} compact/>
             </time>
           </div>
         ))}
@@ -84,9 +88,9 @@ export function MatchChat({ messages, send, direct, disabled, loading }: ChatPro
       <form onSubmit={submit}>
         <input value={draft} onChange={e => { setDraft(e.target.value); setFailed(false); }}
           onKeyDown={e => { if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault(); }}
-          maxLength={500} autoComplete="off" aria-label={t('chat.placeholder')} placeholder={t('chat.placeholder')}
-          readOnly={sending} disabled={disabled} />
-        <button type="submit" aria-label={t('chat.send')} disabled={sending || disabled || !draft.trim()}>
+          maxLength={500} autoComplete="off" aria-label={t('chat.placeholder')} placeholder={muted?l('禁言期间无法发消息','Chat is paused while muted','禁言期間無法傳送訊息'):t('chat.placeholder')}
+          readOnly={sending} disabled={muted||disabled} />
+        <button type="submit" aria-label={t('chat.send')} disabled={muted || sending || disabled || !draft.trim()}>
           {sending ? <Loader2 size={17} className="animate-spin" /> : <Send size={17} />}
         </button>
       </form>

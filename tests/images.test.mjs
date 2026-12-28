@@ -26,6 +26,7 @@ test('failed KV deletion is retried without serving stale data or deleting refer
   seed(env);
   await saveImage(env,p,bytes,'u');
   await saveImage(env,live,bytes,'u');
+  env.DB.db.prepare("UPDATE players SET avatar=? WHERE id='u'").run(live);
   env.DB.db.exec('INSERT INTO image_cleanup SELECT path,0 FROM uploads');
   env.DB.db.prepare('DELETE FROM uploads WHERE path=?').run(p);
   const del=env.IMAGES.delete;

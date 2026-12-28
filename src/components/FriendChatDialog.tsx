@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { BlockButton } from './SafetyActions';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from './ui/dialog';
 import { Portrait } from './ui/portrait';
 import { MatchChat, type ChatMessage, type OutgoingMessage } from './MatchChat';
@@ -71,6 +72,7 @@ function Conversation({ friend, token }: { friend: Friend; token: string }) {
           <DialogTitle className="truncate">{friend.name}</DialogTitle>
           <DialogDescription>{t('friends.chat')} · {t(friend.status === 'offline' ? 'friends.offline' : 'friends.online')}</DialogDescription>
         </div>
+        <BlockButton compact peer={friend.id} name={friend.name}/>
       </header>
       {failed && <p className="community-error" role="alert">{t('chat.reconnecting')}</p>}
       <MatchChat direct messages={messages} send={send} loading={loading} />

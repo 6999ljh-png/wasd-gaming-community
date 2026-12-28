@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { ImagePlus, Link, Send, X } from 'lucide-react';
 import { useHub, type Post } from '../contexts/HubContext';
 import { categoryLabel, categories, gameFor } from '../utils/games';
+import { useBotCheck } from './BotCheck';
+import { CommunityError } from '../utils/communityApi';
 import { Sheet, Spinner } from './Surface';
 import { GamePicker } from './GamePages';
 
@@ -66,6 +68,7 @@ export function CreatePostDialog() {
   const [uploading,setUploading] = useState(false);
   const [error,setError] = useState('');
   const [withLink,setWithLink] = useState(!!draft.videoUrl);
+  const bot=useBotCheck('post');
   const busy = uploading || posting;
   useEffect(() => {
     try {
@@ -76,7 +79,7 @@ export function CreatePostDialog() {
   const patch = (next:Partial<Draft>) => setDraft(prev => ({...prev,...next}));
   async function publish(e:FormEvent) {
     e.preventDefault();
-    if (busy || !draft.title.trim() || !draft.content.trim()) return;
+    if (busy || bot.pending || !draft.title.trim() || !draft.content.trim()) return;
     const tags = [...new Set(draft.tags.split(/[\s,#，、]+/).filter(Boolean))];
     if (tags.length > 5 || tags.some(tag => tag.length > 20)) return setError(l('最多 5 个标签，每个不超过 20 个字。','Use at most 5 tags, 20 characters each.','最多 5 個標籤，每個不超過 20 個字。'));
     if (draft.videoUrl && !draft.videoUrl.startsWith('https://')) return setError(l('请使用 HTTPS 链接。','Please use HTTPS.','請使用 HTTPS 連結。'));
@@ -84,12 +87,17 @@ export function CreatePostDialog() {
     try {
       const { post } = await api<{post:Post}>('/posts',{
         title:draft.title.trim(),content:draft.content.trim(),gameName:gameFor(draft.game)?.title || '',type:draft.type,
-        images:draft.images,tags,videoUrl:draft.videoUrl.trim(),
+        images:draft.images,tags,videoUrl:draft.videoUrl.trim(),turnstile:bot.turnstile,
       });
       sessionStorage.removeItem(scope);
       await refresh();
       go('post',post.id);
-    } catch { setError(errorText); }
+    } catch(err) {
+      setError(bot.onFailure(err)?l('发帖较频繁，请完成安全验证。','Complete the security check to post.','發帖較頻繁，請完成安全驗證。'):
+        err instanceof CommunityError&&err.status===403&&draft.images.length?l('图片已过期或不可用，请移除后重新上传。','An image expired or is unavailable. Remove it and upload again.','圖片已過期或無法使用，請移除後重新上傳。'):
+        err instanceof CommunityError&&err.status===423?l('禁言期间无法发帖。','Posting is paused while muted.','禁言期間無法發文。'):
+        err instanceof CommunityError&&err.status===429?l('发帖较频繁，请稍后再试。','Please wait before posting again.','發文較頻繁，請稍後再試。'):errorText);
+    }
     finally { setPosting(false); }
   }
   return <Sheet title={l('发布新帖','New post','發表新貼文')} onClose={() => { if (!busy) close(); }} className="write-sheet">
@@ -123,9 +131,11 @@ export function CreatePostDialog() {
       </div>
       {withLink && <input type="url" aria-label={l('视频链接','Video link','影片連結')} className="field" maxLength={2048}
         placeholder="https://" value={draft.videoUrl} onChange={e => patch({videoUrl:e.target.value})}/>}
+      {draft.images.length>0&&<small>{l('图片发帖后公开，未发布的图片会在 24 小时后过期。','Images are public once posted. Draft images expire in 24 hours.','圖片發文後公開，未發表的圖片會在 24 小時後過期。')}</small>}
+      {bot.check}
       {error && <p role="alert" className="form-error">{error}</p>}
       <div className="between"><small>{l('草稿保存在此标签页','Draft saved in this tab','草稿儲存在此分頁')}</small>
-        <button className="btn solid" disabled={busy || !draft.title.trim() || !draft.content.trim()}>
+        <button className="btn solid" disabled={busy || bot.pending || !draft.title.trim() || !draft.content.trim()}>
           {busy ? <Spinner/> : <Send size={16}/>}{l('发布','Publish','發佈')}</button></div>
     </form>
   </Sheet>;

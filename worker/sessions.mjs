@@ -1,3 +1,4 @@
+import { verifyHuman } from './challenge.mjs';
 import { linkTable } from './identities.mjs';
 import { setCookie, getCookie } from 'hono/cookie';
 import { bytes, clean, first, hash, hex, id, member, rate, requireThat, stmt } from './db.mjs';
@@ -14,10 +15,15 @@ export async function loadSession(c) {
   const raw=getCookie(c,cookie);
   if (!/^[a-f0-9]{64}$/.test(raw||'')) return;
   const token=await hash(raw);
-  const session=await first(c.env.DB,'SELECT player,started,expires FROM sessions WHERE token_hash=? AND expires>?',token,Date.now());
+  const now=Date.now();
+  const session=await first(c.env.DB,`SELECT s.player,s.started,s.expires,
+    (SELECT expires FROM restrictions WHERE player=s.player AND kind='mute' AND expires>?) AS muted
+    FROM sessions s WHERE s.token_hash=? AND s.expires>?
+    AND NOT EXISTS (SELECT 1 FROM restrictions WHERE player=s.player AND kind='ban' AND expires>?)`,now,token,now,now);
   if(session) {
     c.set('token',token);
     c.set('user',session.player);
+    if(session.muted) c.set('muted',session.muted);
     c.set('remember',!session.started || session.expires-session.started>86400000);
   }
 }
@@ -52,8 +58,11 @@ export async function checkLogin(c,input,signup) {
     && validPassword(input.password));
   const key=await hash('wasd:'+login);
   const addr=c.req.header('X-WASD-Client') || 'unknown';
-  await rate(db,'auth/'+addr,addr==='unknown'?150:30);
-  await rate(db,'account/'+key,12,300000);
+  const requests=await rate(db,'auth/'+addr,addr==='unknown'?150:30);
+  const attempts=await rate(db,'account/'+key,12,300000);
+  if(signup||attempts>3||requests>8||input.turnstile) {
+    await verifyHuman(c,input.turnstile,signup?'signup':'login');
+  }
   if (signup) {
     const now=Date.now(),name=clean(input.name,24);
     const uid=id(),encoded=await encode(input.password);
@@ -87,6 +96,7 @@ export async function accountBatch(db,statements) {
 // constraint and rolls back the batch, including any signup, link or rotation.
 export async function issue(c,{uid,encoded,link,remember=true},before=[]) {
   const db=c.env.DB,raw=random(),now=Date.now(),seconds=remember?month:86400;
+  requireThat(!await first(db,"SELECT 1 FROM restrictions WHERE player=? AND kind='ban' AND expires>?",uid,now),423);
   const guard=link?`SELECT l.player FROM ${linkTable(link.provider)} l JOIN players p ON p.id=l.player
       WHERE l.id=? AND l.player=? AND p.credentials_changed<=? AND l.linked<=?`
     :'SELECT id FROM players WHERE id=? AND password_hash=?';
@@ -99,7 +109,8 @@ export async function issue(c,{uid,encoded,link,remember=true},before=[]) {
     stmt(db,'DELETE FROM google_proofs WHERE expires<=?',now),
     stmt(db,'DELETE FROM sessions WHERE token_hash=? OR expires<=?',c.get('token')||'',now),
     stmt(db,`INSERT INTO sessions(token_hash,player,expires,started,public_id,device)
-      VALUES (?,(${guard}),?,?,?,?)`,await hash(raw),...params,now+seconds*1000,now,id(),device(c.req.header('user-agent'))),
+      VALUES (?,(${guard} AND NOT EXISTS(SELECT 1 FROM restrictions WHERE player=? AND kind='ban' AND expires>?)),?,?,?,?)`,
+      await hash(raw),...params,uid,now,now+seconds*1000,now,id(),device(c.req.header('user-agent'))),
   ]);
   setCookie(c,cookie,raw,{...options,...(remember?{maxAge:month}:{})});
   for(const name of [flowCookie,ticketCookie,'__Host-wasd-google']) if(getCookie(c,name)) forget(c,name);

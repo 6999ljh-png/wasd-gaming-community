@@ -1,3 +1,4 @@
+import { ReportButton } from './SafetyActions';
 import { useState, type FormEvent } from 'react';
 import { CalendarDays, Check, ChevronDown, Clock, Plus, Users } from 'lucide-react';
 import { useHub, type Activity } from '../contexts/HubContext';
@@ -121,6 +122,7 @@ function EventCard({ event }: {event:Activity}) {
       {event.creator && <button className="author-link" onClick={() => go('player',event.creatorId)}>
         <Portrait name={event.creator.name} avatar={event.creator.avatar} size={28}/>
         {l('发起人','Host','發起人')} · {event.creator.name}</button>}
+      <ReportButton kind="event" peer={event.creatorId} target={event.id}/>
       <div className="participants">{event.participants.map(key => {
         const player = byId.get(key);
         return player ? <button key={key} onClick={() => go('player',key)}>

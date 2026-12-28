@@ -39,6 +39,7 @@ export async function rate(db, label, max, duration = 60000) {
     ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1 WHERE attempts<? RETURNING attempts`,
     key, now + duration, max);
   requireThat(result,429);
+  return result.attempts;
 }
 
 export const profileQuery = `SELECT p.id, p.name, p.avatar, p.bio, p.preferences,
@@ -69,6 +70,9 @@ export function media(path) {
 export async function ownMedia(db, uid, files) {
   requireThat(Array.isArray(files) && files.length<=4 && files.every(media));
   if (!files.length) return;
-  const result = await first(db,'SELECT COUNT(*) AS n FROM uploads WHERE player=? AND path IN (SELECT value FROM json_each(?))', uid,JSON.stringify(files));
+  const result = await first(db,`SELECT COUNT(*) AS n FROM uploads u WHERE u.player=?
+    AND u.path IN (SELECT value FROM json_each(?))
+    AND NOT EXISTS(SELECT 1 FROM draft_images d WHERE d.path=u.path AND d.expires<=?)`,
+    uid,JSON.stringify(files),Date.now());
   requireThat(result.n===new Set(files).size,403);
 }

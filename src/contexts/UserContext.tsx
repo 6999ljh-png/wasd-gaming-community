@@ -18,6 +18,8 @@ export interface UserData {
   streak?: number;  // Positive for win streak, negative for loss streak
   gamePreferences?: string[];  // Array of preference IDs
   accessToken?: string;
+  canModerate?: boolean;
+  mutedUntil?: number;
 }
 
 interface Session {

@@ -1,5 +1,8 @@
 import { author, body, clean, first, id, iso, member, ownMedia, rate, requireThat, rows, run, stmt } from './db.mjs';
 
+import { verifyHuman } from './challenge.mjs';
+import { collectImages, deletePost, publishImages } from './images.mjs';
+import { visibleTo } from './social.mjs';
 const articles=`SELECT t.*,p.name,p.avatar,
   (SELECT count(*) FROM comments WHERE post=t.id) AS comments,
   (SELECT count(*) FROM votes WHERE post=t.id AND vote=1) AS likes,
@@ -22,9 +25,15 @@ const notify=`INSERT INTO notices(recipient,actor,target,kind,body,created)
 const emojis=['👍','😂','😭','🔥','💯','👏'];
 
 export function mountForum(app) {
+  app.use('/posts/:id/*',async(c,next)=>{
+    const uid=c.get('user');
+    if(uid) requireThat(await first(c.env.DB,'SELECT 1 FROM posts t WHERE id=? AND '+visibleTo('t.author'),
+      c.req.param('id'),uid,uid),404);
+    await next();
+  });
   app.get('/posts',async c=>{
     const uid=c.get('user')||'';
-    const list=await rows(c.env.DB,articles+'ORDER BY t.created DESC LIMIT 500',uid);
+    const list=await rows(c.env.DB,articles+'WHERE '+visibleTo('t.author')+' ORDER BY t.created DESC LIMIT 500',uid,uid,uid);
     return c.json({posts:list.map(t=>post(t,uid))});
   });
   app.post('/posts',async c=>{
@@ -37,23 +46,23 @@ export function mountForum(app) {
     requireThat(Array.isArray(data.tags??[]) && (data.tags??[]).length<=5);
     const tags=[...new Set((data.tags??[]).map(t=>clean(t,20)))],images=data.images??[];
     await ownMedia(db,uid,images);
-    await rate(db,'posts/'+uid,6);
+    const recent=await rate(db,'posts/'+uid,6);
+    if(recent>2||data.turnstile)await verifyHuman(c,data.turnstile,'post');
     const key='post:'+id();
-    const [,list]=await db.batch([
-      stmt(db,`INSERT INTO posts(id,author,category,game,title,content,images,tags,video,created) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-        key,uid,category,game,title,content,JSON.stringify(images),JSON.stringify(tags),video,Date.now()),
+    const [,,list]=await db.batch([
+      stmt(db,`INSERT INTO posts(id,author,category,game,title,content,images,tags,video,created) VALUES(?,?,?,?,?,?,CASE WHEN (SELECT count(*) FROM uploads WHERE player=? AND path IN
+          (SELECT value FROM json_each(?)))=? THEN ? END,?,?,?)`,key,uid,category,game,title,content,uid,
+        JSON.stringify(images),new Set(images).size,JSON.stringify(images),JSON.stringify(tags),video,Date.now()),
+      publishImages(db,images),
       stmt(db,articles+'WHERE t.id=?',uid,key)
     ]);
     return c.json({post:post(list.results[0],uid)});
   });
   app.delete('/posts/:id',async c=>{
     const db=c.env.DB, uid=member(c), key=c.req.param('id');
-    const [deleted]=await db.batch([
-      stmt(db,'DELETE FROM posts WHERE id=? AND author=? RETURNING id',key,uid),
-      stmt(db,'DELETE FROM notices WHERE target=? AND NOT EXISTS (SELECT 1 FROM posts WHERE id=?) AND target LIKE ?',
-        key,key,'post:%')
-    ]);
-    requireThat(deleted.results.length,403);
+    const result=await db.batch(deletePost(db,key,uid));
+    requireThat(result.at(-1).results.length,403);
+    await collectImages(c.env);
     return c.json({success:true});
   });
   app.post('/posts/:id/view',async c=>{
@@ -62,7 +71,9 @@ export function mountForum(app) {
     return c.json(changed);
   });
   app.get('/posts/:id/comments',async c=>{
-    const list=await rows(c.env.DB,replies+'WHERE t.post=? ORDER BY t.created,t.rowid LIMIT 1000',c.req.param('id'));
+    const uid=c.get('user')||'';
+    const list=await rows(c.env.DB,replies+'WHERE t.post=? AND '+visibleTo('t.author')+
+      ' ORDER BY t.created,t.rowid LIMIT 1000',c.req.param('id'),uid,uid);
     return c.json({comments:list.map(reply)});
   });
   app.post('/posts/:id/comments',async c=>{
@@ -130,8 +141,9 @@ export function mountForum(app) {
     return c.json({reactions});
   });
   app.get('/notifications',async c=>{
+    const uid=member(c);
     const list=await rows(c.env.DB,`SELECT n.*,p.name,p.avatar FROM notices n JOIN players p ON p.id=n.actor
-      WHERE recipient=? ORDER BY n.created DESC,n.id DESC LIMIT 100`,member(c));
+      WHERE recipient=? AND ${visibleTo('n.actor')} ORDER BY n.created DESC,n.id DESC LIMIT 100`,uid,uid,uid);
     return c.json({notifications:list.map(n=>({id:String(n.id),type:n.kind,actorId:n.actor,
       actorName:n.name,actorAvatar:n.avatar,targetId:n.target,content:n.body,timestamp:iso(n.created),read:!!n.seen}))});
   });

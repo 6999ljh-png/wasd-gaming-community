@@ -1,3 +1,4 @@
+import { ownerEligible } from './moderation.mjs';
 import { clearTicket } from './identities.mjs';
 import { googleClient } from './google.mjs';
 import { getCookie } from 'hono/cookie';
@@ -8,7 +9,11 @@ import { collectImages } from './images.mjs';
 export function mountAccounts(app) {
   app.use('*',async(c,next)=>{await loadSession(c);await next();});
   app.get('/session', c=>c.json({id:c.get('user')||null}));
-  app.get('/auth/user',async c=>c.json({user:await myProfile(c.env.DB,member(c))}));
+  app.get('/auth/user',async c=>{
+    const uid=member(c),db=c.env.DB;
+    const [player,canModerate]=await Promise.all([myProfile(db,uid),ownerEligible(db,uid)]);
+    return c.json({user:{...player,canModerate,mutedUntil:c.get('muted')||0}});
+  });
   app.post('/session/logout',async c=>{
     const db=c.env.DB,token=c.get('token');
     if(token) await run(db,'DELETE FROM sessions WHERE token_hash=?',token);
@@ -42,7 +47,7 @@ export function mountAccounts(app) {
         FROM sessions WHERE player=? AND expires>? ORDER BY current DESC, started DESC`,token,uid,now),
       googleClient(c.env)
     ]);
-    return c.json({links,google:!!google,sessions:devices.map(d=>({...d,current:!!d.current,device:d.device||'Web',
+    return c.json({links,canModerate:await ownerEligible(db,uid),google:!!google,sessions:devices.map(d=>({...d,current:!!d.current,device:d.device||'Web',
       started:d.started??d.expires-month*1000}))});
   });
 

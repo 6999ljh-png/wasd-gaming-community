@@ -1,4 +1,5 @@
-import { BookOpen, Bookmark, Gamepad2, Library, MessageCircle, Share2, ShieldCheck, ChevronRight, SquarePen, ThumbsUp, Users } from 'lucide-react';
+import { BlockButton, ReportButton } from './SafetyActions';
+import { SlidersHorizontal, Gavel, BookOpen, Bookmark, Gamepad2, Library, MessageCircle, Share2, ShieldCheck, ChevronRight, SquarePen, ThumbsUp, Users } from 'lucide-react';
 import { useHub } from '../contexts/HubContext';
 import { useCommunity } from '../contexts/CommunityContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -41,6 +42,10 @@ export function PersonalPage() {
         <h1>{player.name}<span>LV. {level}</span></h1>
         <p>{player.bio || l('这位玩家还没写简介。','No bio yet.','這位玩家還沒寫簡介。')}</p>
         <div className="id-line"><code>ID · {player.id}</code><Copy label={l('复制玩家 ID','Copy player ID','複製玩家 ID')} text={player.id} compact/></div>
+        {!own&&user&&<div className="profile-safety">
+          <ReportButton kind="player" peer={player.id} target={player.id}/>
+          <BlockButton peer={player.id} name={player.name} onBlocked={()=>go('privacy')}/>
+        </div>}
         <div className="preferences">{player.gamePreferences?.map(key => {
           const game = gameFor(key);
           return game ? <button key={key} className="mini-game" onClick={() => go('game',game.id)}>
@@ -49,9 +54,17 @@ export function PersonalPage() {
         })}</div>
       </div>
     </Panel>
-    {own && <button className="pane security-entry" onClick={()=>go('security')}>
+    {own&&<div className="safety-entries">
+    <button className="pane security-entry" onClick={()=>go('security')}>
       <ShieldCheck size={21}/>{l('账号安全中心','Account security','帳號安全中心')}<ChevronRight size={18}/>
+    </button>
+    <button className="pane security-entry" onClick={()=>go('privacy')}>
+      <SlidersHorizontal size={21}/>{l('隐私与安全','Privacy & safety','隱私與安全')}<ChevronRight size={18}/>
+    </button>
+    {user?.canModerate&&<button className="pane security-entry" onClick={()=>go('admin')}>
+      <Gavel size={21}/>{l('社区管理','Moderation','社群管理')}<ChevronRight size={18}/>
     </button>}
+    </div>}
     <div className="with-rail profile-columns">
       <div className="main-column">
         <h2><BookOpen/>{own ? l('我的帖子','My posts','我的貼文') : l('最近发帖','Recent posts','近期發文')}</h2>

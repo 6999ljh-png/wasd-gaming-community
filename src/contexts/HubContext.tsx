@@ -6,7 +6,7 @@ import { takeReturn } from '../utils/signIn';
 import { sessionKey } from '../hooks/useDuo';
 import { games } from '../utils/games';
 
-export type Page = 'home'|'forum'|'post'|'game'|'games'|'player'|'personal'|'friends'|'leaderboard'|'events'|'bookmarks'|'tag'|'library'|'security';
+export type Page = 'home'|'forum'|'post'|'game'|'games'|'player'|'personal'|'friends'|'leaderboard'|'events'|'bookmarks'|'tag'|'library'|'security'|'privacy'|'admin';
 export type Modal = 'auth'|'signup'|'search'|'submit'|'edit'|'event'|'share'|'notifications'|'match'|'add'|null;
 export type Player = Omit<UserData,'email'|'accessToken'> & { score: number };
 export type Author = Pick<Player,'id'|'name'|'avatar'|'level'>;
@@ -133,7 +133,7 @@ function useHubState() {
       const next = afterLogin.current;
       afterLogin.current = null;
       next();
-    } else if (path.page==='security') return;
+    } else if (['security','privacy','admin'].includes(path.page)) return;
     else if (sessionStorage.getItem(sessionKey(userId))) setModal('match');
     else if (game) {
       setPreferred(game.id);

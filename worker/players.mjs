@@ -1,7 +1,8 @@
 import { body, clean, games, first, isId, iso, member, myProfile, ownMedia, preferences,
   rate, requireThat, rows, run, stmt } from './db.mjs';
 
-const pair=(a,b)=>a<b?[a,b]:[b,a];
+import { collectImages, publishImages, retireAvatar } from './images.mjs';
+import { mountSocial, pair, socialInfo } from './social.mjs';
 function owner(c) {
   const uid=member(c);
   requireThat(uid===c.req.param('user'),403);
@@ -24,8 +25,14 @@ export function mountPlayers(app) {
     if(!/^wasd:[0-8]$/.test(avatar)) await ownMedia(db,uid,[avatar]);
     const prefs=data.gamePreferences;
     requireThat(Array.isArray(prefs) && prefs.length<=5 && prefs.every(key=>preferences.includes(key)));
-    await run(db,'UPDATE players SET name=?,avatar=?,bio=?,preferences=? WHERE id=?',
-      name,avatar,bio,JSON.stringify([...new Set(prefs)]),uid);
+    await db.batch([
+      ...retireAvatar(db,uid,avatar),
+      stmt(db,`UPDATE players SET name=?,avatar=CASE WHEN ? LIKE 'wasd:%' OR EXISTS(
+        SELECT 1 FROM uploads WHERE player=? AND path=?) THEN ? END,bio=?,preferences=? WHERE id=?`,
+        name,avatar,uid,avatar,avatar,bio,JSON.stringify([...new Set(prefs)]),uid),
+      publishImages(db,[avatar])
+    ]);
+    await collectImages(c.env);
     return c.json({user:await myProfile(db,uid)});
   });
   app.post('/users/:user/game-preferences',async c=>{
@@ -57,24 +64,14 @@ export function mountPlayers(app) {
   });
   app.get('/friends',async c=>{
     const uid=member(c);
-    const list=await rows(c.env.DB,contacts+`SELECT p.id,p.avatar,p.name,p.seen,
+    const list=await rows(c.env.DB,contacts+`SELECT p.id,p.avatar,p.name,CASE WHEN p.show_presence=1 THEN p.seen END AS seen,
       (SELECT count(*) FROM posts WHERE author=p.id) AS posts
-      FROM players p JOIN contacts ON p.id=peer ORDER BY p.seen DESC`,uid,uid);
-    return c.json({friends:list.map(({seen,...player})=>({...player,level:1,
-      status:seen>Date.now()-125000?'online':'offline',lastSeen:iso(seen)}))});
+      FROM players p JOIN contacts ON p.id=peer ORDER BY seen DESC,p.id`,uid,uid);
+    const settings=await socialInfo(c.env.DB,uid);
+    return c.json({...settings,friends:list.map(({seen,...player})=>({...player,level:1,
+      status:seen>Date.now()-125000?'online':'offline',lastSeen:seen?iso(seen):undefined}))});
   });
-  app.post('/friends/add',async c=>{
-    const uid=member(c), db=c.env.DB, {friendId}=await body(c);
-    requireThat(isId(friendId)&&uid!==friendId);
-    await rate(db,'friend/'+uid,12);
-    requireThat(await first(db,'SELECT 1 FROM players WHERE id=?',friendId),404);
-    await run(db,'INSERT OR IGNORE INTO friends(a,b,created) VALUES (?,?,?)',...pair(uid,friendId),Date.now());
-    return c.json({success:true});
-  });
-  app.delete('/friends/:peer',async c=>{
-    await run(c.env.DB,'DELETE FROM friends WHERE a=? AND b=?',...pair(member(c),c.req.param('peer')));
-    return c.json({success:true});
-  });
+  mountSocial(app);
   app.get('/messages/conversations',async c=>{
     const uid=member(c);
     const conversations=await rows(c.env.DB,contacts+`SELECT peer AS userId,
@@ -85,6 +82,7 @@ export function mountPlayers(app) {
   app.post('/messages/send',async c=>{
     const uid=member(c), db=c.env.DB, {id,recipientId:peer,content}=await body(c);
     requireThat(isId(id)&&isId(peer)&&peer!==uid);
+    await rate(db,'dm/'+uid,40);
     const result=await db.batch([
       stmt(db,`INSERT OR IGNORE INTO messages(id,sender,recipient,content,created)
         SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM friends WHERE a=? AND b=?)`,
@@ -112,11 +110,13 @@ export function mountPlayers(app) {
   });
   app.get('/updates',async c=>{
     const uid=member(c);
-    return c.json(await first(c.env.DB,contacts+`SELECT
+    const updates=await first(c.env.DB,contacts+`SELECT
       (SELECT count(*) FROM contacts) AS friends,
+      (SELECT count(*) FROM friend_requests WHERE (recipient=? OR sender=?) AND declined=0 AND expires>?) AS requests,
       (SELECT max(created) FROM messages WHERE recipient=? AND sender IN (SELECT peer FROM contacts)) AS latest,
       (SELECT count(*) FROM messages WHERE recipient=? AND seen=0 AND sender IN (SELECT peer FROM contacts)) AS unread,
       (SELECT max(created) FROM notices WHERE recipient=?) AS notice,
-      (SELECT max(created) FROM posts) AS post`,uid,uid,uid,uid,uid));
+      (SELECT max(created) FROM posts) AS post`,uid,uid,uid,uid,Date.now(),uid,uid,uid);
+    return c.json({...updates,mutedUntil:c.get('muted')||0});
   });
 }

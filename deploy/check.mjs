@@ -7,6 +7,7 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { site, audience, repository, endpoint } from '../worker/release-format.mjs';
 import { migrate } from '../worker/managed-db.mjs';
 import { migrations, planOf, validate } from './migrations.mjs';
+import { localSafety } from './check-safety.mjs';
 import { localAuth } from './check-auth.mjs';
 import { buildsConfig, storageFor } from './builds.mjs';
 
@@ -34,16 +35,18 @@ if (!process.argv.includes('--test-only')) {
 
 // Run the real bundle with isolated GitHub keys, login providers, D1 and KV.
 const auth=await localAuth();
+const safety=localSafety();
 const {publicKey,privateKey}=await generateKeyPair('RS256');
 const kid='isolated-key';
 const jwk={...await exportJWK(publicKey),kid,alg:'RS256',use:'sig'};
 const common={modules:true,compatibilityDate:config.compatibility_date,d1Databases:{DB:dbId}};
 const instance=slot=>({
   ...common,name:slot,scriptPath:'dist/api.mjs',kvNamespaces:{IMAGES:kvId},
-  bindings:{WASD_SLOT:slot,WASD_RELEASE:JSON.stringify(release)},
+  bindings:{...safety.bindings,WASD_SLOT:slot,WASD_RELEASE:JSON.stringify(release)},
   assets:{directory:resolve('build'),binding:'ASSETS',run_worker_first:true,
     routerConfig:{has_user_worker:true},assetConfig:{html_handling:'none',not_found_handling:'none'}},
   outboundService:async request=>{
+    if(request.url==='https://challenges.cloudflare.com/turnstile/v0/siteverify')return safety.provider(request);
     if(request.url!=='https://token.actions.githubusercontent.com/.well-known/jwks') return auth.provider(request);
     return Response.json({keys:[jwk]});
   },
@@ -90,8 +93,10 @@ try {
   assert.deepEqual(await health.json(),{status:'ok',database:true,images:true});
   const password=crypto.randomUUID();
   const headers={Origin:site,'Content-Type':'application/json'};
-  const signup=await ask('/api/1/session/signup',{method:'POST',headers,
-    body:JSON.stringify({email:'local_profile',password,name:'本地测试'})});
+  const user={email:'local_profile',password,name:'本地测试'};
+  const register=data=>ask('/api/1/session/signup',{method:'POST',headers,body:JSON.stringify(data)});
+  assert.equal((await register(user)).status,428);
+  const signup=await register({...user,turnstile:safety.proof()});
   assert.equal(signup.status,200,'Signup failed');
   const {id}=await signup.json();
   headers.cookie=signup.headers.get('set-cookie').split(';')[0];
@@ -101,6 +106,11 @@ try {
   assert.equal(upload.status,200);
   const {url}=await upload.json();
   assert.equal(Buffer.from(await images.get(url,'arrayBuffer')).toString('base64'),image.split(',')[1]);
+  assert.equal((await ask(url)).status,404);
+  assert.equal((await ask(url,{headers})).status,200);
+  const profile=await ask('/api/1/users/'+id+'/profile',{method:'PUT',headers,
+    body:JSON.stringify({name:'本地测试',avatar:url,bio:'',gamePreferences:[]})});
+  assert.equal(profile.status,200);
   const bytes=await ask(url);
   assert.equal(bytes.status,200);
   assert.equal(Buffer.from(await bytes.arrayBuffer()).toString('base64'),image.split(',')[1]);
@@ -113,9 +123,10 @@ try {
   assert.equal(await migrate(db,plan),0);
   const updated=await auth.verify(ask,headers,id,password,db);
   headers.cookie=updated.cookie;
+  await safety.verify(ask,headers,id,updated.password,db);
   const close=await ask('/api/1/account',{method:'DELETE',headers,body:JSON.stringify({confirm:id,password:updated.password})});
   assert.equal(close.status,200);
   assert.equal((await ask(url)).status,404);
   assert.equal(await images.get(url),null);
-  console.log('Verified signed cutovers, private Workers, Static Assets, D1 migration, sessions, Gmail, Google, Steam, recovery, KV upload and deletion.');
+  console.log('Verified signed cutovers, private Workers, Static Assets, D1 migration, sessions, Gmail, Google, Steam, recovery, KV, challenges, friend requests, reports and moderation.');
 } finally {await mf.dispose()}

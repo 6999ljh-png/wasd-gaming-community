@@ -1,4 +1,6 @@
-import { body, clean, games, id, isId, iso, member, requireThat, stmt } from './db.mjs';
+import { body, clean, games, id, isId, iso, member, rate, requireThat, stmt } from './db.mjs';
+
+import { visibleTo } from './social.mjs';
 
 // Each D1 batch is one transaction. Claim two rows from the materialized selection,
 // so that simultaneous joins can never share a seat or leave half a room.
@@ -49,16 +51,18 @@ export function mountMatch(app) {
           SELECT player FROM seats WHERE player=? AND ticket=? AND room IS NULL AND game=? AND mode=?
           UNION ALL SELECT player FROM (
             SELECT player FROM seats WHERE player<>? AND game=? AND mode=? AND room IS NULL
+            AND ${visibleTo('seats.player')}
             ORDER BY joined,player LIMIT 1
           )
         ) UPDATE seats SET room=?,deadline=? WHERE player IN (SELECT player FROM pair)
           AND (SELECT count(*) FROM pair)=2 AND room IS NULL`,
-          uid,ticket,game,mode,uid,game,mode,id(),now+60000)
+          uid,ticket,game,mode,uid,game,mode,uid,uid,id(),now+60000)
       );
     }
     if (action==='ready' || action==='message') requireThat(isId(match));
     if (action==='ready') {
       const tag=clean(input.gameTag??'',64,true);
+      requireThat(!tag||!c.get('muted'),423);
       commands.push(
         sql(`UPDATE seats SET ready=1,tag=? WHERE player=? AND ticket=? AND room=? AND ready=0`,tag,uid,ticket,match),
         sql(`UPDATE seats SET deadline=NULL WHERE room=? AND
@@ -69,6 +73,7 @@ export function mountMatch(app) {
     if(action==='message') {
       requireThat(isId(input.id));
       const message=clean(input.text,500);
+      await rate(db,'room/'+uid,40);
       commands.push(
         sql(`INSERT OR IGNORE INTO room_messages(room,ticket,sender,id,body,created)
           SELECT room,ticket,player,?,?,? FROM seats WHERE player=? AND ticket=? AND room=?`,

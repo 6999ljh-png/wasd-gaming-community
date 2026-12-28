@@ -8,18 +8,24 @@ import { PasswordField, ProviderIcon, Verified, usePending } from './AccountFiel
 import { Back, Panel, Sheet, Spinner } from './Surface';
 
 type Session={id:string;device:string;current:boolean;started:number;expires:number};
-type Security={google:boolean;links:{provider:Provider;label:string;linked:number}[];sessions:Session[]};
+type Security={canModerate:boolean;google:boolean;links:{provider:Provider;label:string;linked:number}[];sessions:Session[]};
 type Action={type:'password'|'confirm'}|{type:'link'|'unlink';provider:Provider}|{type:'revoke';id:string;device?:string};
 
 export function SecurityPage() {
-  const {l,language,go,authResult,notify,errorText}=useHub();
+  const {l,language,go,authResult,notify,errorText,user,setCurrentUser}=useHub();
+  const uid=user?.id;
   const [data,setData]=useState<Security|null>(null);
   const [problem,report]=useState(returnMessage(authResult,l));
   const [action,setAction]=useState<Action|null>(authResult==='link'?{type:'confirm'}:null);
   const load=useCallback(async()=>{
-    try {setData(await communityApi<Security>('','/security'));}
+    try {
+      const security=await communityApi<Security>('','/security');
+      setData(security);
+      setCurrentUser(prev=>prev&&prev.id===uid&&prev.canModerate!==security.canModerate?
+        {...prev,canModerate:security.canModerate}:prev);
+    }
     catch {report(errorText);}
-  },[errorText]);
+  },[errorText,uid,setCurrentUser]);
   useEffect(()=>{
     void load();
     const check=()=>{if(!document.hidden) void load();};
@@ -65,6 +71,14 @@ export function SecurityPage() {
         </div>
       </Panel>
 
+      <div className="safety-entries">
+        <button className="pane security-entry" onClick={()=>go('privacy')}>
+          <ShieldCheck size={20}/>{l('隐私与安全','Privacy & safety','隱私與安全')}<ArrowRight size={16}/>
+        </button>
+        {data.canModerate&&<button className="pane security-entry" onClick={()=>go('admin')}>
+          <MonitorSmartphone size={20}/>{l('社区管理','Moderation','社群管理')}<ArrowRight size={16}/>
+        </button>}
+      </div>
       <Panel className="security-panel">
         <div className="devices-heading">
           <h2><MonitorSmartphone size={19}/>{l('登录设备','Devices','登入裝置')}<small>{data.sessions.length}</small></h2>

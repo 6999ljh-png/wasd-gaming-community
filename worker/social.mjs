@@ -1,0 +1,111 @@
+import { body, first, id, isId, iso, member, rate, requireThat, rows, run, stmt } from './db.mjs';
+
+export const pair=(a,b)=>a<b?[a,b]:[b,a];
+const day=86400000;
+// The column is a SQL fragment from the caller. Bind the viewer ID twice.
+// Blocking is directional in settings, reciprocal in all contact decisions.
+export const visibleTo=column=>`NOT EXISTS (SELECT 1 FROM blocks bx WHERE
+  (bx.player=? AND bx.peer=${column}) OR (bx.player=${column} AND bx.peer=?))`;
+const pairWhere='(sender=? AND recipient=?) OR (recipient=? AND sender=?)';
+const pending='declined=0 AND expires>?';
+const requestsRead=`SELECT r.id,r.sender,r.recipient,r.created,p.id AS peer,p.name,p.avatar
+  FROM friend_requests r JOIN players p ON p.id=CASE WHEN r.sender=? THEN r.recipient ELSE r.sender END
+  WHERE (r.sender=? OR r.recipient=?) AND r.declined=0 AND r.expires>? ORDER BY r.created DESC`;
+
+export async function socialInfo(db,uid) {
+  const [prefs,requests,blocked]=await db.batch([
+    stmt(db,`SELECT show_presence,allow_requests FROM players WHERE id=?`,uid),
+    stmt(db,requestsRead,uid,uid,uid,Date.now()),
+    stmt(db,`SELECT p.id,p.name,p.avatar FROM blocks b JOIN players p ON p.id=b.peer
+      WHERE b.player=? ORDER BY b.created DESC`,uid)
+  ]);
+  const me=prefs.results[0];
+  requireThat(me,401);
+  return {presence:!!me.show_presence,allowRequests:!!me.allow_requests,blocked:blocked.results,
+    requests:requests.results.map(r=>({id:r.id,userId:r.peer,name:r.name,avatar:r.avatar,
+      incoming:r.recipient===uid,createdAt:iso(r.created)}))};
+}
+
+// Used for blocking any existing pairing and for suspending a player. Tickets
+// expire in the same transaction as the two seats and associated room chat.
+export function evict(db,uid,peer) {
+  const now=Date.now();
+  const seat=peer ? 'room IN (SELECT a.room FROM seats a JOIN seats b ON a.room=b.room WHERE a.player=? AND b.player=?)'
+    : '(player=? OR room=(SELECT room FROM seats WHERE player=?))';
+  return [
+    stmt(db,`INSERT OR IGNORE INTO closed_seats(ticket,expires) SELECT ticket,? FROM seats WHERE ${seat}`,
+      now+120000,uid,peer||uid),
+    stmt(db,'DELETE FROM seats WHERE '+seat,uid,peer||uid)
+  ];
+}
+
+export function mountSocial(app) {
+  app.post('/friends/add',async c=>{
+    const uid=member(c),db=c.env.DB,{friendId:peer}=await body(c),now=Date.now();
+    requireThat(isId(peer)&&uid!==peer);
+    await rate(db,'friend/'+uid,12);
+    await rate(db,'friend-day/'+uid,60,day);
+    requireThat(await first(db,'SELECT 1 FROM players WHERE id=?',peer),404);
+    const [,saved,existing]=await db.batch([
+      stmt(db,'DELETE FROM friend_requests WHERE expires<=?',now),
+      stmt(db,`INSERT OR IGNORE INTO friend_requests(id,sender,recipient,created,expires)
+        SELECT ?,?,p.id,?,? FROM players p WHERE p.id=? AND p.allow_requests=1 AND ${visibleTo('p.id')}
+        AND NOT EXISTS (SELECT 1 FROM friends WHERE a=? AND b=?)
+        AND NOT EXISTS (SELECT 1 FROM friend_requests WHERE sender=p.id AND recipient=? AND declined=0)
+        AND NOT EXISTS (SELECT 1 FROM restrictions WHERE player=p.id AND kind='ban' AND expires>?)
+        RETURNING id`,id(),uid,now,now+14*day,peer,uid,uid,...pair(uid,peer),uid,now),
+      stmt(db,'SELECT id FROM friend_requests WHERE sender=? AND recipient=? AND '+pending,uid,peer,now)
+    ]);
+    const ticket=saved.results[0]||existing.results[0];
+    requireThat(ticket,409);
+    return c.json({requestId:ticket.id,status:'pending'});
+  });
+  app.post('/friends/requests/:id',async c=>{
+    const uid=member(c),db=c.env.DB,key=c.req.param('id'),{action}=await body(c),now=Date.now();
+    requireThat(isId(key)&&['accept','decline','cancel'].includes(action));
+    if(action==='accept') {
+      const [accepted]=await db.batch([
+        stmt(db,`INSERT OR IGNORE INTO friends(a,b,created)
+          SELECT min(sender,recipient),max(sender,recipient),? FROM friend_requests r
+          WHERE id=? AND recipient=? AND ${pending} AND ${visibleTo('r.sender')}
+          AND NOT EXISTS(SELECT 1 FROM restrictions WHERE player=r.sender AND kind='ban' AND expires>?)
+          RETURNING a`,now,key,uid,now,uid,uid,now),
+        stmt(db,'DELETE FROM friend_requests WHERE id=? AND recipient=? AND changes()>0',key,uid)
+      ]);
+      requireThat(accepted.results.length,409);
+    } else {
+      const result=action==='cancel'?
+        await run(db,'DELETE FROM friend_requests WHERE id=? AND sender=? AND '+pending,key,uid,now):
+        await run(db,'UPDATE friend_requests SET declined=1,expires=? WHERE id=? AND recipient=? AND '+pending,now+day,key,uid,now);
+      requireThat(result.meta.changes,409);
+    }
+    return c.json({success:true});
+  });
+  app.delete('/friends/:peer',async c=>{
+    await run(c.env.DB,'DELETE FROM friends WHERE a=? AND b=?',...pair(member(c),c.req.param('peer')));
+    return c.json({success:true});
+  });
+  app.put('/privacy',async c=>{
+    const uid=member(c),{presence,allowRequests}=await body(c);
+    requireThat(typeof presence==='boolean'&&typeof allowRequests==='boolean');
+    await run(c.env.DB,'UPDATE players SET show_presence=?,allow_requests=? WHERE id=?',+presence,+allowRequests,uid);
+    return c.json({success:true});
+  });
+  app.post('/blocks',async c=>{
+    const uid=member(c),db=c.env.DB,{peer}=await body(c);
+    requireThat(isId(peer)&&peer!==uid);
+    requireThat(await first(db,'SELECT 1 FROM players WHERE id=?',peer),404);
+    await db.batch([
+      stmt(db,'INSERT OR IGNORE INTO blocks(player,peer,created) VALUES(?,?,?)',uid,peer,Date.now()),
+      stmt(db,'DELETE FROM friends WHERE a=? AND b=?',...pair(uid,peer)),
+      stmt(db,'DELETE FROM friend_requests WHERE '+pairWhere,uid,peer,uid,peer),
+      stmt(db,'DELETE FROM notices WHERE (actor=? AND recipient=?) OR (actor=? AND recipient=?)',peer,uid,uid,peer),
+      ...evict(db,uid,peer)
+    ]);
+    return c.json({success:true});
+  });
+  app.delete('/blocks/:peer',async c=>{
+    await run(c.env.DB,'DELETE FROM blocks WHERE player=? AND peer=?',member(c),c.req.param('peer'));
+    return c.json({success:true});
+  });
+}

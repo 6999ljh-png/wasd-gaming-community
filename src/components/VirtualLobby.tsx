@@ -5,6 +5,7 @@ import { useUser } from '../contexts/UserContext';
 import { Portrait } from './ui/portrait';
 import type { Room } from '../hooks/useDuo';
 import { MatchChat, type OutgoingMessage } from './MatchChat';
+import { BlockButton,ReportButton } from './SafetyActions';
 import { AddFriendButton } from './AddFriendDialog';
 
 interface VirtualLobbyProps {
@@ -84,6 +85,7 @@ export function VirtualLobby({ room, onReady, onSend, onLeave, confirming, leavi
   const [tag, setTag] = useState('');
   if (!currentUser) return null;
   const bothReady = room.ready && room.opponent.ready;
+  const muted=!!currentUser.mutedUntil&&currentUser.mutedUntil>Date.now();
 
   return (
     <div className="duo-lobby">
@@ -99,10 +101,10 @@ export function VirtualLobby({ room, onReady, onSend, onLeave, confirming, leavi
         <div className="duo-confirm" aria-live="polite">
           {bothReady ? <SharedTag tag={room.opponent.gameTag} />
             : room.ready ? <p className="duo-hint">{t('duo.waitPeer')}</p>
-            : <form onSubmit={e => { e.preventDefault(); onReady(tag.trim()); }}>
-              <input aria-label={t('duo.tag')} placeholder={t('duo.tag')} value={tag}
+            : <form onSubmit={e => { e.preventDefault(); onReady(muted?'':tag.trim()); }}>
+              {!muted&&<><input aria-label={t('duo.tag')} placeholder={t('duo.tag')} value={tag}
                 autoComplete="off" onChange={e => setTag(e.target.value)} maxLength={64} disabled={confirming || leaving} />
-              <p className="duo-hint">{t('duo.privacy')}</p>
+              <p className="duo-hint">{t('duo.privacy')}</p></>}
               <button type="submit" className="duo-primary" disabled={confirming || leaving}>
                 <Check size={17} />{t('duo.ready')}
               </button>
@@ -114,8 +116,12 @@ export function VirtualLobby({ room, onReady, onSend, onLeave, confirming, leavi
             <LogOut size={16} />{t('duo.exit')}
           </button>
         </div>
+        <div className="match-safety">
+        <ReportButton kind="player" target={room.opponent.id} peer={room.opponent.id}/>
+        <BlockButton name={room.opponent.name} peer={room.opponent.id} onBlocked={onLeave}/>
+        </div>
       </section>
-      <MatchChat messages={room.messages} send={onSend} disabled={leaving} />
+      <MatchChat room={room.matchId} messages={room.messages} send={onSend} disabled={leaving} />
     </div>
   );
 }

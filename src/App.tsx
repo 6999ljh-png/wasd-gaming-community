@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { BellOff, RefreshCw } from 'lucide-react';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { LanguageProvider } from './contexts/LanguageContext';
 import { UserProvider } from './contexts/UserContext';
@@ -23,6 +23,8 @@ import { EditProfileDialog } from './components/EditProfileDialog';
 import { FriendChatDialog } from './components/FriendChatDialog';
 import { AddFriendDialog } from './components/AddFriendDialog';
 import { RandomMatchDialog } from './components/RandomMatchDialog';
+import { PrivacyPage } from './components/PrivacyPage';
+import { ModerationPage } from './components/ModerationPage';
 import { SecurityPage } from './components/SecurityPage';
 import { AuthDialog } from './components/AuthDialog';
 import { Blank } from './components/Surface';
@@ -31,16 +33,19 @@ import './styles/hub.css';
 import './styles/sections.css';
 import './styles/sheets.css';
 import './styles/account.css';
+import './styles/safety.css';
 
 function Content() {
   const { page, id, user, open, l } = useHub();
-  if (['personal','security','friends','library','bookmarks'].includes(page) && !user) {
+  if (['personal','security','privacy','admin','friends','library','bookmarks'].includes(page) && !user) {
     return <Blank action={<button className="btn solid" onClick={() => open('auth')}>{l('登录 / 注册','Sign in / join','登入 / 註冊')}</button>}>
       {l('登录后查看此页面。','Sign in to see this page.','登入後檢視此頁。')}</Blank>;
   }
   switch (page) {
     case 'player': case 'personal': return <PersonalPage key={id}/>;
     case 'friends': return <FriendsPage/>;
+    case 'privacy': return <PrivacyPage key={user?.id}/>;
+    case 'admin': return <ModerationPage key={user?.id}/>;
     case 'security': return <SecurityPage key={user?.id}/>;
     case 'leaderboard': return <LeaderboardPage/>;
     case 'games': return <GamesPage/>;
@@ -70,7 +75,7 @@ function Dialogs() {
 }
 
 function Shell() {
-  const { page, id, posts, byId, failed, refresh, l, language, toast } = useHub();
+  const { page, id, posts, byId, failed, refresh, l, language, toast, user } = useHub();
   useEffect(() => {
     const game = gameFor(id);
     const name = page === 'post' ? posts.find(p => p.id === id)?.title : page === 'player' ? byId.get(id)?.name
@@ -84,6 +89,10 @@ function Shell() {
       {failed && <div className="load-error" role="alert">
         {l('部分内容加载失败，请检查连接。','Some data could not be loaded. Check your connection.','部分內容載入失敗，請檢查連線。')}
         <button className="text-link" onClick={refresh}><RefreshCw size={15}/>{l('重试','Retry','重試')}</button>
+      </div>}
+      {page!=='privacy'&&!!user?.mutedUntil&&user.mutedUntil>Date.now()&&<div className="mute-notice" role="status">
+        <BellOff size={17}/><span>{l('暂时无法发言，解除时间','Posting and chat paused until','暫時無法發言，解除時間')}
+        {' '}{new Date(user.mutedUntil).toLocaleString(language)}</span>
       </div>}
       <Content/>
     </main>

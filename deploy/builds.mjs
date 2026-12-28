@@ -18,7 +18,7 @@ export function buildsConfig({slot,db,kv,release},expected=storage) {
       logs:{enabled:true,invocation_logs:false},traces:{enabled:true,head_sampling_rate:0.01}},
     d1_databases:[{binding:'DB',database_name:'wasd-1096243462-data',database_id:db}],
     kv_namespaces:[{binding:'IMAGES',id:kv}],
-    vars:{WASD_SLOT:slot,WASD_RELEASE:JSON.stringify(release)},
+    vars:{WASD_TURNSTILE:'1',WASD_SLOT:slot,WASD_RELEASE:JSON.stringify(release)},
   };
 }
 
