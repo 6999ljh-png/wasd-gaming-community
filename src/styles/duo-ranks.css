@@ -1,0 +1,38 @@
+.rank-picker {
+  display:flex; position:relative; align-items:center; min-width:0; min-height:44px; gap:9px;
+  background:var(--raised); color:var(--ink); border:1px solid var(--edge); border-radius:10px;
+  font-size:14px; padding-inline:12px; cursor:pointer
+}
+.rank-picker.filled svg:first-child { color:#efb74b }
+.rank-picker span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.rank-picker>svg:last-of-type { color:var(--muted); margin-left:auto }
+.rank-picker select { position:absolute; inset:0; width:100%; height:100%; font-size:16px; opacity:0; cursor:pointer }
+.rank-picker:focus-within { outline:2px solid var(--primary); outline-offset:2px }
+.rank-hint { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; color:var(--muted); gap:7px; font-size:12px; line-height:1.5 }
+.rank-hint button { color:var(--primary); font-weight:600; text-decoration:underline; text-underline-offset:3px }
+.rank-hint.warning { color:var(--coral) }
+.rank-profile { padding:20px; display:grid; gap:14px; grid-template-columns:minmax(0,1fr) }
+.rank-profile h2,.rank-profile h2 small,.saved-ranks,.saved-ranks button { display:flex; align-items:center; gap:8px }
+.rank-profile h2 { font-size:17px; font-weight:650 }
+.rank-profile h2 svg,.saved-ranks b { color:var(--primary) }
+.rank-profile h2 small { font-size:12px; font-weight:500; color:var(--muted); margin-left:auto; gap:5px }
+.rank-profile h2 small svg { color:inherit }
+.rank-profile p { color:var(--muted); font-size:14px; line-height:1.7 }
+.profile-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
+.rank-profile .game-icon { width:25px; height:25px; border-radius:6px; flex-shrink:0 }
+.saved-ranks { flex-wrap:wrap }
+.saved-ranks button { padding:7px 10px; background:var(--raised); border:1px solid var(--edge); border-radius:9px; font-size:13px }
+.saved-ranks [aria-pressed=true] { background:var(--tint); border-color:var(--primary) }
+.saved-ranks .game-icon { width:20px; height:20px }
+.duo-setup .setup-rank { display:grid; gap:7px; margin:10px 0 }
+.duo-setup .rank-picker { background:#191929; border-color:#3c3655; color:#f7f5ff }
+.duo-setup .rank-hint:not(.warning) { color:#ccc8e1 }
+.duo-setup .duo-choices.single { grid-template-columns:1fr }
+.duo-preferences .voice-check small { color:var(--muted); font-size:12px }
+.duo-setup .voice-check small { color:#b3b1d1 }
+@media(max-width:540px) {
+  .rank-profile { padding:15px; gap:12px }
+  .profile-fields { grid-template-columns:1fr; gap:9px }
+  .rank-profile p { font-size:13px }
+  .saved-ranks button { gap:6px; font-size:12px }
+}

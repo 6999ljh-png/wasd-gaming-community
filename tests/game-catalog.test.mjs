@@ -4,8 +4,27 @@ import {bindings} from './site-db.mjs';
 import {visitor,uuid} from './visitor.mjs';
 import {gameId,gameKey} from '../worker/game-key.mjs';
 import {rulesFor} from '../worker/game-rules.mjs';
+import {validRank,rankCode} from '../worker/duo-ranks.mjs';
+import ranks from '../src/utils/ranks.json' with {type:'json'};
 import games from '../src/utils/catalog.json' with {type:'json'};
 import fields from '../src/utils/fields.json' with {type:'json'};
+test('optional rank scales are ordered, localized and scoped to the matching catalog',()=>{
+  assert.equal(Object.keys(ranks.games).length,17);
+  for(const [id,scale] of Object.entries(ranks.games)){
+    assert(games.some(g=>g.id===id));
+    assert(scale.length>1&&scale.length<=64);
+    assert.equal(new Set(scale).size,scale.length);
+    assert(validRank(id,''));
+    for(const [i,code] of scale.entries()){
+      assert(validRank(id,code));
+      assert.equal(rankCode(id,i+1),code);
+      assert(ranks.labels[code]?.[0]);
+      if(id!=='cs2')assert(ranks.labels[code]?.[1]);
+    }
+  }
+  for(const g of games.filter(g=>!Object.hasOwn(ranks.games,g.id)))assert(!validRank(g.id,'gold'));
+  assert(!validRank('toString','gold'));
+});
 const setup=async(n=3)=>{
   const env=bindings();
   const players=await Promise.all(Array.from({length:n},(_,i)=>visitor(env).signup('Player '+i)));

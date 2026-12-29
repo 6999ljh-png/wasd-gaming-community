@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { BookOpen, Check, ChevronRight, Gamepad2, UsersRound, Plus, SquarePen, Trash2, Zap } from 'lucide-react';
 import { useHub, type LibraryItem } from '../contexts/HubContext';
 import { games, gameFor, gameTitle, genreLabel } from '../utils/games';
+import { GameRankProfile } from './DuoRanks';
 import { GameIcon } from './ui/portrait';
 import { Back, Blank, Panel, Spinner } from './Surface';
 import { PostFeed } from './PostFeed';
@@ -105,6 +106,7 @@ export function LibraryPage() {
       <h1>{l('我的游戏库','My games','我的遊戲庫')}</h1>
       <button className="btn solid" onClick={() => go('games')}><Plus size={16}/>{l('添加游戏','Add a game','加入遊戲')}</button>
     </div>
+    <GameRankProfile/>
     {loading ? <Spinner/> : !library.length ? <Blank>{l('从游戏分区添加第一款游戏吧。','Add a game to start your library.','從分區加入第一款遊戲吧。')}</Blank>
       : <div className="feed">{library.map(item => <LibraryRow item={item} key={item.gameId}/>)}</div>}
   </div>;

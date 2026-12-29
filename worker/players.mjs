@@ -1,3 +1,4 @@
+import {validRank} from './duo-ranks.mjs';
 import {withRules} from './game-rules.mjs';
 import { squadUpdates } from './squad-state.mjs';
 import { partyQueries, partySnapshot } from './party.mjs';
@@ -48,6 +49,20 @@ export function mountPlayers(app) {
       THEN json_insert(preferences,'$[#]',?) ELSE preferences END WHERE id=? RETURNING preferences`,
       gameId,gameId,uid);
     return c.json({gamePreferences:JSON.parse(row.preferences)});
+  });
+  // Personal competitive ranks never appear on the public player card.
+  app.get('/users/:user/duo-ranks',async c=>{
+    const saved=await rows(c.env.DB,'SELECT game,rank FROM duo_ranks WHERE player=?',owner(c));
+    return c.json({ranks:Object.fromEntries(saved.map(({game,rank})=>[game,rank]))});
+  });
+  app.put('/users/:user/duo-ranks/:game',async c=>{
+    const uid=owner(c),game=c.req.param('game'),{rank}=await body(c);
+    requireThat(validRank(game,rank));
+    await rate(c.env.DB,'duo-ranks/'+uid,60);
+    if(rank)await run(c.env.DB,`INSERT INTO duo_ranks(player,game,rank) VALUES(?,?,?)
+      ON CONFLICT(player,game) DO UPDATE SET rank=excluded.rank`,uid,game,rank);
+    else await run(c.env.DB,'DELETE FROM duo_ranks WHERE player=? AND game=?',uid,game);
+    return c.json({game,rank});
   });
   app.get('/users/:user/games',async c=>c.json({games:await rows(c.env.DB,
     'SELECT game AS gameId,title AS gameName,status,hours AS playTime FROM library WHERE player=? ORDER BY rowid DESC',owner(c))}));

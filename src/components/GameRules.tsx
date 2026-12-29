@@ -17,8 +17,8 @@ export function RuleText({game,rules}:{game:string;rules?:Rules}){
   const labels=ruleNames(rules,useLanguage().language,game);
   return labels.length?<span className="game-rule-text">{labels.join(' · ')}</span>:null;
 }
-export function RuleFields({game,rules={},change,inline=false,team=false}:{game:string;rules?:Rules;
-  change:(rules:Rules)=>void;inline?:boolean;team?:boolean}){
+export function RuleFields({game,rules={},change,inline=false,team=false,omitRank=false}:{game:string;rules?:Rules;
+  change:(rules:Rules)=>void;inline?:boolean;team?:boolean;omitRank?:boolean}){
   const {language,l}=useLanguage();
   const g=gameFor(game);
   if(!g)return null;
@@ -31,7 +31,7 @@ export function RuleFields({game,rules={},change,inline=false,team=false}:{game:
     change(result);
   };
   const rows=[...(g.platform.length>1?['platform']:[]),...g.rules].filter(k=>
-    (k!=='map'||rules.operation==='extraction')&&!(team&&(k==='lane'||k==='naraka')));
+    (!omitRank||k!=='rank')&&(k!=='map'||rules.operation==='extraction')&&!(team&&(k==='lane'||k==='naraka')));
   const summary=ruleNames(rules,language,game);
   const options=<div className="game-rules">
     {rows.map(key=>{

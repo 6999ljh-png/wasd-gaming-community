@@ -91,8 +91,8 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
     if(state.status==='found'&&state.ready&&state.opponent.ready){
       // Only carry over the player's own options. Look up an opted-in teammate
       // again through /match/recent, never retain chat, game IDs or a private listing.
-      const {game,mode,region,mic,sameMic,skill,rules,style,language}=state;
-      completed.current={options:{game,mode,region,mic,sameMic,skill,rules,style,language},
+      const {game,mode,region,mic,sameMic,skill,rules,style,language,rank,sameRank}=state;
+      completed.current={options:{game,mode,region,mic,sameMic,skill,rules,style,language,rank,sameRank},
         peer:state.remembered?state.opponent.id:undefined};
     }
     // Use elapsed server time so a fast or slow device cannot skip the
@@ -138,7 +138,7 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
       document.removeEventListener('visibilitychange', sync);
     };
   }, [sync, match.status, connected, disconnected, pending]);
-  const waitingSince = match.status==='searching'&&match.skill?match.startedAt:null;
+  const waitingSince = match.status==='searching'&&(match.skill||match.rank&&!match.sameRank)?match.startedAt:null;
   useEffect(()=>{
     if(!waitingSince)return;
     const timers=[12000,30000].map(ms=>Date.parse(waitingSince)+ms+180-Date.now())

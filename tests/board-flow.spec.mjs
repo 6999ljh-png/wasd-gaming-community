@@ -43,7 +43,7 @@ test('players can publish and join anonymously from the home lobby, then ready, 
     await expect(a.locator('.duo-modes [aria-pressed=true]')).toHaveText('竞技排位');
     await expect(a.getByLabel('游戏区服')).toHaveValue('asia');
     await a.getByLabel('我的熟练度').selectOption('3');
-    await a.locator('.voice-check input').check();
+    await a.getByRole('checkbox',{name:/只匹配能开麦/}).check();
     await fits(a);
     await btn(a,'开始招募').scrollIntoViewIfNeeded();await shot(a,'board-setup');
     await btn(a,'开始招募').click();
@@ -266,4 +266,26 @@ test('desktop and tablet lobby layouts support keyboard selection without overfl
       await expect(offer(p)).toHaveCount(0);
     });
   }finally{await browser.close();}
+});
+
+test('a same-rank listing keeps the grade private, requires a matching choice and leaves the visitor profile unchanged',async({browser})=>{
+  await localParty(browser,async({b,host,guest})=>{
+    await listing(host,{game:'lol',rank:'gold',sameRank:true});
+    await destination(b);
+    await expect(cards(b)).toContainText('仅同段位');
+    await expect(cards(b)).not.toContainText('黄金');
+    await btn(cards(b),'加入双排').click();
+    const confirm=btn(offer(b),'确认加入');
+    await expect(confirm).toBeDisabled();
+    await offer(b).getByLabel('本局段位').selectOption('silver');
+    await confirm.click();
+    await expect(offer(b)).toContainText('段位不符');
+    await btn(offer(b),'返回大厅').click();
+    await btn(cards(b),'加入双排').click();
+    await offer(b).getByLabel('本局段位').selectOption('gold');
+    await fits(b);
+    await confirm.click();
+    await expect(lobby(b)).toBeVisible({timeout:8000});
+    expect((await guest.ask('/users/'+guest.id+'/duo-ranks')).ranks).toEqual({});
+  });
 });

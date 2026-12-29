@@ -9,6 +9,8 @@ import { useTeam } from '../contexts/DuoContext';
 import { type Options } from '../hooks/useDuo';
 import { MatchingForumFeed } from './MatchingForumFeed';
 import { loadOptions,readPrefs } from '../utils/duoPrefs';
+import { searchOptions } from '../utils/duoRank';
+import { RankPicker,RankHint } from './DuoRanks';
 import { MatchOptions,SearchPreferences } from './MatchOptions';
 import { InviteNotice } from './Party';
 import { VirtualLobby } from './VirtualLobby';
@@ -38,14 +40,14 @@ export function BoardOption({listed,change,disabled,waiting=false}:{
     </div>
     {(listed||waiting)&&<small>{waiting&&listed?
       l('关闭只撤下招募，保留排队进度。','Switch off to unlist and keep your place.','關閉只撤下招募，保留排隊進度。'):
-      l('登录玩家可看到游戏、模式、区服、开麦、熟练度和专属条件，直接加入双排。','Signed-in players see game, mode, server, voice, skill and game options and can join you directly.',
-        '登入玩家可看到遊戲、模式、區服、開麥、熟練度和專屬條件，直接加入雙排。')}</small>}
+      l('登录玩家可按条件加入。招募不显示昵称、段位或游戏 ID。','Signed-in players can join based on your settings. Listings hide your name, rank and game ID.',
+        '登入玩家可按條件加入。招募不顯示暱稱、段位或遊戲 ID。')}</small>}
   </div>;
 }
 
 function Setup({ join, pending }: { join: (settings: Options,listed:boolean) => void; pending: boolean }) {
   const { t,l } = useLanguage();
-  const { invite,outgoing,showInvites,recruitment,choose }=useTeam();
+  const { invite,outgoing,showInvites,recruitment,choose,ranks }=useTeam();
   const { preferred,user,go } = useHub();
   const uid=user?.id||'';
   const muted=!!user?.mutedUntil&&user.mutedUntil>Date.now();
@@ -56,6 +58,7 @@ function Setup({ join, pending }: { join: (settings: Options,listed:boolean) => 
   const matching=useOrderedGames().filter(game=>gameMatches(game,query));
   const filtered=expanded||query?matching:matching.filter((g,i)=>g.id===options.game||i<(matching.slice(0,8).some(x=>x.id===options.game)?8:7));
 
+  const {ranked,rank,blocked}=ranks.forSearch(options);
   const canUseGame=filtered.some(game=>game.id===options.game);
 
   function select(changes: Partial<Options>) {
@@ -67,7 +70,7 @@ function Setup({ join, pending }: { join: (settings: Options,listed:boolean) => 
   return (
     <div className="duo-setup">
       <div className="duo-options">
-        <fieldset className="duo-options-body" disabled={pending}>
+        <fieldset className="duo-options-body" disabled={pending||!!ranks.writing}>
           <div className="duo-section">
             <button type="button" className="switch-squad" disabled={!canUseGame} onClick={()=>go('squads',options.game)}>
               <UsersRound size={16}/>{l('多人组队','Squads','多人組隊')} · 2–5
@@ -109,7 +112,13 @@ function Setup({ join, pending }: { join: (settings: Options,listed:boolean) => 
             {options.mic ? <Mic size={17} /> : <MicOff size={17} />}
             {t('duo.mic')}<span />
           </button>
-          <MatchOptions value={options} onChange={select}/>
+          {ranked&&<div className="setup-rank">
+            <RankPicker game={options.game} fallback={options.legacyRank} onSaved={code=>{
+              select({legacyRank:'',sameRank:!!code&&!!options.sameRank});
+            }}/>
+            <RankHint game={options.game} fallback={options.legacyRank} strict={options.sameRank}/>
+          </div>}
+          <MatchOptions value={options} onChange={select} board={listed&&!muted}/>
           {!outgoing&&!muted&&<BoardOption listed={listed} change={setListed}/>}
         </fieldset>
       </div>
@@ -119,11 +128,11 @@ function Setup({ join, pending }: { join: (settings: Options,listed:boolean) => 
           <UsersRound size={18}/>{l('查看已发邀请','View sent invite','查看已發邀請')}
         </button>:<div className="duo-start">
           <button className="duo-secondary" type="button" onClick={()=>invite('',options)}
-            disabled={pending||!canUseGame}>
+            disabled={pending||!canUseGame||!!ranks.writing}>
             <UsersRound size={18}/>{l('邀请好友','Invite friend','邀請好友')}
           </button>
-          <button type="button" className="duo-primary" onClick={() => { select({}); join(options,listed&&!muted); }}
-            disabled={pending||!canUseGame}>
+          <button type="button" className="duo-primary" onClick={() => { select({}); join(searchOptions(options,rank,listed&&!muted),listed&&!muted); }}
+            disabled={pending||!canUseGame||blocked}>
             {pending ? <Loader2 className="animate-spin" size={19} /> : <Zap size={18} fill="currentColor" />}
             {listed&&!muted?l('开始招募','List & search','開始招募'):t('match.start')}
           </button>

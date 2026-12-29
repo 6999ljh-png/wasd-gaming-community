@@ -2,12 +2,13 @@ import type {Rules} from '../components/GameRules';
 import type { Options } from '../hooks/useDuo';
 import { games } from './games';
 import fields from './fields.json';
+import { rankScale } from './duoRank';
 
 export const regions=['any','cn','asia','na','eu','oce'] as const;
 export type Region=typeof regions[number];
 export const styles=['any','relaxed','focus','learn','guide'] as const;
 export const languages=['any','zh','en','ja','ko'] as const;
-export type Preferences={rules?:Rules;region:Region;skill:number;sameMic:boolean;style?:typeof styles[number];language?:typeof languages[number]};
+export type Preferences={rank?:string;sameRank?:boolean;legacyRank?:string;rules?:Rules;region:Region;skill:number;sameMic:boolean;style?:typeof styles[number];language?:typeof languages[number]};
 export const sessionKey=(uid:string)=>'wasd-duo:'+uid;
 export function storedTicket(uid:string) {
   try{return uid?sessionStorage.getItem(sessionKey(uid)):null;}
@@ -33,8 +34,13 @@ function preferences(game:string,saved?:Partial<Options>|null):Preferences & {mi
         (k!=='platform'||details.platform.includes(code)))rules[k]=code;
     }
   }
+  // Before private rank profiles, two games stored an explicit rank in
+  // their fixed rules. Carry it into ranked play only, never a casual search.
+  const former=rules.rank||saved?.legacyRank;
+  const legacyRank=former&&rankScale(game).includes(former)?former:'';
+  delete rules.rank;
   const skill=saved?.skill??0;
-  return {rules,style:saved?.style&&styles.includes(saved.style)?saved.style:'any',
+  return {rules,legacyRank,sameRank:saved?.sameRank===true||!!former&&saved?.sameRank===undefined,style:saved?.style&&styles.includes(saved.style)?saved.style:'any',
     language:saved?.language&&languages.includes(saved.language)?saved.language:'any',
     region:saved?.region&&regions.includes(saved.region)?saved.region:'any',
     skill:[1,2,3,4].includes(skill)?skill:0,sameMic:saved?.sameMic===true,mic:saved?.mic!==false};
@@ -49,12 +55,20 @@ export function readPrefs(uid:string,game:string):Preferences & {mic:boolean} {
   }catch{ /* Private mode may disable persistent storage. */ }
   return preferences(game);
 }
-export function rememberPrefs(uid:string,{game,mode,region,skill,sameMic,mic,style,language,rules}:Options){
+export function rememberPrefs(uid:string,{game,mode,region,skill,sameMic,mic,style,language,rules,sameRank,legacyRank}:Options){
   try{
-    localStorage.setItem(prefKey(uid,game),JSON.stringify({rules,region,skill,sameMic,mic,style,language}));
+    localStorage.setItem(prefKey(uid,game),JSON.stringify({rules,region,skill,sameMic,mic,style,language,sameRank,legacyRank}));
     localStorage.setItem('wasd-duo-last:'+uid,game);
     localStorage.setItem('wasd-duo-mode:'+uid,mode);
   }catch{ /* Storage is optional. */ }
+}
+
+// Changing a different game's profile must not switch the homepage game.
+export function clearSavedRank(uid:string,game:string){
+  try{
+    const saved=readPrefs(uid,game);
+    localStorage.setItem(prefKey(uid,game),JSON.stringify({...saved,legacyRank:'',sameRank:false}));
+  }catch{ /* Storage may be disabled. */ }
 }
 
 export function setInviteMode(uid:string,mode:string|null) {
@@ -94,6 +108,6 @@ export function guestSelection():Options|undefined{
     if(!draft||!Number.isFinite(draft.expires)||draft.expires<=Date.now())return;
     const value=draft.value;
     const game=games.find(g=>g.id===value?.game)?.id;
-    if(game)return {game,mode:value.mode==='competitive'?'competitive':'casual',...preferences(game,value)};
+    if(game)return {game,rank:rankScale(game).includes(value.rank)?value.rank:undefined,mode:value.mode==='competitive'?'competitive':'casual',...preferences(game,value)};
   }catch{ /* Missing or corrupt session data is not a selection. */ }
 }

@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useDuoRanks } from '../hooks/useDuoRanks';
 import type { ChatDraft } from '../hooks/useChatDraft';
 import { useDuo, type Options } from '../hooks/useDuo';
-import { guestSelection,lastSelection,loadOptions,rememberPrefs,saveGuest } from '../utils/duoPrefs';
+import { clearSavedRank,guestSelection,lastSelection,loadOptions,readPrefs,rememberPrefs,saveGuest } from '../utils/duoPrefs';
 import { useHub } from './HubContext';
 import { useCommunity } from './CommunityContext';
 
@@ -11,7 +12,11 @@ function useDuoState() {
   // AccountCommunity keys this provider by user. Queue state and unsubmitted
   // selections can follow the player between pages, but not between accounts.
   const uid=user?.id||'';
-  const [selection,setSelection]=useState(()=>guestSelection()||lastSelection(uid));
+  const [guest]=useState(guestSelection);
+  const [selection,setSelection]=useState(()=>guest||lastSelection(uid));
+  const ranks=useDuoRanks(uid,guest);
+  const currentChoice=useRef(selection);
+  currentChoice.current=selection;
   useEffect(()=>{
     if(uid){
       const saved=guestSelection();
@@ -19,10 +24,22 @@ function useDuoState() {
       saveGuest(null);
     }
   },[uid]);
-  function choose(options:Options){
+  function choose(options:Options,guestRank=ranks.value(options.game)){
     setSelection(options);
     if(uid&&options.game)rememberPrefs(uid,options);
-    else if(!uid&&options.game)saveGuest(options);
+    else if(!uid&&options.game)saveGuest({...options,rank:guestRank});
+  }
+  async function changeRank(game:string,rank:string){
+    if(!await ranks.save(game,rank))return false;
+    // Keep a later game selection, mode change or edited filter intact.
+    const current=currentChoice.current;
+    if(current.game===game){
+      choose({...current,legacyRank:'',sameRank:!!rank&&!!current.sameRank},rank);
+    }else if(uid){
+      const stored=readPrefs(uid,game);
+      if(stored.legacyRank||!rank&&stored.sameRank)clearSavedRank(uid,game);
+    }
+    return true;
   }
   const modalRef=useRef(modal);
   modalRef.current=modal;
@@ -106,7 +123,7 @@ function useDuoState() {
     openChat(null);
     open('invite');
   }
-  return {duo,selection,choose,current,active,readyBy,needsReady,squad,recruit,recruitment,invitations,outgoing,invite,showInvites,showMatch,draft,drafts,squadDraft,sentMessage,acceptedTicket,priorityPeer};
+  return {duo,selection,choose,ranks,changeRank,current,active,readyBy,needsReady,squad,recruit,recruitment,invitations,outgoing,invite,showInvites,showMatch,draft,drafts,squadDraft,sentMessage,acceptedTicket,priorityPeer};
 }
 const DuoContext=createContext<ReturnType<typeof useDuoState>|null>(null);
 

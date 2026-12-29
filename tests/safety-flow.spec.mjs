@@ -256,6 +256,9 @@ test('the phone remembers preferences per game and matches a compatible partner'
   const dialog=page.getByRole('dialog');
   await buttonForGame('CS2');
   async function buttonForGame(name){await dialog.locator('.duo-games button').filter({hasText:name}).click();}
+  await expect(dialog.getByLabel('我的熟练度')).toHaveCount(0);
+  // Explicit lobby listings still support an optional skill filter.
+  await dialog.getByRole('switch',{name:'在大厅匿名招募'}).click();
   const region=dialog.getByLabel('游戏区服'),skill=dialog.getByLabel('我的熟练度');
   const voice=dialog.getByRole('checkbox');
   await region.selectOption('asia');
@@ -269,7 +272,7 @@ test('the phone remembers preferences per game and matches a compatible partner'
   await expect(skill).toHaveValue('3');
   await expect(voice).toBeChecked();
   await fits(page);await shoot(page,'match-prefs');
-  const start=btn(dialog,'开始匹配');
+  const start=btn(dialog,'开始招募');
   await page.setViewportSize({width:320,height:640});
   await start.scrollIntoViewIfNeeded();
   await expect(start).toBeInViewport({ratio:1});
@@ -340,7 +343,8 @@ test('a duo link carries only game and mode, preferences stay with their account
   const dialog=page.getByRole('dialog');
   await dialog.locator('.duo-games button').filter({hasText:'CS2'}).click();
   await dialog.getByLabel('游戏区服').selectOption('eu');
-  await dialog.getByLabel('我的熟练度').selectOption('4');
+  await dialog.locator('.duo-extra summary').click();
+  await dialog.getByLabel('交流语言').selectOption('en');
   await dialog.getByRole('checkbox').check();
   await page.goto('about:blank');
   await page.unrouteAll({behavior:'wait'});
@@ -349,8 +353,9 @@ test('a duo link carries only game and mode, preferences stay with their account
   await expect(dialog.locator('.duo-games [aria-pressed=true]')).toContainText('CS2');
   await expect(dialog.locator('.duo-modes [aria-pressed=true]')).toHaveText('竞技排位');
   await expect(dialog.getByLabel('游戏区服')).toHaveValue('any');
-  await expect(dialog.getByLabel('我的熟练度')).toHaveValue('0');
-  await expect(dialog.getByRole('checkbox')).not.toBeChecked();
+  await expect(dialog.getByLabel('交流语言')).toHaveValue('any');
+  await expect(dialog.getByLabel('我的评分')).toHaveValue('');
+  await expect(dialog.getByRole('checkbox',{name:/只匹配/})).not.toBeChecked();
   await page.goto('about:blank');
   await page.unrouteAll({behavior:'wait'});
   await attach(page,env,a,'home');
@@ -358,7 +363,7 @@ test('a duo link carries only game and mode, preferences stay with their account
   await expect(dialog.locator('.duo-games [aria-pressed=true]')).toContainText('CS2');
   await expect(dialog.locator('.duo-modes [aria-pressed=true]')).toHaveText('休闲娱乐');
   await expect(dialog.getByLabel('游戏区服')).toHaveValue('eu');
-  await expect(dialog.getByLabel('我的熟练度')).toHaveValue('4');
+  await expect(dialog.getByLabel('交流语言')).toHaveValue('en');
   await expect(dialog.getByRole('checkbox')).toBeChecked();
 });
 

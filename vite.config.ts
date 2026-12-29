@@ -38,6 +38,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => ({
       output: {
         manualChunks: {
           react: ['react', 'react-dom'],
+          games: ['./src/utils/catalog.json', './src/utils/fields.json', './src/utils/ranks.json'],
         },
       },
     },

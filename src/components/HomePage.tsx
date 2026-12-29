@@ -4,6 +4,8 @@ import { useTeam } from '../contexts/DuoContext';
 import { useHub } from '../contexts/HubContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { type Round } from '../hooks/useDuo';
+import { searchOptions } from '../utils/duoRank';
+import { readPrefs } from '../utils/duoPrefs';
 import { QuickMatch } from './QuickMatch';
 import { MatchRail,TeammateRow,type Recents } from './MatchRail';
 import { Waiting } from './RandomMatchDialog';
@@ -44,26 +46,32 @@ function MatchHero(){
 }
 
 function RoundReview({round,recent}:{round:Round;recent:Recents}){
-  const {duo,choose,outgoing,squad}=useTeam();
+  const {duo,choose,outgoing,squad,ranks}=useTeam();
+  const {user}=useHub();
   const {l,t}=useLanguage();
-  const {options,peer}=round;
+  const {options:previous,peer}=round;
+  const prefs=readPrefs(user?.id||'',previous.game);
+  const {rank,blocked}=ranks.forSearch({...previous,legacyRank:prefs.legacyRank});
+  const options=searchOptions(previous,rank);
+  const nextSelection={...prefs,...options};
   const player=peer&&recent.data?.items.find(i=>i.peer===peer&&i.game===options.game);
   function again(){
-    if(squad||outgoing||duo.pending)return;
-    choose(options);
+    if(squad||outgoing||duo.pending||blocked)return;
+    choose(nextSelection);
     // A new public ticket never opts into anonymous recruitment by itself.
     duo.join(options);
   }
   return <div className="round-review">
     <h2>{t('duo.game.'+options.game)} · {t('duo.'+options.mode)}</h2>
     <SearchPreferences value={options} elapsed={0}/>
+    {blocked&&ranks.loaded&&!rank&&<p>{l('请在调整条件中填写段位或取消「仅同段位」。','Edit your settings to add a rank or disable Same rank only.','請在調整條件中填寫段位或取消「僅同段位」。')}</p>}
     {player?<div className="review-player">
       <TeammateRow item={player}/>
       <TeammateFeedback item={player} reload={recent.load}/>
     </div>:<p>{l('双方同意保存本局记录后，可以在最近队友里评价和再约。','With both players’ consent, you can review and reinvite recent teammates.','雙方同意保留本局紀錄後，可在最近隊友中評價和再約。')}</p>}
     <div className="queue-actions">
-      <button className="btn soft" onClick={()=>{choose(options);duo.dismissReview();}}><SlidersHorizontal size={16}/>{l('调整条件','Edit','調整條件')}</button>
-      <button className="btn solid" disabled={!!outgoing||!!squad} onClick={again}>
+      <button className="btn soft" onClick={()=>{choose(nextSelection);duo.dismissReview();}}><SlidersHorizontal size={16}/>{l('调整条件','Edit','調整條件')}</button>
+      <button className="btn solid" disabled={!!outgoing||!!squad||blocked} onClick={again}>
         <RotateCcw size={17}/>{l('继续随机匹配','Match again','繼續隨機配對')}
       </button>
     </div>

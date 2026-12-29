@@ -18,6 +18,7 @@ test('encrypted recovery to isolated D1 preserves data, ownership and 2FA but di
   await b.ask('/friends/requests/'+requestId,{action:'accept'});
   const {post}=await a.ask('/posts',{title:'Local rehearsal',content:'Sample title and text'});
   await b.ask('/posts/'+post.id+'/comments',{content:'Fixture reply'});
+  await a.ask('/users/'+id+'/duo-ranks/lol',{rank:'gold'},200,{},'PUT');
   const {codes}=await enableFactor(a);
   const original=await archive(env,'manual','1'.repeat(40));
   assert(original.checked);
@@ -39,6 +40,8 @@ test('encrypted recovery to isolated D1 preserves data, ownership and 2FA but di
   const login=visitor(protectedEnv(target));
   assert.equal((await login.ask('/session/login',credentials)).next,'second');
   assert.equal((await login.ask('/session/second',{code:codes[0]})).id,id);
+  assert.deepEqual((await login.ask('/users/'+id+'/duo-ranks')).ranks,{lol:'gold'});
+  await login.ask('/users/'+friend.id+'/duo-ranks',undefined,403);
   await assert.rejects(restoreEmpty(env,target.DB,key,plan),/empty database/);
   await assert.rejects(restoreEmpty(env,env.DB,key,plan),/empty database/);
   assert.equal((await a.ask('/session')).id,id);
@@ -58,7 +61,7 @@ test('a damaged or misbound archive, unknown application table or missing migrat
   assert.equal(store.size,1);
 });
 
-for(const count of [12,16,20,21,23])test(`a ${count}-migration database can be cloned and upgraded without changing its original history`,async()=>{
+for(const count of [12,16,20,21,23,25])test(`a ${count}-migration database can be cloned and upgraded without changing its original history`,async()=>{
   const {env}=await vaultFixture();
   env.DB=bindings({empty:true}).DB;
   await migrate(env.DB,plan.slice(0,count));
@@ -86,7 +89,7 @@ for(const count of [12,16,20,21,23])test(`a ${count}-migration database can be c
   assert.equal(target.DB.db.prepare('SELECT count(*) AS n FROM seats').get().n,0);
   // Run the same upgrade in place with a pre-existing queue ticket.
   assert.equal(await migrate(env.DB,plan),plan.length-count);
-  assert.equal(db.prepare("SELECT count(*) AS n FROM seats WHERE ticket='ticket' AND style='any' AND language='any'").get().n,1);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM seats WHERE ticket='ticket' AND style='any' AND language='any' AND tier=0 AND same_rank=0").get().n,1);
   if(count>=20){
     const room=db.prepare("SELECT * FROM squads WHERE id='current'").get();
     assert.equal(room.code,'TEST');

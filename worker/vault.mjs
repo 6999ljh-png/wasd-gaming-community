@@ -4,7 +4,7 @@ import { bytes, first, hash, hex, id, rows, stmt } from './db.mjs';
 // match, expiring presence signal, or the routing decision for the live site.
 const durable=[
   'guard_binding','players','player_progress','account_links','google_auth_config','google_links','passkeys','factors','recovery_codes',
-  'security_events','friends','friend_requests','blocks','follows','messages','library','game_wishes','post_drafts','posts','poll_votes','rallies','rally_seats','comments','comment_likes','votes',
+  'security_events','friends','friend_requests','blocks','follows','messages','library','duo_ranks','game_wishes','post_drafts','posts','poll_votes','rallies','rally_seats','comments','comment_likes','votes',
   'reactions','bookmarks','events','participants','notices','uploads','draft_images','image_cleanup',
   'moderation_owners','reports','moderation_actions','restrictions','restriction_appeals','content_checks','content_uses'
 ];

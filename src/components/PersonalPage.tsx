@@ -70,6 +70,9 @@ export function PersonalPage() {
       </div>
     </Panel>
     {own&&<div className="safety-entries">
+    <button className="pane security-entry" onClick={()=>go('library')}>
+      <Gamepad2 size={21}/>{l('游戏资料','Game profile','遊戲資料')}<ChevronRight size={18}/>
+    </button>
     <button className="pane security-entry" onClick={()=>go('growth')}>
       <Medal size={21}/>{l('成长中心','Progress','成長中心')}<ChevronRight size={18}/>
     </button>

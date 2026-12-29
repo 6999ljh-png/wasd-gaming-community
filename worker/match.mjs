@@ -1,3 +1,4 @@
+import {rankCode,rankDistance,rankFit,seatRank} from './duo-ranks.mjs';
 import {rulesFor,duoFit} from './game-rules.mjs';
 import {compatible,mountFeedback} from './feedback.mjs';
 import { clearSquads } from './squad-state.mjs';
@@ -22,10 +23,12 @@ const claim=`WITH me AS MATERIALIZED (
       AND ${duoFit('s.rules','me.rules')}
       AND (s.region=me.region OR s.region='any' OR me.region='any')
       AND (s.mic=me.mic OR (s.same_mic=0 AND me.same_mic=0))
+      AND (${rankFit})
       AND (s.skill=0 OR me.skill=0 OR s.skill=me.skill OR
         (abs(s.skill-me.skill)=1 AND max(s.joined,me.joined)<=?) OR max(s.joined,me.joined)<=?)
       AND NOT EXISTS(SELECT 1 FROM restrictions WHERE player=s.player AND kind='ban' AND expires>?)
     ORDER BY CASE WHEN s.joined<=? THEN s.joined END IS NULL, CASE WHEN s.joined<=? THEN s.joined END,
+      ${rankDistance},
       CASE WHEN me.skill=0 THEN 0 WHEN s.skill=0 THEN 4 ELSE abs(s.skill-me.skill) END,
       (me.language<>'any' AND s.language=me.language) DESC,
       ((me.style='guide' AND s.style='learn') OR (me.style='learn' AND s.style='guide') OR
@@ -69,16 +72,17 @@ export function mountMatch(app) {
     if(action==='join') {
       const {game,mode,mic,region='any',skill=0,sameMic=false,listed=false,style='any',language='any'}=input;
       validateSearch(input);
+      const {tier,sameRank}=await seatRank(db,uid,input);
       await allowListing(c,listed);
       commands.push(...clearSquads(db,now));
       joined=commands.length;
-      commands.push(sql(`INSERT OR IGNORE INTO seats(player,ticket,game,mode,mic,joined,heartbeat,region,skill,same_mic,style,language,listing,listed_by,rules)
-        SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM closed_seats WHERE ticket=?)
+      commands.push(sql(`INSERT OR IGNORE INTO seats(player,ticket,game,mode,mic,joined,heartbeat,region,skill,same_mic,style,language,listing,listed_by,rules,tier,same_rank)
+        SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM closed_seats WHERE ticket=?)
           AND NOT EXISTS(SELECT 1 FROM restrictions WHERE player=? AND (kind='ban' OR ?=1) AND expires>?)
           AND NOT EXISTS(SELECT 1 FROM squad_members WHERE player=?)
           AND NOT EXISTS(SELECT 1 FROM duo_invites WHERE sender=? AND expires>?)
           AND EXISTS(SELECT 1 FROM sessions WHERE token_hash=? AND player=? AND expires>?)`,
-        uid,ticket,game,mode,+mic,now,now,region,skill,+sameMic,style,language,listed?id():null,listed?c.get('token'):null,rulesFor(game,input.rules),
+        uid,ticket,game,mode,+mic,now,now,region,skill,+sameMic,style,language,listed?id():null,listed?c.get('token'):null,rulesFor(game,input.rules),tier,+sameRank,
         ticket,uid,+listed,now,uid,uid,now,c.get('token'),uid,now));
       // Choosing the public queue withdraws outstanding incoming requests.
       commands.push(sql(`DELETE FROM duo_invites WHERE recipient=? AND changes()>0 RETURNING sender`,uid),
@@ -86,7 +90,7 @@ export function mountMatch(app) {
           SELECT 1 FROM seats WHERE player=? AND ticket=?) RETURNING sender`,uid,uid,ticket));
     }
     const pairing=action==='join'||action==='status'?commands.length:-1;
-    if(pairing!==-1)commands.push(sql(claim,uid,ticket,uid,uid,now,now-12000,now-30000,now,now-60000,now-60000,id(),now+60000));
+    if(pairing!==-1)commands.push(sql(claim,uid,ticket,uid,uid,now,now-12000,now-30000,now-12000,now-30000,now,now-60000,now-60000,id(),now+60000));
     if (action==='ready' || action==='message') requireThat(isId(match));
     const updateIndex=commands.length;
     if(action==='listing'){
@@ -162,6 +166,7 @@ export function mountMatch(app) {
     }
     if(action==='ready'||action==='message') requireThat(current.room===match,409);
     const settings={ticketId:ticket,game:current.game,mode:current.mode,mic:!!current.mic,serverTime:now,
+      ...(current.tier>0&&{rank:rankCode(current.game,current.tier),sameRank:!!current.same_rank}),
       ...(current.rules!=='{}'&&{rules:JSON.parse(current.rules)}),region:current.region,skill:current.skill,sameMic:!!current.same_mic,
       ...(current.style!=='any'&&{style:current.style}),...(current.language!=='any'&&{language:current.language})};
     if(!current.room) return c.json({...settings,status:'searching',startedAt:iso(current.joined),listed:!!current.listed});

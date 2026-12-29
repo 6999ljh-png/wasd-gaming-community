@@ -8,6 +8,7 @@ import {useHub} from '../contexts/HubContext';
 import {useLanguage} from '../contexts/LanguageContext';
 import type {Options} from '../hooks/useDuo';
 import {CommunityError} from '../utils/communityApi';
+import {rankName,rankScale,searchOptions} from '../utils/duoRank';
 import {readPrefs,regions,type Region} from '../utils/duoPrefs';
 import {gameFor,games,gameTitle} from '../utils/games';
 import {useDuoLabels} from './MatchOptions';
@@ -141,7 +142,8 @@ function Details({entry}:{entry:Listing}){
       <span><Audio size={15}/>{sameMic?
         mic?l('只找能开麦的','Mic required','只找能開麥的'):l('只找不开麦的','No voice chat','只找不開麥的'):
         mic?l('可开麦','On mic','可開麥'):l('不开麦','No mic','不開麥')}</span>
-      <span><ChartNoAxesColumn size={15}/>{skill?skills[skill]:l('水平不限','Any skill','程度不限')}</span>
+      {entry.sameRank&&<span>{l('仅同段位','Same rank only','僅同段位')}</span>}
+      {(!entry.sameRank||!!skill)&&<span><ChartNoAxesColumn size={15}/>{skill?skills[skill]:l('水平不限','Any skill','程度不限')}</span>}
     </div>
   </>;
 }
@@ -149,9 +151,12 @@ function Details({entry}:{entry:Listing}){
 function JoinListing({entry,server,unavailable,close,reload}:{
   entry:Listing;server:Region;unavailable:boolean;close:()=>void;reload:()=>void;
 }){
-  const {api,user,errorText}=useHub();
+  const {api,user,errorText,language}=useHub();
   const {refreshParty}=useCommunity();
-  const {active,outgoing,showInvites,showMatch,current,invitations}=useTeam();
+  const {active,outgoing,showInvites,showMatch,current,invitations,ranks}=useTeam();
+  const [temporary,setTemporary]=useState<string>();
+  const rank=temporary??ranks.value(entry.game);
+  const needsRank=!!entry.sameRank&&(!rank||!ranks.loaded||ranks.writing===entry.game);
   const {l,skills,names}=useDuoLabels();
   const [options,change]=useState(()=>{
     const prefs=readPrefs(user!.id,entry.game);
@@ -167,10 +172,12 @@ function JoinListing({entry,server,unavailable,close,reload}:{
   const wrongMic=options.mic!==entry.mic&&(entry.sameMic||options.sameMic);
   const wrongSkill=!!options.skill&&!!entry.skill&&entry.skill!==options.skill;
   async function join(){
-    if(gone||wrongMic||wrongSkill||pending||active||outgoing)return;
+    if(gone||wrongMic||wrongSkill||needsRank||pending||active||outgoing)return;
     setPending(true);setError('');
     try{
-      const {ticketId}=await api<{ticketId:string}>('/match/board/join',{...options,listingId:entry.id});
+      const {ticketId}=await api<{ticketId:string}>('/match/board/join',{
+        ...searchOptions({...options,sameRank:false},entry.sameRank?rank:'',true),listingId:entry.id
+      });
       close();
       showMatch(ticketId);
     }catch(err){
@@ -191,7 +198,7 @@ function JoinListing({entry,server,unavailable,close,reload}:{
         {active?l('返回双排','Return to duo','返回雙排'):l('查看邀请','View invite','查看邀請')}
       </button>
     </>:!pending&&gone?<>
-      <p role="status">{l('这条招募已结束，看看其他队友吧。','This spot is no longer open. Try another duo.','這條招募已結束，看看其他隊友吧。')}</p>
+      <p role="status">{entry.sameRank&&expired?l('招募已结束或段位不符，看看其他队友吧。','This spot closed or your ranks differ. Try another duo.','招募已結束或段位不符，看看其他隊友吧。'):l('这条招募已结束，看看其他队友吧。','This spot is no longer open. Try another duo.','這條招募已結束，看看其他隊友吧。')}</p>
       <button className="btn soft" onClick={()=>{close();reload();}}>{l('返回大厅','Back to lobby','返回大廳')}</button>
     </>:<>
       <fieldset disabled={pending} className="board-local">
@@ -209,7 +216,13 @@ function JoinListing({entry,server,unavailable,close,reload}:{
             </select>
           </label>
         </div>
-        <RuleFields game={entry.game} rules={options.rules} change={rules=>change({...options,rules})}/>
+        {entry.sameRank&&<label>{l('本局段位','Rank for this duo','本局段位')}
+          <select className="field" value={rank} disabled={!ranks.loaded||!!ranks.writing} onChange={e=>setTemporary(e.target.value)}>
+            <option value="">{l('请选择段位','Select a rank','請選擇段位')}</option>
+            {rankScale(entry.game).map(code=><option key={code} value={code}>{rankName(entry.game,code,language)}</option>)}
+          </select>
+        </label>}
+        <RuleFields omitRank game={entry.game} rules={options.rules} change={rules=>change({...options,rules})}/>
         <Voice mic={options.mic} onChange={mic=>change({...options,mic})}/>
         {!entry.sameMic&&options.mic!==entry.mic&&<label className="board-strict">
           <input type="checkbox" checked={options.sameMic} onChange={e=>change({...options,sameMic:e.target.checked})}/>
@@ -226,7 +239,7 @@ function JoinListing({entry,server,unavailable,close,reload}:{
       {error&&<p className="form-error" role="alert">{error}</p>}
       <div className="form-actions">
         <button className="btn soft" disabled={pending} onClick={close}>{l('取消','Cancel')}</button>
-        <button className="btn solid" disabled={pending||wrongMic||wrongSkill} onClick={join}>
+        <button className="btn solid" disabled={pending||wrongMic||wrongSkill||needsRank} onClick={join}>
           {pending?<Spinner/>:<UsersRound size={17}/>}{l('确认加入','Confirm join','確認加入')}
         </button>
       </div>
