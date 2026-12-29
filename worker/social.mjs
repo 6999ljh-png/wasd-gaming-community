@@ -1,3 +1,4 @@
+import { forgetStoryPair,storyIndex } from './friend-stories.mjs';
 import { separateSquad } from './squad-state.mjs';
 import { forgetPair, forgetPlayer } from './recent.mjs';
 import { signal } from './live.mjs';
@@ -15,16 +16,18 @@ const requestsRead=`SELECT r.id,r.sender,r.recipient,r.created,p.id AS peer,p.na
   FROM friend_requests r JOIN players p ON p.id=CASE WHEN r.sender=? THEN r.recipient ELSE r.sender END
   WHERE (r.sender=? OR r.recipient=?) AND r.declined=0 AND r.expires>? ORDER BY r.created DESC`;
 
-export async function socialInfo(db,uid) {
-  const [prefs,requests,blocked]=await db.batch([
+export async function socialInfo(db,uid,includeStories=false) {
+  const now=Date.now();
+  const [prefs,requests,blocked,index]=await db.batch([
     stmt(db,`SELECT show_presence,allow_requests,allow_invites,remember_teammates,allow_follows FROM players WHERE id=?`,uid),
     stmt(db,requestsRead,uid,uid,uid,Date.now()),
     stmt(db,`SELECT p.id,p.name,p.avatar FROM blocks b JOIN players p ON p.id=b.peer
-      WHERE b.player=? ORDER BY b.created DESC`,uid)
+      WHERE b.player=? ORDER BY b.created DESC`,uid),
+    ...(includeStories?[storyIndex(db,uid,now)]:[])
   ]);
   const me=prefs.results[0];
   requireThat(me,401);
-  return {presence:!!me.show_presence,allowRequests:!!me.allow_requests,allowInvites:!!me.allow_invites,
+  return {stories:{owner:uid,now,items:index?.results||[]},presence:!!me.show_presence,allowRequests:!!me.allow_requests,allowInvites:!!me.allow_invites,
     rememberTeammates:!!me.remember_teammates,allowFollows:!!me.allow_follows,blocked:blocked.results,
     requests:requests.results.map(r=>({id:r.id,userId:r.peer,name:r.name,avatar:r.avatar,
       incoming:r.recipient===uid,createdAt:iso(r.created)}))};
@@ -96,13 +99,14 @@ export function mountSocial(app) {
   app.delete('/friends/:peer',async c=>{
     const uid=member(c),peer=c.req.param('peer');
     requireThat(isId(peer)&&uid!==peer);
-    const [removed,,,left]=await c.env.DB.batch([
+    const changes=await c.env.DB.batch([
       stmt(c.env.DB,'DELETE FROM friends WHERE a=? AND b=?',...pair(uid,peer)),
       forgetPair(c.env.DB,uid,peer,true),
+      forgetStoryPair(c.env.DB,uid,peer),
       ...evict(c.env.DB,uid,peer,true)
     ]);
-    if(removed.meta.changes)signal(c,'friends',uid,peer);
-    if(left.results.length)signal(c,'match',uid,peer);
+    if(changes[0].meta.changes)signal(c,'friends',uid,peer);
+    if(changes.at(-1).results.length)signal(c,'match',uid,peer);
     return c.json({success:true});
   });
   app.put('/privacy',async c=>{
@@ -147,6 +151,7 @@ export function mountSocial(app) {
         OR (player=? AND post IN (SELECT id FROM posts WHERE author=?))`,uid,peer,peer,uid),
       stmt(db,'DELETE FROM match_pauses WHERE (player=? AND peer=?) OR (player=? AND peer=?)',uid,peer,peer,uid),
       stmt(db,'DELETE FROM follows WHERE (player=? AND author=?) OR (player=? AND author=?)',uid,peer,peer,uid),
+      forgetStoryPair(db,uid,peer),
       ...evict(db,uid,peer)
     ]);
     if(changes[5].results.length||changes[6].meta.changes)signal(c,'party',uid,peer);

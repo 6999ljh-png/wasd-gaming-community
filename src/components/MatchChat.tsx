@@ -4,12 +4,15 @@ export type { ChatDraft, OutgoingMessage } from '../hooks/useChatDraft';
 import { SyncMode } from './SyncMode';
 import { ReportButton } from './SafetyActions';
 import { Loader2, MessagesSquare, Send } from 'lucide-react';
+import {useCommunity} from '../contexts/CommunityContext';
+import {useHub} from '../contexts/HubContext';
 import { useUser } from '../contexts/UserContext';
 import { useLanguage } from '../contexts/LanguageContext';
 
 export interface ChatMessage {
   id: string;
   senderId: string;
+  story?:{id:string;title:string};
   text: string;
   createdAt: string;
 }
@@ -26,6 +29,8 @@ interface ChatProps {
 
 export function MatchChat({ messages, send, direct, room, disabled, loading, drafts }: ChatProps) {
   const { currentUser } = useUser();
+  const {go}=useHub();
+  const {openChat}=useCommunity();
   const { t, language, l } = useLanguage();
   const muted=!!currentUser?.mutedUntil&&currentUser.mutedUntil>Date.now();
   const {draft,change,deliver,sending,failed}=useChatDraft(drafts);
@@ -58,6 +63,8 @@ export function MatchChat({ messages, send, direct, room, disabled, loading, dra
         </p>}
         {messages.map(m => (
           <div key={m.senderId + ':' + m.id} className={m.senderId === currentUser?.id ? 'chat-line self' : 'chat-line'}>
+            {direct&&m.story&&<button type="button" className="story-quote" onClick={()=>{openChat(null);go('post',m.story!.id);}}>
+              {l('回复动态','Story reply','回覆動態')} · {m.story.title}</button>}
             <p>{m.text}</p>
             <time dateTime={m.createdAt}>
               {new Date(m.createdAt).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' })}

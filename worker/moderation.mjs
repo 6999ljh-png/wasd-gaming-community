@@ -1,3 +1,4 @@
+import {signalStories} from './friend-stories.mjs';
 import {mountCuration} from './curation.mjs';
 import {chatVisible} from './squad-state.mjs';
 import { mountOperations } from './operations.mjs';
@@ -196,6 +197,7 @@ async function decide(c) {
     throw error;
   }
   if(changesUser)signal(c,'account',subject);
+  if(action==='ban'||action==='unban'||(ticket?.kind==='post'&&(remove||action==='remove')))signalStories(c,subject);
   if(apply) {
     const invites=results.flatMap(r=>r.results).filter(r=>r.sender&&r.recipient);
     if(invites.length)signal(c,'party',...invites.flatMap(r=>[r.sender,r.recipient]));

@@ -1,5 +1,6 @@
 import {body,games,member,rate,requireThat,stmt} from './db.mjs';
 import {gameId,gameKey} from './game-key.mjs';
+import {signal} from './live.mjs';
 import {visibleTo} from './social.mjs';
 
 const day=86400000;
@@ -110,6 +111,7 @@ export function mountInterests(app){
     commands.push(stmt(db,`UPDATE feed_settings SET enabled=?,choices=?,revision=revision+1
       WHERE player=? AND revision=? RETURNING revision`,+enabled,json,uid,revision));
     requireThat((await db.batch(commands)).at(-1).results.length,409);
+    if(reset)signal(c,'stories',uid);
     return settings(c);
   });
 
@@ -141,6 +143,7 @@ export function mountInterests(app){
       stmt(db,'SELECT count(*) AS total FROM feed_hidden WHERE player=?',uid)
     ]);
     requireThat(result.results.length,409);
+    signal(c,'stories',uid);
     return c.json({hidden:hide,total:count.results[0].total});
   });
 }

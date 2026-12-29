@@ -15,7 +15,7 @@ export function useSwipe(source:Source,select:(source:Source)=>void){
       const point=e.touches[0];
       if(e.touches.length!==1||point.clientX<24||innerWidth-point.clientX<24||
         !(e.target instanceof Element)||!e.currentTarget.contains(e.target)||
-        e.target.closest('video,input,select,textarea,[role=dialog],.post-gallery,.game-section,.forum-tools,.chips,.feed-filter,.hub-sheet,.moment-editor,.inline-comments,.moment-teams'))return;
+        e.target.closest('video,input,select,textarea,[role=dialog],.post-gallery,.game-section,.story-bar,.forum-tools,.chips,.feed-filter,.hub-sheet,.moment-editor,.inline-comments,.moment-teams'))return;
       start.current={x:point.clientX,y:point.clientY,at:performance.now()};
     },
     onTouchCancel:()=>{start.current=undefined;},

@@ -9,7 +9,7 @@ import {useFeedInterests} from '../hooks/useFeedInterests';
 import { games } from '../utils/games';
 
 export type Page = 'home'|'lobby'|'squads'|'forum'|'post'|'game'|'games'|'player'|'personal'|'growth'|'friends'|'leaderboard'|'events'|'bookmarks'|'tag'|'library'|'security'|'privacy'|'admin';
-export type Modal = 'auth'|'signup'|'search'|'submit'|'edit'|'event'|'share'|'notifications'|'match'|'invite'|'party'|'add'|null;
+export type Modal = 'auth'|'signup'|'search'|'submit'|'edit'|'event'|'share'|'notifications'|'stories'|'match'|'invite'|'party'|'add'|null;
 export type Player = Omit<UserData,'email'|'accessToken'> & { score: number };
 export type Author = Pick<Player,'id'|'name'|'avatar'|'level'>;
 export type Post = {
@@ -208,12 +208,14 @@ function useHubState() {
     }
   }
 
-  function vote(post: Post, kind: 'like'|'dislike' = 'like', onLike?:()=>void) {
+  function vote(post: Post, kind: 'like'|'dislike' = 'like', onLike?:()=>void,
+    onResult?:(result:{likes:number;isLiked:boolean})=>void) {
     if (!userId) return open('auth');
     void run(post.id, async () => {
       const result = await api<{likes:number;dislikes:number;isLiked:boolean;isDisliked:boolean}>(
         '/posts/' + encodeURIComponent(post.id) + '/' + kind, {});
       if(kind==='like'&&result.isLiked)onLike?.();
+      onResult?.(result);
       const update = (ids: string[], add: boolean) => [...(ids || []).filter(id => id !== userId), ...(add && userId ? [userId] : [])];
       setPosts(all => (all.some(p=>p.id===post.id)?all:[...all,post]).map(p => p.id !== post.id ? p : {
         ...p, likes:result.likes, dislikes:result.dislikes,

@@ -1,3 +1,4 @@
+import {mountFriendStories,signalStories} from './friend-stories.mjs';
 import {mountNews} from './news.mjs';
 import {mountCommunityCounts} from './community-metrics.mjs';
 import {mountDiscovery} from './curation.mjs';
@@ -67,6 +68,7 @@ export function mountForum(app) {
   mountInterests(app);
   mountCommunityCounts(app);
   mountNews(app);
+  mountFriendStories(app,articles,post);
   app.get('/posts',c=>pageOfPosts(c,selection,post));
   app.get('/forum/counts',async c=>{
     const uid=c.get('user')||'';
@@ -146,6 +148,7 @@ export function mountForum(app) {
       throw error;
     });
     if(peer&&work.at(-2).results.length)signal(c,'community',peer);
+    signalStories(c,uid);
     const item=post(work.at(-1).results[0],uid);
     if(data.rally)item.rally=(await rallyCards(db,uid,[key],true)).get(key);
     return c.json({post:item});
@@ -192,12 +195,14 @@ export function mountForum(app) {
     requireThat(edits[0].results.length&&next.results.length,409);
     if(media&&oldPaths!==owned)await collectImages(c.env);
     signal(c,'community',uid);
+    signalStories(c,uid);
     return c.json({post:post(next.results[0],uid)});
   });
   app.delete('/posts/:id',async c=>{
     const db=c.env.DB, uid=member(c), key=c.req.param('id');
     const result=await db.batch(deletePost(db,key,uid));
     requireThat(result.at(-1).results.length,403);
+    signalStories(c,uid);
     await collectImages(c.env);
     return c.json({success:true});
   });

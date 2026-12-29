@@ -1,6 +1,8 @@
 import {useGameSignal} from '../hooks/useFeedAttention';
 import { useEffect, useRef, useState } from 'react';
 import { BookOpen, CalendarDays, CheckCheck, ChevronRight, Search } from 'lucide-react';
+import {StoryNotice} from './FriendStories';
+import {useCommunity} from '../contexts/CommunityContext';
 import {useTeam} from '../contexts/DuoContext';
 import { type Notice, useHub } from '../contexts/HubContext';
 import { timeAgo, gameFor, gameMatches, gameTitle, games } from '../utils/games';
@@ -59,6 +61,9 @@ export function NotificationsDialog() {
   const { close, notes, setNotes, api, l, language, go, refresh, run, busy, byId } = useHub();
   useEffect(() => { void refresh(); },[refresh]);
   const {duo,current,showMatch,evening}=useTeam();
+  const {stories,refresh:refreshFriends}=useCommunity();
+  useEffect(()=>{void refreshFriends();},[refreshFriends]);
+  const hasStories=stories.fresh.length>0;
   const search=duo.match.status==='searching'?duo.match:duo.match.status==='idle'?current:null;
   const alert=search?.watchUntil&&gameFor(search.alertGame||'');
   const night=evening.data?.mine;
@@ -89,12 +94,16 @@ export function NotificationsDialog() {
   const matches=(n:Notice,k:string)=>k==='all'||(k==='new'?!n.read:k==='discussion'?['comment','reply','mention','post_mention'].includes(n.type):
     k==='likes'?['like','comment_like'].includes(n.type):k==='people'?n.type==='follow':n.type.startsWith('rally_')||['join','cancel','leave'].includes(n.type));
   const filtered=notes.filter(n=>matches(n,filter));
+  const showStories=hasStories&&(filter==='all'||filter==='new');
+  const unread=Number(hasStories)+notes.filter(n=>!n.read).length;
   function read(note?: Notice) {
     // Navigation belongs to the click, never to a late mark-as-read response.
     if (note?.targetId) go(note.targetId.startsWith('event:') ? 'events' : 'post',note.targetId,note.commentId);
     else if (note?.actorId) go('player',note.actorId);
     if (note?.read) return;
     void run('read',async () => {
+      if(!note&&hasStories)await stories.mark(stories.unread);
+      if(!note&&!notes.some(n=>!n.read))return;
       await api(note ? '/notifications/' + encodeURIComponent(note.id) + '/read' : '/notifications/read-all',{});
       setNotes(all => all.map(n => !note || note.id === n.id ? {...n,read:true} : n));
     });
@@ -108,15 +117,16 @@ export function NotificationsDialog() {
     {night&&<button type="button" className="match-notice" onClick={()=>go('home')}>
       <CalendarDays size={18}/><span>{gameTitle(gameFor(night.game)!,language)} · {l('晚间预约','Evening booking','晚間預約')} {new Date(night.starts+28800000).toISOString().slice(5,16).replace('T',' ')} UTC+8</span><ChevronRight size={16}/>
     </button>}
-    {!notes.length ? !search?.watchUntil&&!night&&<Blank>{l('暂时没有通知。','Nothing new yet.','暫時沒有通知。')}</Blank> : <>
-      <button className="text-link" onClick={() => read()} disabled={busy.includes('read') || !notes.some(n => !n.read)}>
+    {!notes.length&&!hasStories ? !search?.watchUntil&&!night&&<Blank>{l('暂时没有通知。','Nothing new yet.','暫時沒有通知。')}</Blank> : <>
+      <button className="text-link" onClick={() => read()} disabled={busy.includes('read') || !unread}>
         <CheckCheck size={16}/>{l('全部已读','Mark all read','全部已讀')}</button>
       <div className="chips notification-groups">
         {kinds.map(k=><button key={k.key} aria-pressed={filter===k.key} onClick={()=>choose(k.key)}>{k.name}
-          {k.key==='new'?' '+notes.filter(n=>!n.read).length:''}</button>)}
+          {k.key==='new'?' '+unread:''}</button>)}
       </div>
       <div className="notes-list">
-        {!filtered.length&&<Blank>{l('这个分类下没有通知。','No notifications in this category.','此分類暫無通知。')}</Blank>}
+        {showStories&&<StoryNotice/>}
+        {!filtered.length&&!showStories&&<Blank>{l('这个分类下没有通知。','No notifications in this category.','此分類暫無通知。')}</Blank>}
         {filtered.map(note => {
           const player = byId.get(note.actorId);
           const name = player?.name || note.actorName;

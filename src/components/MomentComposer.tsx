@@ -7,6 +7,7 @@ import {CommunityError} from '../utils/communityApi';
 import {gameFor,gameTitle} from '../utils/games';
 import {fresh,hasContent,restore,tagsOf,type EditorDraft} from '../utils/studio';
 import {useOrderedGames} from './GameCatalog';
+import {StoryBar} from './FriendStories';
 import {PhotoEditor} from './PhotoEditor';
 import {Portrait} from './ui/portrait';
 import {contentProblem} from './ContentChecks';
@@ -15,7 +16,7 @@ import {Spinner,useMountedRef} from './Surface';
 
 const sending=new Set<string>();
 
-export function MomentComposer({game,published}:{game?:string;published:()=>void}){
+export function MomentComposer({game,published,showStories}:{game?:string;published:()=>void;showStories?:boolean}){
   const {user,open,l,language,api,errorText,notify,refresh}=useHub();
   const games=useOrderedGames();
   const active=useMountedRef(),root=useRef<HTMLDivElement>(null);
@@ -82,7 +83,8 @@ export function MomentComposer({game,published}:{game?:string;published:()=>void
           status===429?l('发布过于频繁，请稍后再试。','Please try again later.','發佈過於頻繁，請稍後再試。'):errorText));
     }finally{sending.delete(key);if(active.current)post(false);}
   }
-  if(!user||!expanded)return <div className="stream-compose">
+  const stories=showStories&&<StoryBar create={()=>expanded?root.current?.querySelector('textarea')?.focus():begin()}/>;
+  if(!user||!expanded)return <>{stories}<div className="stream-compose">
     <button type="button" className="moment-start" aria-label={l('快速发动态','Write a moment','快速發動態')} onClick={()=>begin()}>
       {user?<Portrait name={user.name} avatar={user.avatar} size={36}/>:<i><SquarePen size={18}/></i>}
       <span>{changed?l('继续编辑草稿','Resume draft','繼續編輯草稿')+' · '+(draft.content.trim()||l('图片','Photos','圖片')):title}</span>
@@ -90,9 +92,9 @@ export function MomentComposer({game,published}:{game?:string;published:()=>void
     <button type="button" className="tool moment-photo" onClick={()=>begin(true)} aria-label={l('发图片动态','Share photos','發圖片動態')}><ImagePlus size={20}/></button>
     <button type="button" className="moment-full" aria-label={full} title={full} onClick={()=>open('submit')}>
       <SquarePen size={16}/>{l('发帖','Post','發文')}</button>
-  </div>;
+  </div></>;
   const chooseGame=l('选择游戏','Select game','選擇遊戲');
-  return <div className="moment-editor" ref={root}>
+  return <>{stories}<div className="moment-editor" ref={root}>
     <div className="moment-copy">
       <Portrait name={user.name} avatar={user.avatar} size={36}/>
       <textarea autoFocus rows={3} maxLength={1000} value={draft.content} aria-label={l('动态内容','Moment','動態內容')}
@@ -121,5 +123,5 @@ export function MomentComposer({game,published}:{game?:string;published:()=>void
       <button type="button" className="btn solid" onClick={()=>void publish()} disabled={busy||bot.pending||!draft.images.length&&!draft.content.trim()}>
         {posting?<Spinner/>:<Send size={16}/>}{l('发布动态','Publish','發佈動態')}</button>
     </div>
-  </div>;
+  </div></>;
 }

@@ -1,3 +1,4 @@
+import {storyMessage} from './friend-stories.mjs';
 import {validRank} from './duo-ranks.mjs';
 import {withRules} from './game-rules.mjs';
 import { squadUpdates } from './squad-state.mjs';
@@ -16,8 +17,10 @@ function owner(c) {
 }
 const contacts=`WITH contacts AS (SELECT b AS peer FROM friends WHERE a=?
   UNION ALL SELECT a FROM friends WHERE b=?) `;
-const dm=`SELECT id,sender AS senderId,recipient AS recipientId,content,created FROM messages `;
-const format=({created,...row})=>({...row,createdAt:iso(created)});
+const dm=`SELECT id,sender AS senderId,recipient AS recipientId,content,created,story_post,
+  (SELECT title FROM posts WHERE id=messages.story_post AND author=messages.recipient) AS story_title FROM messages `;
+const format=({created,story_post,story_title,...row})=>({...row,createdAt:iso(created),
+  ...(story_post&&story_title&&{story:{id:story_post,title:story_title}})});
 
 export function mountPlayers(app) {
   app.post('/users/status',async c=>{
@@ -87,7 +90,7 @@ export function mountPlayers(app) {
     const list=await rows(c.env.DB,contacts+`SELECT p.id,p.avatar,p.name,CASE WHEN p.show_presence=1 THEN p.seen END AS seen,
       (SELECT count(*) FROM posts WHERE author=p.id) AS posts
       FROM players p JOIN contacts ON p.id=peer ORDER BY seen DESC,p.id`,uid,uid);
-    const settings=await socialInfo(c.env.DB,uid);
+    const settings=await socialInfo(c.env.DB,uid,!!list.length);
     return c.json({...settings,friends:list.map(({seen,...player})=>({...player,level:1,
       status:seen>Date.now()-125000?'online':'offline',lastSeen:seen?iso(seen):undefined}))});
   });
@@ -100,18 +103,22 @@ export function mountPlayers(app) {
     return c.json({conversations});
   });
   app.post('/messages/send',async c=>{
-    const uid=member(c), db=c.env.DB, {id,recipientId:peer,content}=await body(c);
+    const uid=member(c), db=c.env.DB, {id,recipientId:peer,content,story=null,owner}=await body(c);
     requireThat(isId(id)&&isId(peer)&&peer!==uid);
+    if(story!==null)requireThat(owner===uid,403);
     await rate(db,'dm/'+uid,40);
+    const text=clean(content,500);
     const result=await db.batch([
+      story!==null?storyMessage(db,uid,peer,id,text,story,Date.now()):
       stmt(db,`INSERT OR IGNORE INTO messages(id,sender,recipient,content,created)
         SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM friends WHERE a=? AND b=?)`,
-        id,uid,peer,clean(content,500),Date.now(),...pair(uid,peer)),
+        id,uid,peer,text,Date.now(),...pair(uid,peer)),
       stmt(db,dm+`WHERE id=? AND sender=? AND recipient=?
         AND EXISTS(SELECT 1 FROM friends WHERE a=? AND b=?)`,id,uid,peer,...pair(uid,peer))
     ]);
     const row=result[1].results[0];
     requireThat(row,403);
+    if(story!==null)requireThat(row.story_post===story&&row.content===text,409);
     if(result[0].meta.changes)signal(c,'message',uid,peer);
     return c.json({message:format(row)});
   });

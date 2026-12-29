@@ -1,0 +1,178 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {visitor,uuid} from './visitor.mjs';
+import {bindings} from './site-db.mjs';
+
+async function setup(){
+  const env=bindings();
+  const [a,b,c]=await Promise.all(['冬青','夏日','星月'].map(name=>visitor(env).signup(name)));
+  return {a,b,c,db:env.DB.db,guest:visitor(env)};
+}
+async function connect(a,b){
+  const {requestId}=await a.ask('/friends/add',{friendId:b.id});
+  await b.ask('/friends/requests/'+requestId,{action:'accept'});
+}
+const publish=async(a,content='一起开黑吗？')=>(await a.ask('/posts',{content,gameName:'CS2'})).post;
+const list=async player=>(await player.ask('/friends')).stories.items;
+const read=(player,ids,status=200,owner=player.id)=>player.ask('/forum/stories/read',{owner,ids},status,'PUT');
+const detail=(p,id,status=200)=>p.ask('/forum/stories/'+encodeURIComponent(id),undefined,status);
+const reply=(sender,recipient,post)=>({id:uuid(),owner:sender.id,recipientId:recipient.id,content:'配合得太好了！',story:post.id});
+
+test('only confirmed friends see the index and may open or reference fresh stories, with no retroactive delivery',async()=>{
+  const {db,a,b,c,guest}=await setup();
+  const before=await publish(b,'成为好友之前');
+  db.prepare('UPDATE posts SET created=created-1000 WHERE id=?').run(before.id);
+  await a.ask('/connections/'+b.id,{},200,'PUT');
+  await detail(guest,before.id,401);
+  await detail(a,before.id,404);
+  assert.deepEqual(await list(a),[]);
+  await connect(a,b);
+  await connect(b,c);
+  await detail(a,before.id,404);
+  const post=await publish(b),other=await publish(a,'组队出发');
+  await detail(c,other.id,404);
+  const [item]=await list(c);
+  assert.equal(item.id,post.id);
+  assert.deepEqual(Object.keys(item).sort(),['author','created','edited','game','id','recent','seen']);
+  assert.equal((await detail(a,post.id)).post.content,post.content);
+  assert.equal((await list(b)).find(i=>i.id===post.id).seen,1);
+  assert.equal((await list(a)).find(i=>i.id===post.id).seen,0);
+  await read(a,[post.id]);
+  await read(b,[other.id]);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM story_reads').get().n,2);
+  await a.ask('/friends/'+b.id,undefined,200,'DELETE');
+  await detail(a,post.id,404);
+  await a.ask('/messages/send',reply(a,b,post),403);
+  await read(a,[post.id,other.id]);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM story_reads').get().n,0);
+  db.prepare('UPDATE posts SET created=created-1000').run();
+  await connect(b,a);
+  await detail(a,post.id,404);
+  assert.deepEqual((await list(a)).map(i=>i.id),[other.id]);
+  const after=await publish(b,'再次成为好友之后');
+  assert.equal((await detail(a,after.id)).post.id,after.id);
+  await b.ask('/blocks',{peer:a.id});
+  await detail(a,after.id,404);
+  await detail(b,other.id,404);
+  assert.deepEqual(await list(a),[]);
+});
+
+test('private read receipts are account-scoped, idempotent and never acknowledge a later post',async()=>{
+  const {a,b,c,db,guest}=await setup();
+  await connect(a,b);await connect(c,b);
+  const one=await publish(b,'今天第一场');
+  const snapshot=(await list(a)).map(i=>i.id);
+  const two=await publish(b,'第二场');
+  await read(a,snapshot,403,c.id);
+  await read(a,[],400);
+  await read(a,['bogus'],400);
+  await read(a,Array(241).fill(one.id),400);
+  await read(guest,snapshot,401,a.id);
+  await read(a,[...snapshot,...snapshot]);
+  await read(a,snapshot);
+  const own=await list(a);
+  assert.equal(own.find(i=>i.id===one.id).seen,1);
+  assert.equal(own.find(i=>i.id===two.id).seen,0);
+  assert.equal((await list(c)).find(i=>i.id===one.id).seen,0);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM story_reads').get().n,1);
+  assert.equal((await b.ask('/posts/'+one.id)).post.views,0);
+  assert.equal((await detail(c,one.id)).post.views,0);
+  const changed={title:'更新标题',content:'补充比赛结果',tags:[],revision:null};
+  await b.ask('/posts/'+one.id,changed,200,'PUT');
+  const edited=(await list(a)).find(i=>i.id===one.id);
+  assert.equal(edited.seen,1);
+  assert.equal(edited.created,own.find(i=>i.id===one.id).created);
+  assert(edited.edited);
+  assert.equal((await detail(a,one.id)).post.title,changed.title);
+  await a.ask('/posts/'+two.id+'/comments',{content:'一起！'});
+  assert.equal((await list(a)).find(i=>i.id===two.id).recent,1);
+  assert.equal((await list(c)).find(i=>i.id===two.id).recent,0);
+});
+
+test('expiry, hidden posts, suspensions and blocks apply to details, reads and replies, the public post survives expiry',async()=>{
+  const {a,b,db}=await setup();
+  await connect(a,b);
+  const post=await publish(b);
+  const hide=hide=>a.ask('/forum/hidden',{owner:a.id,post:post.id,hide,revision:0},200,'PUT');
+  await hide(true);
+  await detail(a,post.id,404);
+  assert.deepEqual(await list(a),[]);
+  await read(a,[post.id]);
+  await a.ask('/messages/send',reply(a,b,post),403);
+  await hide(false);
+  assert.equal((await list(a))[0].seen,0);
+  db.prepare("INSERT INTO restrictions VALUES(?,'ban',?)").run(b.id,Date.now()+60000);
+  await detail(a,post.id,404);
+  await a.ask('/messages/send',reply(a,b,post),403);
+  assert.deepEqual(await list(a),[]);
+  db.exec('DELETE FROM restrictions');
+  await read(a,[post.id]);
+  const now=Date.now(),hour=3600000;
+  db.prepare('UPDATE friends SET created=?').run(now-100*hour);
+  db.prepare('UPDATE posts SET created=? WHERE id=?').run(now+hour,post.id);
+  await detail(a,post.id,404);
+  db.prepare('UPDATE posts SET created=? WHERE id=?').run(now-72*hour,post.id);
+  db.prepare('UPDATE story_reads SET expires=?').run(now);
+  await detail(a,post.id,404);
+  await read(a,[post.id]);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM story_reads').get().n,0);
+  await a.ask('/messages/send',reply(a,b,post),403);
+  assert.equal((await a.ask('/posts/'+post.id)).post.content,post.content);
+  const fresh=await publish(b,'还差一个队友');
+  await a.ask('/blocks',{peer:b.id});
+  await detail(a,fresh.id,404);
+  await a.ask('/messages/send',reply(a,b,fresh),403);
+});
+
+test('a reply is a private message bound to the author, retry-safe and detached when the source is removed',async()=>{
+  const {a,b,c,db}=await setup();
+  await connect(a,b);await connect(a,c);
+  const post=await publish(b),payload=reply(a,b,post);
+  await a.ask('/messages/send',{...payload,recipientId:c.id},403);
+  await a.ask('/messages/send',{...payload,owner:c.id},403);
+  await a.ask('/messages/send',{...payload,story:'wrong'},400);
+  db.prepare("INSERT INTO restrictions VALUES(?,'mute',?)").run(a.id,Date.now()+60000);
+  await a.ask('/messages/send',payload,423);
+  db.exec('DELETE FROM restrictions');
+  const {message}=await a.ask('/messages/send',payload);
+  assert.deepEqual(message.story,{id:post.id,title:post.title});
+  assert.deepEqual((await a.ask('/messages/send',payload)).message,message);
+  await a.ask('/messages/send',{...payload,content:'误发'},409);
+  const other=await publish(b,'再开一把？');
+  await a.ask('/messages/send',{...payload,story:other.id},409);
+  assert.deepEqual((await b.ask('/messages/'+a.id)).messages,[message]);
+  assert.equal((await list(a)).find(i=>i.id===other.id).recent,1);
+  assert(!(JSON.stringify(await list(a))).includes(payload.content));
+  assert.deepEqual((await c.ask('/messages/'+a.id)).messages,[]);
+  assert.equal((await c.ask('/posts/'+post.id)).post.comments,0);
+  await read(a,[post.id]);
+  await b.ask('/posts/'+post.id,undefined,200,'DELETE');
+  assert.equal(db.prepare('SELECT count(*) n FROM story_reads').get().n,0);
+  const {messages:[kept]}=await b.ask('/messages/'+a.id);
+  assert.equal(kept.content,payload.content);
+  assert.equal(kept.story,undefined);
+  await detail(a,post.id,404);
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+
+test('a busy group has a bounded newest-first tray, and mark-all covers only the visible batch',async()=>{
+  const {a,b,c,db}=await setup();
+  await connect(a,b);
+  db.prepare('UPDATE friends SET created=?').run(Date.now()-500000);
+  const insert=db.prepare(`INSERT INTO posts(id,author,category,game,title,content,images,tags,video,created)
+    VALUES(?,?,'discussion','CS2','一起玩吧','some content','[]','[]','',?)`);
+  const now=Date.now(),ids=Array.from({length:246},()=> 'post:'+uuid());
+  for(const [i,id] of ids.entries())insert.run(id,b.id,now-1000*(i+1));
+  insert.run('post:'+uuid(),c.id,now);
+  const tray=await list(a);
+  assert.deepEqual(tray.map(i=>i.id),ids.slice(0,240));
+  assert(!tray.some(i=>i.recent||i.seen));
+  await read(a,tray.map(i=>i.id));
+  assert.equal(db.prepare('SELECT count(*) AS n FROM story_reads').get().n,240);
+  const later=await publish(b,'刚发布');
+  const refreshed=await list(a);
+  assert.equal(refreshed.length,240);
+  assert.deepEqual(refreshed.filter(i=>!i.seen).map(i=>i.id),[later.id]);
+  await a.ask('/blocks',{peer:b.id});
+  assert.equal(db.prepare('SELECT count(*) AS n FROM story_reads').get().n,0);
+});

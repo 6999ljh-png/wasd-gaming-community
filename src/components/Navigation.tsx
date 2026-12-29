@@ -24,11 +24,13 @@ export function Navigation() {
   const { t, language, setLanguage } = useLanguage();
   const { theme, toggleTheme } = useTheme();
   const { logout } = useUser();
-  const { friends, unread, social, party } = useCommunity();
+  const { friends, unread, social, party, stories } = useCommunity();
   const [menu, setMenu] = useState(false);
   const area = useRef<HTMLDivElement>(null);
   const count = party.invitations.filter(i=>!i.outgoing&&i.expires>Date.now()).length+social.requests.filter(r=>r.incoming).length+friends.reduce((sum, f) => sum + (unread[f.id] || 0),0);
-  const alerts = notes.filter(n => !n.read).length+Number(!!party.current?.alertAt);
+  const storyCount=stories.fresh.length;
+  const storyHint=storyCount?l(storyCount+' 位好友更新了动态',storyCount===1?'1 friend posted':storyCount+' friends posted',storyCount+' 位好友更新了動態'):undefined;
+  const alerts = notes.filter(n => !n.read).length+Number(!!party.current?.alertAt)+Number(storyCount>0);
   useEffect(() => {
     const outside = (e: PointerEvent) => { if (!area.current?.contains(e.target as Node)) setMenu(false); };
     const key = (e: KeyboardEvent) => {
@@ -62,11 +64,12 @@ export function Navigation() {
       <button className="brand" aria-label="WASD" onClick={() => go('home')}><Wordmark /></button>
       <nav>
         {pages.map(({key,title,icon: Icon}) =>
-          <button key={key} aria-label={title} className="nav-item"
+          <button key={key} aria-label={title} aria-description={key==='forum'?storyHint:undefined} className="nav-item"
             aria-current={active === key ? 'page' : undefined}
             onClick={() => visit(key)}>
             <Icon size={18} fill={key === 'home' ? 'currentColor':'none'} />
             <span>{title}</span>
+            {key==='forum'&&storyCount>0&&<i className="story-dot" aria-hidden="true" title={storyHint}/>}
             {key === 'friends' && count > 0 && <b className="bubble">{Math.min(99,count)}</b>}
           </button>)}
       </nav>

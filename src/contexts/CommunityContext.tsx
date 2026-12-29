@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import {useFriendStories,type StoryIndex} from '../hooks/useFriendStories';
 import { storedTicket } from '../utils/duoPrefs';
 import type { Options } from '../hooks/useDuo';
 import { openLive, type Topic } from '../utils/live';
@@ -36,6 +37,7 @@ export type TeamInvitation=Pick<Invitation,'game'|'mode'|'region'|'rules'|'expir
 type Social=Prefs&{requests:FriendRequest[];blocked:Blocked[]};
 interface Community {
   social:Social;
+  stories:ReturnType<typeof useFriendStories>;
   party:Party;
   squad:SquadBrief|null;
   teamInvites:TeamInvitation[];
@@ -83,6 +85,8 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
   const checkRef=useRef<()=>void>(()=>{});
   const refreshParty=useCallback(()=>checkRef.current(),[]);
   const [friends, setFriends] = useState<Friend[]>([]);
+  const stories=useFriendStories(userId,token,friends);
+  const {accept:acceptStories}=stories;
   const [loading, setLoading] = useState(Boolean(token));
   const [loadFailed, setLoadFailed] = useState(false);
   const [unread, setUnread] = useState<Record<string, number>>({});
@@ -98,9 +102,10 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
     if (!token) return;
     const request = ++friendsRequest.current;
     try {
-      const data = await communityApi<Social&{ friends: Friend[] }>(token, '/friends');
+      const data = await communityApi<Social&{ friends: Friend[];stories?:StoryIndex }>(token, '/friends');
       if (request !== friendsRequest.current) return;
       setFriends(data.friends);
+      acceptStories(data.stories);
       setSocial({requests:data.requests||[],blocked:data.blocked||[],presence:data.presence??true,allowRequests:data.allowRequests??true,allowInvites:data.allowInvites??true,
         allowFollows:data.allowFollows??true,rememberTeammates:data.rememberTeammates===true});
       setLoadFailed(false);
@@ -110,7 +115,7 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
     } finally {
       if (request === friendsRequest.current) setLoading(false);
     }
-  }, [token]);
+  }, [token,acceptStories]);
 
   const refreshInbox = useCallback(async () => {
     if (!token) return;
@@ -159,9 +164,16 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
     }, 20_000);
     document.addEventListener('visibilitychange', sync);
     let communityTimer: ReturnType<typeof setTimeout> | undefined;
+    let storyTimer: ReturnType<typeof setTimeout> | undefined;
     const signal = (type: Topic) => {
       if (!active) return;
       if (type === 'match') setMatchVersion(n => n + 1);
+      if (type === 'stories' && !storyTimer && !document.hidden) {
+        storyTimer=setTimeout(()=>{
+          storyTimer=undefined;
+          void refresh();
+        },150);
+      }
       if (type === 'friends') {
         void refresh(); void refreshInbox();
         if(storedTicket(userId))setMatchVersion(n=>n+1);
@@ -236,6 +248,7 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
         // A different device may be in the room. Update its return card
         // without fetching room messages or renewing its heartbeat here.
         if(pending.has('friends')||(pending.has('match')&&!storedTicket(userId)))pending.add('party');
+        if(pending.has('friends'))pending.delete('stories');
         pending.forEach(signal);
         pending.clear();
       },100);
@@ -262,6 +275,7 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
       clearInterval(presenceTimer);
       clearInterval(refreshTimer);
       clearTimeout(communityTimer);
+      clearTimeout(storyTimer);
       document.removeEventListener('visibilitychange', sync);
       clearInterval(updates);
       document.removeEventListener('visibilitychange',check);
@@ -305,7 +319,7 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
     await refresh();
   };
   return <CommunityContext.Provider value={{
-    social,answer,block,privacy,party,refreshParty,squad,teamInvites,
+    social,stories,answer,block,privacy,party,refreshParty,squad,teamInvites,
     friends, loading, loadFailed, refresh, add, remove, unread, openChat, markRead,
     chatWith: friends.find(f => f.id === chatId), matchVersion, messageVersion, connected,
   }}>{children}</CommunityContext.Provider>;

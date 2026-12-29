@@ -37,7 +37,9 @@ import './styles/growth.css';
 import './styles/match-home.css';
 import './styles/open-match.css';
 import './styles/stream.css';
+import './styles/friend-stories.css';
 
+const FriendStoryViewer=lazy(()=>import('./components/FriendStoryViewer'));
 const ForumPage=lazy(()=>import('./components/ForumPage').then(m=>({default:m.ForumPage})));
 const CreatePostDialog=lazy(()=>import('./components/CreatePostDialog').then(m=>({default:m.CreatePostDialog})));
 const GrowthPage=lazy(()=>import('./components/GrowthPage').then(m=>({default:m.GrowthPage})));
@@ -100,6 +102,12 @@ function Dialogs() {
     case 'edit': return <EditProfileDialog/>;
     case 'share': return <ShareProfileDialog/>;
     case 'notifications': return <NotificationsDialog/>;
+    case 'stories': return user?<RouteBoundary fallback={<Sheet title={l('好友动态','Friend stories','好友動態')} onClose={close}>
+      <Blank action={<button className="btn soft" onClick={()=>location.reload()}>{l('重新加载','Reload','重新載入')}</button>}>
+        {l('动态暂时无法载入','Unable to load stories','動態暫時無法載入')}</Blank></Sheet>}>
+      <Suspense fallback={<div className="toast" role="status"><Spinner/>{l('打开动态…','Opening stories…','開啟動態…')}</div>}>
+        <FriendStoryViewer key={user.id}/>
+      </Suspense></RouteBoundary>:null;
     case 'event': return <EventDialog/>;
     case 'add': return <AddFriendDialog open onOpenChange={next => { if (!next) close(); }}/>;
     case 'invite': return user?<InviteDialog/>:null;

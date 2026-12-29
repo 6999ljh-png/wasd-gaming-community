@@ -1,4 +1,5 @@
-import { useEffect,useLayoutEffect,useRef } from 'react';
+import { useStripWheel } from '../hooks/useStripWheel';
+import { useLayoutEffect,useRef } from 'react';
 import { Check, ChevronRight, Gamepad2 } from 'lucide-react';
 import { useHub } from '../contexts/HubContext';
 import { gameTitle } from '../utils/games';
@@ -13,27 +14,7 @@ export function GameStrip({picker}:{picker?:Picker}) {
   const sectionRef=useRef<HTMLElement>(null);
   const stripRef=useRef<HTMLDivElement>(null);
 
-  useEffect(()=>{
-    const section=sectionRef.current, strip=stripRef.current;
-    if (!section || !strip) return;
-    const scrollGames=(event:WheelEvent)=>{
-      if (!event.cancelable || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      const {deltaMode,deltaY,deltaX}=event;
-      if (Math.abs(deltaY)<=Math.abs(deltaX)) return;
-      const end=strip.scrollWidth-strip.clientWidth;
-      // Layout rounds scrollWidth to whole pixels, but scrollLeft may be fractional.
-      const remaining=deltaY>0 ? end-strip.scrollLeft : strip.scrollLeft;
-      if (end<=1 || remaining<=1) return;
-
-      const unit=deltaMode===WheelEvent.DOM_DELTA_PAGE ? strip.clientWidth :
-        deltaMode===WheelEvent.DOM_DELTA_LINE ? 32 : 1;
-      event.preventDefault();
-      strip.scrollLeft+=deltaY*unit;
-    };
-    // React delegates wheel events passively. Only this section needs to cancel page scrolling.
-    section.addEventListener('wheel',scrollGames,{passive:false});
-    return ()=>section.removeEventListener('wheel',scrollGames);
-  },[]);
+  useStripWheel(stripRef,sectionRef);
 
   // Keep a saved choice visible after resizing or loading a player's library.
   // Changing focus or selecting a tile must not scroll the surrounding page.
