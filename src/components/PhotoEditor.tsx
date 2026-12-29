@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState,type PointerEvent} from 'react';
 import {ArrowLeft,ArrowRight,Check,Crop,Grip,ImagePlus,Star,Trash2,X} from 'lucide-react';
 import {useHub} from '../contexts/HubContext';
 import {CommunityError} from '../utils/communityApi';
@@ -84,7 +84,7 @@ export async function commentImage(file:File){
   if(prepared.size>5*MiB)throw Error('size');
   return encode(prepared);
 }
-type Props={images:string[];change:(images:string[])=>void;working:(busy:boolean)=>void;disabled:boolean};
+type Props={images:string[];change:(images:string[],edit?:{from:string;to?:string})=>void;working:(busy:boolean)=>void;disabled:boolean};
 export function PhotoEditor({images,change,working,disabled}:Props){
   const {l,api}=useHub();
   const [selected,pick]=useState(0),[drag,setDrag]=useState<number>(),[target,mark]=useState<number>();
@@ -122,12 +122,17 @@ export function PhotoEditor({images,change,working,disabled}:Props){
     const next=[...images];next.splice(to,0,...next.splice(from,1));change(next);pick(to);
   }
   function remove(n:number){
-    change(images.filter((_,i)=>i!==n));pick(Math.max(0,n-1));warn('');
+    change(images.filter((_,i)=>i!==n),{from:images[n]});
+    pick(n<=index?Math.max(0,index-1):index);warn('');
+  }
+  function photoAt(e:PointerEvent<HTMLButtonElement>){
+    const tile=document.elementFromPoint(e.clientX,e.clientY)?.closest<HTMLElement>('[data-photo]');
+    if(tile&&tile.parentElement===e.currentTarget.closest('.photo-grid'))return Number(tile.dataset.photo);
   }
   function finish(){setDrag(undefined);mark(undefined);}
   const replace=async (file:Blob)=>{
     working(true);
-    try{const next=[...images];next[index]=await send(file);change(next);}finally{working(false);}
+    try{const next=[...images];next[index]=await send(file);change(next,{from:src,to:next[index]});}finally{working(false);}
   };
   return <div className="photo-editor">
     <div className="photo-top">
@@ -141,7 +146,7 @@ export function PhotoEditor({images,change,working,disabled}:Props){
     {!!images.length&&<>
       <div className="photo-grid">
         {images.map((url,i)=><div className={'photo-tile'+(target===i?' target':'')} key={url+i} data-photo={i}
-          onDragOver={e=>{e.preventDefault();mark(i);}} onDrop={e=>{e.preventDefault();if(drag!==undefined)move(drag,i);finish();}}>
+          onDragOver={e=>{e.preventDefault();if(drag!==undefined)mark(i);}} onDrop={e=>{e.preventDefault();if(drag!==undefined)move(drag,i);finish();}}>
           <button type="button" className="photo-select" aria-pressed={i===index} disabled={disabled} draggable
             onDragStart={e=>{e.dataTransfer.setData('text/plain',String(i));setDrag(i);}} onDragEnd={finish} onClick={()=>pick(i)}
             aria-label={l('编辑图片 ','Edit photo ','編輯圖片 ')+(i+1)}>
@@ -151,11 +156,17 @@ export function PhotoEditor({images,change,working,disabled}:Props){
           <button type="button" className="photo-x" disabled={disabled} onClick={()=>remove(i)}
             aria-label={l('移除图片','Remove image','移除圖片')+(i+1)}><X size={14}/></button>
           <button type="button" className="photo-grip" disabled={disabled} aria-label={l('拖动排序 ','Drag to move ','拖曳排序 ')+(i+1)}
-            onPointerDown={e=>{setDrag(i);pick(i);e.currentTarget.setPointerCapture(e.pointerId);}}
-            onPointerMove={e=>{if(drag===undefined)return;
-              const over=document.elementFromPoint(e.clientX,e.clientY)?.closest<HTMLElement>('[data-photo]');
-              if(over)mark(Number(over.dataset.photo));}}
-            onPointerUp={()=>{if(target!==undefined)move(i,target);finish();}} onPointerCancel={finish}>
+            onPointerDown={e=>{
+              if(!e.isPrimary||e.button!==0)return;
+              setDrag(i);pick(i);e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))mark(photoAt(e));}}
+            onPointerUp={e=>{
+              if(!e.currentTarget.hasPointerCapture(e.pointerId))return;
+              const to=photoAt(e);
+              if(to!==undefined)move(i,to);
+              finish();
+            }} onPointerCancel={finish}>
             <Grip size={16}/></button>
         </div>)}
       </div>

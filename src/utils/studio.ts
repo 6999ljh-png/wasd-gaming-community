@@ -32,7 +32,8 @@ export function restore(key:string,defaults:EditorDraft):EditorDraft{
   }catch{return defaults;}
 }
 export function hasContent(d:PostDraft){
-  return !!(d.title||d.content||d.tags||d.videoUrl||d.images.length||d.plan||d.poll?.question||d.poll?.options.some(Boolean)||d.mention);
+  return !!(d.title.trim()||d.content.trim()||d.tags.trim()||d.videoUrl.trim()||d.images.length||d.plan||
+    d.poll?.question.trim()||d.poll?.options.some(v=>v.trim()));
 }
 export function tagsOf(raw:string){
   return [...new Set(raw.split(/[\s,#，、＃]+/).filter(Boolean))];

@@ -8,15 +8,16 @@ import {RuleFields,ruleNames} from './GameRules';
 import {GameIcon} from './ui/portrait';
 import {useLanguage} from '../contexts/LanguageContext';
 
-export function RallyPlan({game,plan,change}:{game:string;plan:Plan;change:(patch:Partial<Plan>)=>void}){
+export function RallyPlan({game,plan,change,schedule}:{game:string;plan:Plan;
+  change:(patch:Partial<Plan>)=>void;schedule:(later:boolean)=>void}){
   const {l}=useHub();
   const {t}=useLanguage();
   const {names}=useDuoLabels();
   const later=plan.starts!==null;
   return <section className="rally-plan">
     <div className="when-bar">
-      <button type="button" aria-pressed={!later} onClick={()=>change({starts:null})}><Timer size={16}/>{l('现在开玩','Play now','現在開玩')}</button>
-      <button type="button" aria-pressed={later} onClick={()=>{if(!later)change({starts:Math.ceil((Date.now()+3600000)/900000)*900000});}}>
+      <button type="button" aria-pressed={!later} onClick={()=>schedule(false)}><Timer size={16}/>{l('现在开玩','Play now','現在開玩')}</button>
+      <button type="button" aria-pressed={later} onClick={()=>schedule(true)}>
         <CalendarDays size={16}/>{l('预约时间','Schedule','預約時間')}</button>
     </div>
     {later&&<label>{l('开玩时间（本地时间，最多 7 天）','Start in local time, up to 7 days ahead','開玩時間（本地時間，最多 7 天）')}

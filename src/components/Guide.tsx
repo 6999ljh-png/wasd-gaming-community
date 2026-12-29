@@ -64,17 +64,24 @@ export function GuideArticle({text,images,zoom}:{text:string;images:string[];zoo
 
 export function GuideTools({field,text,images,change}:{field:RefObject<HTMLTextAreaElement|null>;text:string;images:string[];change:(v:string)=>void}){
   const {l,notify}=useHub();
+  function apply(next:string,start:number,end=start){
+    if(next.length>20000){notify(l('已达到两万字上限。','20,000 character limit.','已達兩萬字上限。'));return;}
+    change(next);
+    requestAnimationFrame(()=>{field.current?.focus();field.current?.setSelectionRange(start,end);});
+  }
+  function template(value:string){
+    apply(value,value.indexOf('\n')+1);
+  }
   function format(prefix:string,example:string,suffix='',block=false){
-    const el=field.current;
-    const a=el?.selectionStart??text.length,b=el?.selectionEnd??a;
+    const el=field.current,b=el?.selectionEnd??text.length;
+    // A divider goes after the selection, never around it.
+    const a=example?(el?.selectionStart??b):b;
     const before=text.slice(0,a),after=text.slice(b),selected=text.slice(a,b)||example;
     const lead=block&&a>0&&!before.endsWith('\n')?'\n':'';
     const tail=block&&!after.startsWith('\n')?'\n':'';
     const next=before+lead+prefix+selected+suffix+tail+after;
-    if(next.length>20000){notify(l('已达到两万字上限。','20,000 character limit.','已達兩萬字上限。'));return;}
-    change(next);
     const start=a+lead.length+prefix.length;
-    requestAnimationFrame(()=>{el?.focus();el?.setSelectionRange(start,start+selected.length);});
+    apply(next,start,start+selected.length);
   }
   const tools=[
     [Heading2,l('章节标题','Heading','章節標題'),'## ',l('章节','Section','章節'),'',true],
@@ -93,7 +100,7 @@ export function GuideTools({field,text,images,change}:{field:RefObject<HTMLTextA
       {tools.map(([Icon,name,prefix,sample,suffix,block])=>
         <button type="button" key={name} title={name} aria-label={name} onClick={()=>format(prefix,sample,suffix,block)}><Icon size={17}/></button>)}
     </div>
-    {!text&&<button type="button" className="text-link" onClick={()=>format('',l(
+    {!text&&<button type="button" className="text-link" onClick={()=>template(l(
       '## 适用版本与目标\n\n## 准备工作\n- 装备或角色\n\n## 操作步骤\n1. 起手\n2. 关键操作\n\n## 常见失误\n> 注意事项',
       '## Version and goal\n\n## Setup\n- Gear or character\n\n## Walkthrough\n1. Opening\n2. Key action\n\n## Common mistakes\n> Tip',
       '## 適用版本與目標\n\n## 準備工作\n- 裝備或角色\n\n## 操作步驟\n1. 起手\n2. 關鍵操作\n\n## 常見失誤\n> 注意事項'))}>

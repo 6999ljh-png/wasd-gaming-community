@@ -1,5 +1,19 @@
 export type Section={kind:'h2'|'h3'|'p'|'quote'|'bullet'|'step'|'code'|'line'|'image';text:string;src?:string;number?:string};
 const figure=/^!\[([^\]]{0,100})\]\((\/media\/[0-9a-f-]{36}\.(?:jpg|png|webp|gif))\)$/;
+// Only rewrite the same standalone attachment syntax used by the renderer.
+// Captions survive removal. Code examples and ordinary links stay untouched.
+export function updateGuidePhoto(text:string,{from,to}:{from:string;to?:string}){
+  if(!text.includes(from))return text;
+  let code=false;
+  return text.split('\n').map(source=>{
+    const line=source.trim();
+    if(line.startsWith('```'))code=!code;
+    const image=!code&&figure.exec(line);
+    if(!image||image[2]!==from)return source;
+    return source.replace(line,()=>to?'!['+image[1]+']('+to+')':image[1]);
+  }).join('\n');
+}
+
 export function sections(text:string,images:string[]):Section[]{
   const result:Section[]=[];
   let code:string[]|null=null,para:string[]=[];
