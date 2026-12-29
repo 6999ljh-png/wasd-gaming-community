@@ -299,6 +299,7 @@ test('topic, game, tag, time, poll search and empty reset survive back navigatio
       gameName:'堡垒之夜',tags:['上分交流']});
     await db.prepare('UPDATE posts SET featured=1,pinned_until=? WHERE id=?').bind(Date.now()+86400000,post.id).run();
     await jump(a,'forum');
+    await btn(a,'探索社区').click();
     const tools=a.locator('.forum-tools'),cards=a.locator('.post-card');
     await expect(tools.locator('.topic-bar')).toContainText('上分交流');
     await expect(cards).toHaveCount(3);await fits(a);await shot(a,'community-hub');
@@ -393,6 +394,7 @@ test('small screens, translated controls and safe guide links fit both color sch
     await expect(btn(s,'Save draft')).toBeInViewport({ratio:1});
     await a.evaluate(()=>{localStorage.setItem('language','zh-TW');location.hash='#/forum';});
     await a.reload();
+    await btn(a,'探索社群').click();
     await expect(btn(a.locator('.forum-quick'),'精選')).toBeVisible();
     await fits(a);
     const other=await write(a);

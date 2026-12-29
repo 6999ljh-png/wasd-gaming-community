@@ -1,3 +1,4 @@
+import {InterestEntry} from './FeedPreferences';
 import {PausedPlayers} from './TeammateFeedback';
 import { useEffect, useState } from 'react';
 import { BellOff, Eye, Flag, Gamepad2, History, ShieldCheck, UserRoundPlus, UserRoundX } from 'lucide-react';
@@ -69,6 +70,7 @@ export function PrivacyPage() {
               else void save(key,!social[key]);
             }}><span/></button>
         </div>)}
+        <InterestEntry/>
       </Panel>
       <PausedPlayers/>
       <Panel className="security-panel">

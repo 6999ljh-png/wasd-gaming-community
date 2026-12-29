@@ -4,6 +4,7 @@ import {shortenUnused} from './drafts.mjs';
 import {mountRallies,rallyInsert,rallyCards} from './rallies.mjs';
 import {pair,visibleTo} from './social.mjs';
 import {mountComments} from './comments.mjs';
+import {learnPost,mountInterests} from './feed-interest.mjs';
 import { indexPost, pageOfPosts } from './post-search.mjs';
 import { publishChecked } from './screen.mjs';
 import { signal } from './live.mjs';
@@ -61,6 +62,7 @@ export function mountForum(app) {
   mountRallies(app);
   mountPolls(app);
   mountDiscovery(app);
+  mountInterests(app);
   app.get('/posts',c=>pageOfPosts(c,selection,post));
   app.get('/forum/counts',async c=>{
     const uid=c.get('user')||'';
@@ -208,6 +210,7 @@ export function mountForum(app) {
         ON CONFLICT(post,player) DO UPDATE SET vote=CASE WHEN vote=excluded.vote THEN 0 ELSE excluded.vote END`,uid,value,key),
       stmt(db,`DELETE FROM notices WHERE target=? AND actor=? AND kind='like' RETURNING recipient`,key,uid),
       stmt(db,notify+`AND EXISTS(SELECT 1 FROM votes WHERE post=? AND player=? AND vote=1) RETURNING recipient`,uid,'like','',Date.now(),key,uid,key,uid),
+      ...learnPost(db,uid,key,'like'),
       stmt(db,articles+'WHERE t.id=?',uid,key)
     ]);
     const item=result.at(-1).results[0];
@@ -226,7 +229,8 @@ export function mountForum(app) {
     const [changed]=await db.batch([
       stmt(db,`INSERT INTO bookmarks(post,player,created) SELECT id,?,? FROM posts WHERE id=?
         ON CONFLICT(player,post) DO UPDATE SET created=0 RETURNING created`,uid,Date.now(),key),
-      stmt(db,'DELETE FROM bookmarks WHERE player=? AND post=? AND created=0',uid,key)
+      stmt(db,'DELETE FROM bookmarks WHERE player=? AND post=? AND created=0',uid,key),
+      ...learnPost(db,uid,key,'save')
     ]);
     requireThat(changed.results.length,404);
     return c.json({isBookmarked:!!changed.results[0].created});

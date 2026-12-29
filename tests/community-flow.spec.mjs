@@ -11,7 +11,8 @@ test('follow, discover, filter and unfollow on mobile without becoming friends',
     const post=await publish(guest);
     await go(a,'forum');
     await expect(a.locator('.feed-sources')).toBeVisible();
-    await btn(a.locator('.feed-sources'),'发现玩家').click();
+    await btn(a.locator('.feed-sources'),'探索社区').click();
+    await btn(a.locator('.stream-explore'),'发现玩家').click();
     const people=a.locator('.people-sheet');
     await expect(people.locator('.person-row')).toContainText('夏日橘子汽水');
     await btn(people,'关注').click();
@@ -20,10 +21,11 @@ test('follow, discover, filter and unfollow on mobile without becoming friends',
     await expect(people.locator('.person-row')).toHaveCount(1);
     await fits(a);await shot(a,'following');
     await btn(people,'关闭').click();
+    await btn(a.locator('.feed-sources'),'探索社区').click();
     await btn(a.locator('.feed-sources'),'关注').click();
     await expect(a.locator('.feed .post-card')).toContainText(post.title);
     await fits(a);await shot(a,'following-feed');
-    await btn(a.locator('.feed-sources'),'推荐').click();
+    await btn(a.locator('.feed-sources'),'为你推荐').click();
     await expect(a.locator('.feed .post-card')).toContainText(post.title);
     await a.locator('.post-card .author-link').first().click();
     await expect(a.locator('.follow-strip')).toContainText('1粉丝');

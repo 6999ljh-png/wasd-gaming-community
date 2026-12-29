@@ -1,3 +1,4 @@
+import {useGameSignal} from '../hooks/useFeedAttention';
 import {Distinctions,ProfilePin} from './ForumTools';
 import {GuideArticle} from './Guide';
 import {sections} from '../utils/guide';
@@ -25,6 +26,7 @@ function hostOf(url:string){
 export function PostDetail() {
   const { posts, front, id, api, loading, user, refresh, setPosts, go, l, language, vote, notify, errorText, busy } = useHub();
   const post = posts.find(p => p.id === id);
+  useGameSignal(post?.userId!==user?.id?post?.gameName:undefined,'read');
   const [editing,edit]=useState<Post>();
   const [posting, setPosting] = useState(false);
   const [remove,setRemove] = useState('');

@@ -1,5 +1,6 @@
 import {activeRallies,rallyCards} from './rallies.mjs';
-import {gameKey,namesForGames} from './game-key.mjs';
+import {feedOrder} from './feed-order.mjs';
+import {namesForGames} from './game-key.mjs';
 import {recruitmentCards,recruitingPosts} from './squads.mjs';
 import { clean, isId, member, requireThat, rows, stmt } from './db.mjs';
 import { visibleTo } from './social.mjs';
@@ -25,7 +26,7 @@ function readCursor(raw) {
   requireThat(raw.length<=340);
   let cursor;
   try{cursor=JSON.parse(decodeURIComponent(atob(raw)));}catch{requireThat(false);}
-  requireThat(Array.isArray(cursor)&&cursor.length===3&&cursor.slice(0,2).every(n=>Number.isSafeInteger(n)&&n>=0)
+  requireThat(Array.isArray(cursor)&&(cursor.length===3||cursor.length===4&&Number.isSafeInteger(cursor[3])&&cursor[3]>=0)&&cursor.slice(0,2).every(n=>Number.isSafeInteger(n)&&n>=0)
     &&typeof cursor[2]==='string'&&cursor[2].length<=64);
   return cursor;
 }
@@ -57,9 +58,9 @@ export async function pageOfPosts(c,selection,format) {
   const {order='recent',category='all',tag,author,game,query,saved,following,recruiting,media='all',period='all',featured,unanswered}=q;
   const limit=Number(q.limit??8),cursor=readCursor(q.cursor);
   requireThat(Number.isInteger(limit)&&limit>=1&&limit<=24);
-  requireThat(['popular','recent','recommended','active','replies'].includes(order)&&['all','team','discussion','guide','highlight'].includes(category));
+  requireThat(['popular','recent','latest','discover','recommended','active','replies'].includes(order)&&['all','team','discussion','guide','highlight'].includes(category));
   requireThat(saved===undefined||saved==='1');
-  const recommended=order==='recommended';
+  const recommended=order==='recommended',suggested=recommended||order==='discover';
   requireThat(following===undefined||following==='1');
   requireThat(recruiting===undefined||recruiting==='1'&&category==='team');
   if(recommended||following||recruiting)member(c);
@@ -86,7 +87,11 @@ export async function pageOfPosts(c,selection,format) {
     filters.push('EXISTS (SELECT 1 FROM follows f WHERE f.player=? AND f.author=t.author)');
     params.push(uid);
   }
-  if(saved){member(c);filters.push('b.player=?');params.push(uid);}
+  if(saved){
+    member(c);
+    filters.push(suggested?'EXISTS(SELECT 1 FROM bookmarks b WHERE b.post=t.id AND b.player=?)':'b.player=?');
+    params.push(uid);
+  }
   if(author!==undefined){requireThat(isId(author));filters.push('t.author=?');params.push(author);}
   if(tag!==undefined){
     const name=clean(tag,80);
@@ -106,37 +111,37 @@ export async function pageOfPosts(c,selection,format) {
   if(query!==undefined)search(query,filters,params);
   const engagement=`((SELECT count(*) FROM votes WHERE post=t.id AND vote=1)+
     2*(SELECT count(*) FROM comments WHERE post=t.id))`;
-  // Rank by a timestamp with bounded boosts. Unlike "now minus age", this
-  // score stays stable between cursor pages, and old posts naturally drop.
-  const interests=recommended?`mine AS MATERIALIZED (
-    SELECT value AS game FROM players me,json_each(me.preferences) WHERE me.id=?
-    UNION SELECT game FROM library WHERE player=?
-  ), favorites AS MATERIALIZED (
-    SELECT author FROM follows WHERE player=?
-  ), `:'';
-  const pinned=saved||query||following?'':author?'t.profile_pin*4000000000000+':'(t.pinned_until>?)*4000000000000+';
-  if(pinned.includes('?'))params.unshift(Date.now());
-  const score=pinned+'('+(recommended?`t.created+3600000*(
-      48*(t.author IN (SELECT author FROM favorites))
-      +24*((${gameKey('t.game')}) IN (SELECT game FROM mine))
-      +min(12,${engagement}))`:order==='popular'?engagement:
-    order==='replies'?'(SELECT count(*) FROM comments WHERE post=t.id)':
-    order==='active'?'max(t.created,coalesce((SELECT max(created) FROM comments WHERE post=t.id),0))':'0')+')';
+
   const time=saved?'b.created':'t.created';
-  if(recommended)params.unshift(uid,uid,uid);
-  if(cursor)params.push(...cursor);
-  const list=await rows(db,`WITH ${interests}ranked AS (
-    SELECT t.id AS key,${score} AS score,${time} AS stamp FROM posts t
-    ${saved?'JOIN bookmarks b ON b.post=t.id':''} WHERE ${filters.join(' AND ')}
-  ), page AS (
+  const timeline=suggested||order==='latest';
+  const now=Date.now(),anchor=Number(q.asOf??now);
+  requireThat(Number.isSafeInteger(anchor)&&anchor>=0);
+  // Browsing back to a timeline may reuse its original cutoff for one day.
+  const at=Math.min(cursor?.[3]??(anchor>now-86400000?anchor:now),now);
+  if(order==='latest'){filters.push('t.created<=?');params.push(at);}
+  let ranking;
+  if(suggested){
+    ranking=await feedOrder(db,recommended?uid:'',at,filters.join(' AND '),params,engagement,!query&&!author&&!saved&&!following);
+  }else{
+    const pinned=saved||query||following||order==='latest'?'':author?'t.profile_pin*4000000000000+':'(t.pinned_until>?)*4000000000000+';
+    if(pinned.includes('?'))params.unshift(at);
+    const score=pinned+'('+(order==='popular'?engagement:order==='replies'?'(SELECT count(*) FROM comments WHERE post=t.id)':
+      order==='active'?'max(t.created,coalesce((SELECT max(created) FROM comments WHERE post=t.id),0))':'0')+')';
+    ranking={sql:`ranked AS (
+      SELECT t.id AS key,${score} AS score,${time} AS stamp,NULL AS reason FROM posts t
+      ${saved?'JOIN bookmarks b ON b.post=t.id':''} WHERE ${filters.join(' AND ')}
+    )`,args:params};
+  }
+  const list=await rows(db,`WITH ${ranking.sql}, page AS (
     SELECT * FROM ranked ${cursor?'WHERE (score,stamp,key)<(?,?,?)':''}
     ORDER BY score DESC,stamp DESC,key DESC LIMIT ?
-  ) SELECT page.score,page.stamp,${selection}
-    JOIN page ON page.key=t.id ORDER BY page.score DESC,page.stamp DESC,t.id DESC`,...params,limit+1,uid);
+  ) SELECT page.score,page.stamp,page.reason AS feed_reason,${selection}
+    JOIN page ON page.key=t.id ORDER BY page.score DESC,page.stamp DESC,t.id DESC`,
+    ...ranking.args,...(cursor?.slice(0,3)||[]),limit+1,uid);
   const more=list.length>limit;
   if(more)list.pop();
   const last=list.at(-1);
-  const next=more?btoa(encodeURIComponent(JSON.stringify([last.score,last.stamp,last.id]))):null;
+  const next=more?btoa(encodeURIComponent(JSON.stringify([last.score,last.stamp,last.id,...(timeline?[at]:[])]))):null;
   // One batched lookup per page, never one per card. Unauthenticated
   // visitors only see the original post.
   const team=uid?list.filter(p=>p.category==='team').map(p=>p.id):[];
@@ -144,9 +149,10 @@ export async function pageOfPosts(c,selection,format) {
   const plans=await rallyCards(db,uid,list.filter(row=>row.planned).map(row=>row.id));
   const posts=list.map(row=>{
     const item=format(row,uid),card=cards.get(row.id);
+    if(suggested)item.reason=row.feed_reason;
     if(plans.has(row.id))item.rally=plans.get(row.id);
     if(card)item.recruitment={members:card.members,capacity:card.capacity};
     return item;
   });
-  return c.json({posts:recruiting?posts.filter(p=>p.recruitment||p.rally?.active&&p.rally.eligible&&p.rally.members<p.rally.capacity):posts,next});
+  return c.json({posts:recruiting?posts.filter(p=>p.recruitment||p.rally?.active&&p.rally.eligible&&p.rally.members<p.rally.capacity):posts,next,...(timeline?{asOf:at}:{})});
 }

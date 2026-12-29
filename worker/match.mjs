@@ -1,3 +1,4 @@
+import {learnMatch} from './feed-interest.mjs';
 import {mountNights} from './match-night.mjs';
 import {rankCode,seatRank} from './duo-ranks.mjs';
 import {alertWatcher,claimPair,gameChoices} from './duo-selection.mjs';
@@ -78,7 +79,7 @@ export function mountMatch(app) {
       commands.push(sql(`DELETE FROM duo_invites WHERE recipient=? AND changes()>0 RETURNING sender`,uid),
         sql(`DELETE FROM squad_invites WHERE recipient=? AND EXISTS (
           SELECT 1 FROM seats WHERE player=? AND ticket=?) RETURNING sender`,uid,uid,ticket),
-        ...sampleStart(db,sample,now));
+        ...sampleStart(db,sample,now),...learnMatch(db,uid,sample,now));
     }
     const switchIndex=commands.length;
     if(action==='watch'){

@@ -5,6 +5,7 @@ import { communityApi } from '../utils/communityApi';
 import { useUser, type UserData } from './UserContext';
 import { useLanguage } from './LanguageContext';
 import { takeReturn } from '../utils/signIn';
+import {useFeedInterests} from '../hooks/useFeedInterests';
 import { games } from '../utils/games';
 
 export type Page = 'home'|'lobby'|'squads'|'forum'|'post'|'game'|'games'|'player'|'personal'|'growth'|'friends'|'leaderboard'|'events'|'bookmarks'|'tag'|'library'|'security'|'privacy'|'admin';
@@ -14,11 +15,11 @@ export type Author = Pick<Player,'id'|'name'|'avatar'|'level'>;
 export type Post = {
   id: string; title: string; content: string; userId: string; author: Author | null; type: string;
   gameName: string; likes: number; dislikes: number; likedBy: string[]; dislikedBy: string[]; views: number;
-  poll?:import('../utils/poll').PollSummary;pinnedUntil?:number;featured?:boolean;profilePinned?:boolean;
+  reason?:string;poll?:import('../utils/poll').PollSummary;pinnedUntil?:number;featured?:boolean;profilePinned?:boolean;
   planned?:boolean;rally?:RallyCard;autoTitle?:boolean;mention?:{id:string;name:string};
   recruitment?:{members:number;capacity:number}; images: string[]; videoUrl?: string; tags: string[]; createdAt: string; editedAt?:string; comments: number; art?: number;
 };
-export type PostPage = { posts:Post[]; next:string|null };
+export type PostPage = { posts:Post[]; next:string|null; asOf?:number };
 export type Activity = {
   id: string; title: string; description: string; game: string; creatorId: string; creator?: Author;
   type: string; startDate: string; endDate?: string; participants: string[]; status: string; maxParticipants: number;
@@ -65,6 +66,7 @@ function useHubState() {
   const api = useCallback(<T,>(path: string, body?: object, method?: string) =>
     communityApi<T>(token, path, body, method), [token]);
 
+  const interests=useFeedInterests(userId,api);
   const refresh = useCallback(async () => {
     const ticket = ++generation.current;
     const current = () => ticket === generation.current;
@@ -237,7 +239,7 @@ function useHubState() {
     });
   }
   const byId = useMemo(() => new Map(players.map(p => [p.id,p])),[players]);
-  return { ...path, authResult, modal, open, close, go, notify, toast, api, member, busy, run, errorText, preferred,
+  return { ...path, interests, authResult, modal, open, close, go, notify, toast, api, member, busy, run, errorText, preferred,
     loading, failed, refresh, front, posts, setPosts, players, byId, events, bookmarks, bookmark, vote, setGame,
     library, notes, setNotes, user:currentUser, setCurrentUser, language, l };
 }

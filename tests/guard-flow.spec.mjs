@@ -145,7 +145,7 @@ test('a deep forum view retains its place after a background refresh',async({pag
   await open(page,env,author,'forum');
   await expect(page.locator('.post-card')).toHaveCount(8);
   await page.evaluate(()=>{
-    history.replaceState({...history.state,feed:{limit:104,order:'recent',category:'all'}},'');
+    history.replaceState({...history.state,feed:{...history.state.feed,limit:104,order:'recent',category:'all'}},'');
   });
   await page.reload();
   await expect(page.locator('.post-card')).toHaveCount(104);
@@ -157,4 +157,14 @@ test('a deep forum view retains its place after a background refresh',async({pag
   await expect(page.locator('.post-card')).toHaveCount(104);
   await button(page,'加载更多').click();
   await expect(page.locator('.post-card')).toHaveCount(112);
+  // The next signed-in account must never inherit this reader's history.
+  await page.evaluate(()=>{
+    const feed={...history.state.feed,owner:'previous-account',source:'following',options:{query:'上个账号的搜索'}};
+    history.replaceState({...history.state,feed},'');
+  });
+  await page.reload();
+  await expect(button(page,'为你推荐')).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('.post-card')).toHaveCount(8);
+  await button(page,'探索社区').click();
+  await expect(page.locator('.forum-tools input[type=search]')).toHaveValue('');
 });

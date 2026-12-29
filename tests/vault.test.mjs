@@ -269,3 +269,22 @@ test('forum restore keeps private ballots, voting deadlines, pins, clips, replie
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sessions').get().n,0);
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
 });
+
+test('feed opt-outs and deliberate choices survive recovery while reading signals and hidden post IDs stay out of backups',async()=>{
+  const {env}=await vaultFixture(),a=visitor(env),b=visitor(env);
+  const {id}=await a.ask('/session/signup',credentials);
+  const friend=await b.ask('/session/signup',{...credentials,email:'feedfriend',name:'Friend'});
+  const {post}=await b.ask('/posts',{content:'小队',gameName:'CS2'});
+  await a.ask('/forum/interests',{owner:id,revision:0,enabled:false,choices:{genshin:-1}},200,{},'PUT');
+  await a.ask('/forum/hidden',{owner:id,revision:1,post:post.id,hide:true},200,{},'PUT');
+  await b.ask('/forum/signals',{owner:friend.id,revision:0,game:'cs2',kind:'read'});
+  const count=(db,t)=>db.prepare('SELECT count(*) AS n FROM '+t).get().n;
+  for(const t of ['feed_signals','feed_hidden'])assert.equal(count(env.DB.db,t),1);
+  await archive(env,'manual','1'.repeat(40));
+  const {key}=await latestArchive(env),target=bindings({empty:true});
+  await restoreEmpty(env,target.DB,key,plan);
+  const stored=target.DB.db.prepare('SELECT * FROM feed_settings WHERE player=?').get(id);
+  assert.equal(stored.enabled,0);
+  assert.deepEqual(JSON.parse(stored.choices),{genshin:-1});
+  for(const t of ['feed_signals','feed_hidden'])assert.equal(count(target.DB.db,t),0);
+});

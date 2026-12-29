@@ -11,7 +11,6 @@ import { registerServiceWorker } from './utils/registerServiceWorker';
 import { gameFor, gameTitle } from './utils/games';
 import { Navigation } from './components/Navigation';
 import { HomePage } from './components/HomePage';
-import { ForumPage } from './components/ForumPage';
 import { GamePage, GamesPage, LibraryPage } from './components/GamePages';
 import { EventsPage, EventDialog } from './components/EventsPage';
 import { SearchDialog, NotificationsDialog } from './components/Discover';
@@ -24,6 +23,8 @@ import { RandomMatchDialog } from './components/RandomMatchDialog';
 import { SecurityReminder } from './components/AccountGuard';
 import { AuthDialog } from './components/AuthDialog';
 import { Blank,Sheet,Spinner } from './components/Surface';
+import './styles/forum.css';
+import './styles/studio.css';
 import './styles/community.css';
 import './styles/hub.css';
 import './styles/sections.css';
@@ -35,7 +36,9 @@ import './styles/social.css';
 import './styles/growth.css';
 import './styles/match-home.css';
 import './styles/open-match.css';
+import './styles/stream.css';
 
+const ForumPage=lazy(()=>import('./components/ForumPage').then(m=>({default:m.ForumPage})));
 const CreatePostDialog=lazy(()=>import('./components/CreatePostDialog').then(m=>({default:m.CreatePostDialog})));
 const GrowthPage=lazy(()=>import('./components/GrowthPage').then(m=>({default:m.GrowthPage})));
 const ModerationPage=lazy(()=>import('./components/ModerationPage').then(m=>({default:m.ModerationPage})));
@@ -111,7 +114,7 @@ function Shell() {
   const { page, id, posts, byId, failed, refresh, l, language, toast, user } = useHub();
   useEffect(() => {
     const game = gameFor(id);
-    const name = page === 'post' ? posts.find(p => p.id === id)?.title : page === 'player' ? byId.get(id)?.name
+    const name = page === 'forum' ? l('社区','Community','社群') : page === 'post' ? posts.find(p => p.id === id)?.title : page === 'player' ? byId.get(id)?.name
       : page === 'game' && game ? gameTitle(game,language) : document.querySelector('main h1')?.textContent;
     document.title = needsReady ? l('匹配成功，等待准备','Duo found · Ready up','配對成功，等待準備')+' · WASD' :
       page === 'home' || !name ? 'WASD · ' + l('随机双排，找游戏队友','Random duos · Find a teammate','隨機雙排，找遊戲隊友') : name + ' · WASD';
@@ -119,7 +122,7 @@ function Shell() {
   },[page,id,language,posts,byId,l,needsReady]);
   return <>
     <Navigation/>
-    <main className={'wrap site-main'+(page==='home'?' match-page':'')}>
+    <main className={'wrap site-main'+(page==='home'?' match-page':page==='forum'?' stream-page':'')}>
       <SecurityReminder/>
       {failed && <div className="load-error" role="alert">
         {l('部分内容加载失败，请检查连接。','Some data could not be loaded. Check your connection.','部分內容載入失敗，請檢查連線。')}

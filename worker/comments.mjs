@@ -1,3 +1,4 @@
+import {learnPost} from './feed-interest.mjs';
 import {collectImages} from './images.mjs';
 import {author,body,clean,first,id,isId,iso,member,ownMedia,rate,requireThat,rows,stmt} from './db.mjs';
 import {pair,visibleTo} from './social.mjs';
@@ -85,6 +86,7 @@ async function add(c){
       FROM recipients WHERE recipient IS NOT NULL AND recipient<>? AND ${visibleTo('recipient')}
       GROUP BY recipient RETURNING recipient`,cid,cid,cid,uid,key,content.slice(0,100),now,cid,uid,uid,uid),
     stmt(db,`SELECT ${view} WHERE t.id=?`,...args(uid),cid),
+    ...learnPost(db,uid,key,'reply',cid),
     ...(image?[
       stmt(db,'UPDATE uploads SET in_comments=1 WHERE path=(SELECT image FROM comments WHERE id=?)',cid),
       stmt(db,'DELETE FROM draft_images WHERE path=(SELECT image FROM comments WHERE id=?)',cid)

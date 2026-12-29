@@ -54,9 +54,10 @@ test.describe('game strip wheel navigation', () => {
   test('a vertical wheel moves the games and hands scrolling back to the page at both ends', async ({page}) => {
     await page.setViewportSize({width:1366,height:640});
     await page.goto('https://wasd.test/#/forum');
+    await page.getByRole('button',{name:'探索社区',exact:true}).click();
     const strip=page.locator('.game-strip');
     await expect(strip.locator('.hub-tile')).toHaveCount(24);
-    await page.getByText('这里还没有帖子。').waitFor();
+    await page.locator('.feed-welcome').waitFor();
     // Keep the shorter community heading clear of the sticky header.
     await page.evaluate(()=>window.scrollTo(0,0));
     const left=()=>strip.evaluate(el=>el.scrollLeft);
@@ -136,6 +137,7 @@ test('each game has its own local icon on the home page and in the catalog', asy
   await expect(page.locator('.match-picker .game-icon img')).toHaveCount(24);
   await page.keyboard.press('Escape');
   await page.locator('nav').getByRole('button',{name:'社区',exact:true}).click();
+  await page.getByRole('button',{name:'探索社区',exact:true}).click();
   await page.locator('.game-section .more').click();
   const catalog = await iconsByTitle('.catalog .game-card');
   expect(Object.fromEntries(catalog)).toEqual(Object.fromEntries(home));

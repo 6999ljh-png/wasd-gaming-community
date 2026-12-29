@@ -1,3 +1,4 @@
+import {useGameSignal} from '../hooks/useFeedAttention';
 import { useEffect, useRef, useState } from 'react';
 import { BookOpen, CalendarDays, CheckCheck, ChevronRight, Search } from 'lucide-react';
 import {useTeam} from '../contexts/DuoContext';
@@ -8,13 +9,14 @@ import { Blank, Sheet, Spinner } from './Surface';
 import { GameIcon, Portrait } from './ui/portrait';
 
 export function SearchDialog() {
-  const { close, go, players, posts, events, language, l } = useHub();
+  const { close, go, players, posts, events, language, l, interests } = useHub();
   const [q,setQ] = useState('');
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => { input.current?.focus(); },[]);
   const needle = q.normalize('NFKC').trim().replace(/^#\s*/,'').toLowerCase();
   const includes = (...values:string[]) => values.some(value => value?.normalize('NFKC').toLowerCase().includes(needle));
   const foundGames = games.filter(g => gameMatches(g,needle));
+  useGameSignal(needle,'search',true);
   const tooManyTerms=!!needle&&new Set(needle.split(/\s+/)).size>8;
   const search=usePostPages(needle&&!tooManyTerms?new URLSearchParams({query:needle}).toString():null,8,250);
   const foundPosts=search.items;
@@ -30,7 +32,7 @@ export function SearchDialog() {
       {!!tags.length && <div className="tag-list">{tags.map(tag => <button key={tag} onClick={() => go('tag',tag)}>#{tag}</button>)}</div>}
       {!!foundGames.length && <><h3>{l('游戏分区','Game hubs','遊戲分區')}</h3>
         <div className="result-games">{foundGames.map(g =>
-          <button key={g.id} onClick={() => go('game',g.id)}><span className="cover"><GameIcon game={g}/></span>
+          <button key={g.id} onClick={() => {interests.note(g.id,'search');go('game',g.id);}}><span className="cover"><GameIcon game={g}/></span>
             <strong>{gameTitle(g,language)}</strong></button>)}</div></>}
       {!!needle && <>
         {!!foundPeople.length && <h3>{l('玩家','Players','玩家')}</h3>}

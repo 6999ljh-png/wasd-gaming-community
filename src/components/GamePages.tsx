@@ -1,12 +1,14 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import {useGameSignal} from '../hooks/useFeedAttention';
+import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react';
 import { BookOpen, Check, ChevronRight, Gamepad2, UsersRound, Plus, SquarePen, Trash2, Zap } from 'lucide-react';
 import { useHub, type LibraryItem } from '../contexts/HubContext';
 import { games, gameFor, gameTitle, genreLabel } from '../utils/games';
 import { GameRankProfile } from './DuoRanks';
 import { GameIcon } from './ui/portrait';
 import { Back, Blank, Panel, Spinner } from './Surface';
-import { PostFeed } from './PostFeed';
 import { Rail } from './CommunityRail';
+
+const PostFeed=lazy(()=>import('./PostFeed').then(m=>({default:m.PostFeed})));
 
 export function GamePicker({ game, onChange, optional = false }: {
   game:string; onChange: (value:string) => void; optional?:boolean;
@@ -25,6 +27,7 @@ export {GameDirectory as GamesPage} from './GameCatalog';
 export function GamePage() {
   const { id, go, library, setGame, open, language, l, busy } = useHub();
   const game = gameFor(id);
+  useGameSignal(game?.id,'hub');
   if (!game) return <Blank action={<Back fallback={() => go('games')}/>}>{l('分区不存在。','Game not found.','分區不存在。')}</Blank>;
   const scope=new URLSearchParams();
   scope.set('game',game.id);
@@ -51,7 +54,7 @@ export function GamePage() {
       <div>
         <div className="section-line"><h2><BookOpen/>{l('分区帖子','Posts','分區貼文')}</h2>
           <button className="more" onClick={() => open('submit',game.id)}><SquarePen/>{l('在这里发帖','New post','在這裡發文')}</button></div>
-        <PostFeed key={game.id} scope={scope.toString()} />
+        <Suspense fallback={<Spinner/>}><PostFeed key={game.id} scope={scope.toString()} /></Suspense>
       </div>
     </div>
     <Rail/>
