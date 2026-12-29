@@ -44,9 +44,17 @@ export async function refreshNews(db,game,now,request=fetch){
   const headers=localized?{Accept:'text/html','Accept-Language':'zh-CN,zh;q=0.9'}:
     {Accept:'application/rss+xml, text/html, application/xml'};
   const timer=setTimeout(()=>controller.abort(),localized?8000:4000);
-  let items=[],outcome='';
+  let items=[],outcome='',retry=lease;
   try{
     const response=await request(feed,{redirect:'manual',signal:controller.signal,headers});
+    // Respect a publisher's refusal or rate limit. Never retry immediately
+    // with different credentials, URLs or request headers.
+    if([401,403,429,503].includes(response.status)){
+      const after=response.headers.get('retry-after')?.trim()||'';
+      const until=/^\d{1,9}$/.test(after)?now+Number(after)*1000:Date.parse(after);
+      if(Number.isFinite(until))retry=Math.max(retry,Math.min(until,now+30*24*hour));
+      if(response.status===401||response.status===403)retry=Math.max(retry,now+24*hour);
+    }
     const text=await readPublisher(response,reason=>{outcome=reason;});
     if(!outcome){
       if(!text.trim())outcome='empty';
@@ -63,7 +71,7 @@ export async function refreshNews(db,game,now,request=fetch){
   // still own this lease, including a late failure after the next refresh.
   if(items.length)await run(db,`UPDATE news_cache SET items=?,refreshed=?,retry=?,outcome='ok'
     WHERE game=? AND retry=?`,JSON.stringify(items),now,now+3*hour,game,lease);
-  else await run(db,'UPDATE news_cache SET outcome=? WHERE game=? AND retry=?',outcome,game,lease);
+  else await run(db,'UPDATE news_cache SET outcome=?,retry=? WHERE game=? AND retry=?',outcome,retry,game,lease);
 }
 
 export function newsPicks(profile){

@@ -64,7 +64,11 @@ test('publisher metadata is dated, de-duplicated, sorted and restricted to the s
   assert.equal(headlines('lol','<script id="__NEXT_DATA__">'+JSON.stringify(riot)+'</script>',now)[0].url,
     'https://www.leagueoflegends.com/zh-tw/news/game-updates/version-24/');
   assert.equal(headlines('fortnite','2026年12月1日</span></span><a class="news" href="/news/season"><h3>New <span>Season</span></h3>',now)[0].title,'New Season');
-  assert.equal(headlines('eggy','<p class="url">https://party.163.com/official/20261009/35180_1316123.html</p><p class="title">新赛季</p>',now)[0].published,Date.UTC(2026,9,9));
+  const update=(folder,date,title)=>`<a class="item-inner" href="https://party.163.com/update/${folder}/35182_1323947.html">
+    <p class="p-tit">${title}</p><div class="time-box"><p>${date}</p></div></a>`;
+  const records=headlines('eggy',update('20261224','12-10','更新公告')+update('20260103','12-29','年末')+
+    update('20260302','02-31','错日')+update('20261224','12-11','错站').replace('party.163.com','elsewhere.test'),now);
+  assert.deepEqual(records.map(i=>[i.title,i.published]),[['更新公告',Date.UTC(2026,11,10)],['年末',Date.UTC(2025,11,29)]]);
   assert.equal(headlines('idv','<a href="//id5.163.com/news/update/20260722/26477_1308605.html"><p><i>公告</i> 更新</p></a>',now)[0].title,'更新');
 });
 
@@ -104,6 +108,27 @@ test('a publisher lease coalesces readers, blocks redirects, preserves last good
   assert.deepEqual(JSON.parse(cache.items),[{url:link+'42',title:'Official',published:now-day}]);
   await refreshNews(DB,'cs2',failed+600001,request);
   assert.equal(reads,2);
+});
+
+test('refused requests and publisher retry dates delay even a popular channel without altering an article',async()=>{
+  const {DB}=bindings();
+  const cache=()=>DB.db.prepare("SELECT * FROM news_cache WHERE game='fortnite'").get();
+  let calls=0;
+  const refusal=async()=>{
+    calls++;
+    return new Response(null,{status:403});
+  };
+  await refreshNews(DB,'fortnite',now,refusal);
+  await refreshNews(DB,'fortnite',now+day-1,refusal);
+  assert.equal(calls,1);
+  assert.equal(cache().retry,now+day);
+  assert.equal(cache().outcome,'http_403');
+  await refreshNews(DB,'fortnite',now+day,async()=>new Response(null,
+    {status:429,headers:{'Retry-After':'7200'}}));
+  assert.equal(cache().retry,now+day+7200000);
+  await refreshNews(DB,'fortnite',now+2*day,async()=>new Response(null,
+    {status:503,headers:{'Retry-After':new Date(now+4*day).toUTCString()}}));
+  assert.equal(cache().retry,now+4*day);
 });
 
 test('publisher failures are bounded, private, and cannot overwrite a newer successful refresh',async()=>{

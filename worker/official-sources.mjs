@@ -14,7 +14,7 @@ export const publishers={
   minecraft:site('Minecraft 官网','https://www.minecraft.net/en-us/articles',
     /^\/en-us\/article\/[a-z0-9-]+\/?$/i,'https://www.minecraft.net/en-us/feeds/community-content/rss'),
   fortnite:site('Epic Games','https://www.fortnite.com/news?lang=zh-CN',/^\/news\/[a-z0-9-]+\/?$/i),
-  eggy:site('网易游戏','https://party.163.com/',/^\/official\/\d{8}\/\d+_\d+\.html$/),
+  eggy:site('网易游戏','https://party.163.com/news/update/',/^\/update\/\d{8}\/\d+_\d+\.html$/),
   idv:site('网易游戏','https://id5.163.com/news/update/',/^\/news\/update\/\d{8}\/\d+_\d+\.html$/),
   genshin:site('HoYoverse','https://genshin.hoyoverse.com/zh-tw/news'),
   honor:site('王者荣耀官网','https://pvp.qq.com/web201706/newsindex.shtml'),
@@ -69,8 +69,20 @@ export function headlines(game,input,now){
     const entries=input.matchAll(/(\d{4})年(\d{1,2})月(\d{1,2})日<\/span><\/span><a [^>]{1,480}?href="([^"]+)"[^>]*><h3[^>]*>([\s\S]{1,1000}?)<\/h3>/g);
     for(const [,year,month,day,href,title] of entries)include(title.split('<div')[0],href,Date.UTC(+year,+month-1,+day));
   }else if(game==='eggy'){
-    for(const [,href,y,m,d,title] of input.matchAll(/<p class="url">(https:\/\/party\.163\.com\/official\/(\d{4})(\d\d)(\d\d)\/[^<]+)<\/p>\s*<p class="title">([^<]+)<\/p>/g))
-      include(title,href,Date.UTC(+y,+m-1,+d));
+    // The URL dates are batch upload dates. The date printed on each card
+    // matches the article itself, including December posts uploaded in January.
+    for(const entry of input.split(/<a\s+class="item-inner"\s+/).slice(1,31)){
+      const block=entry.slice(0,6000).split('</a>')[0];
+      const link=block.match(/^href="((?:https:\/\/party\.163\.com)?\/update\/(\d{4})(\d\d)\d\d\/\d+_\d+\.html)"/);
+      const date=block.match(/<div class="time-box">\s*<p>(\d\d)-(\d\d)<\/p>/);
+      const title=block.match(/<p class="p-tit">([^<]{1,520})<\/p>/)?.[1];
+      if(!date||!link||!title)continue;
+      const month=Number(date[1])-1,day=Number(date[2]);
+      const year=Number(link[2])-(link[3]==='01'&&date[1]==='12'?1:0);
+      const published=Date.UTC(year,month,day);
+      if(month>=0&&month<12&&day>0&&new Date(published).getUTCMonth()===month)
+        include(title,link[1],published);
+    }
   }else if(game==='idv'){
     for(const [,href,y,m,d,title] of input.matchAll(/<a href="(\/\/id5\.163\.com\/news\/update\/(\d{4})(\d\d)(\d\d)\/[^"]+)"[^>]*>\s*<p>(?:<i>[^<]+<\/i>)?([^<]+)<\/p>/g))
       include(title,href,Date.UTC(+y,+m-1,+d));
