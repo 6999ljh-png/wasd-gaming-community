@@ -46,7 +46,7 @@ export async function communityMetrics(c){
       (SELECT count(DISTINCT author) FROM posts WHERE created>=?) AS authors`,start,start,start),
     stmt(c.env.DB,`SELECT game,count(*) AS attempts,count(matched) AS matched,count(confirmed) AS ready
       FROM duo_samples WHERE started>=? AND community=1 GROUP BY game`,start),
-    stmt(c.env.DB,`SELECT game,refreshed FROM news_cache`)
+    stmt(c.env.DB,`SELECT game,refreshed,retry,outcome FROM news_cache`)
   ]);
   const blank=()=>Object.fromEntries([...actions,'attempts','matched','ready'].map(k=>[k,0]));
   const total=blank(),bySource=Object.fromEntries(sources.map(k=>[k,blank()]));
@@ -64,8 +64,13 @@ export async function communityMetrics(c){
       total[field]+=row[field];game(row.game)[field]+=row[field];
     }
   }
-  const channels=games.map(game=>({game,automatic:!!publishers[game].feed,
-    refreshed:updates.results.find(row=>row.game===game)?.refreshed||0}));
+  const channels=games.map(game=>{
+    const saved=updates.results.find(row=>row.game===game);
+    const {refreshed=0,retry=0,outcome=''}=saved||{};
+    const status=outcome==='pending'&&retry-600000<now-60000?'interrupted':outcome;
+    return {game,automatic:!!publishers[game].feed,refreshed,retry,
+      status:status||(refreshed?'ok':retry?'unknown':'')};
+  });
   const feeds=channels.filter(row=>row.refreshed>=now-24*hour).length;
   return c.json({days,now,start,total,actual:actual.results[0],cache:{feeds,channels},bySource,
     games:[...byGame.values()].sort((a,b)=>(b.shown+b.news)-(a.shown+a.news)||b.attempts-a.attempts)});

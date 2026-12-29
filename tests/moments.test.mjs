@@ -99,9 +99,52 @@ test('a publisher lease coalesces readers, blocks redirects, preserves last good
   assert.equal(reads,1);
   const cache=db.prepare('SELECT * FROM news_cache').get();
   assert.equal(cache.refreshed,now);
+  assert.equal(cache.outcome,'http_503');
+  assert.equal(cache.retry,failed+600000);
   assert.deepEqual(JSON.parse(cache.items),[{url:link+'42',title:'Official',published:now-day}]);
   await refreshNews(DB,'cs2',failed+600001,request);
   assert.equal(reads,2);
+});
+
+test('publisher failures are bounded, private, and cannot overwrite a newer successful refresh',async()=>{
+  const {env,db,admin,guest}=await site();
+  const time=Date.now();
+  const cases=[
+    ['cs2','network',()=>{throw Error('private error detail');}],
+    ['dota2','empty',()=>new Response('')],
+    ['ow2','format',()=>new Response('no article content')],
+    ['itt','size',()=>new Response(new Uint8Array(1024*1024+1))],
+    ['valorant','timeout',()=>{throw new DOMException('private error detail','TimeoutError');}],
+    ['eggy','http_307',(_,options)=>{
+      assert.equal(options.headers['Accept-Language'],'zh-CN,zh;q=0.9');
+      return Response.redirect('https://elsewhere.test/',307);
+    }]
+  ];
+  for(const [game,,fn] of cases)await refreshNews(env.DB,game,time,fn);
+  let resume;
+  const blocked=new Promise(resolve=>{resume=resolve;});
+  const older=refreshNews(env.DB,'apex',time,()=>blocked);
+  const rows=(await admin.ask(report)).cache.channels;
+  for(const [game,status] of cases){
+    const row=rows.find(r=>r.game===game);
+    assert.equal(row.status,status);
+    assert.equal(row.retry,time+600000);
+    assert.equal(row.refreshed,0);
+  }
+  assert.equal(rows.find(r=>r.game==='apex').status,'pending');
+  assert.ok(!JSON.stringify(rows).includes('private error detail'));
+  assert.ok(!JSON.stringify(db.prepare('SELECT * FROM news_cache').all()).includes('private error detail'));
+  const channel=(await guest.ask('/forum/news?game=eggy')).channels[0];
+  assert.deepEqual(Object.keys(channel).sort(),['archived','game','items','refreshed']);
+  const later=time+600001;
+  await refreshNews(env.DB,'apex',later,async()=>new Response(steam('Official update',
+    'https://store.steampowered.com/news/app/1172470/view/55',time-100)));
+  resume(new Response(null,{status:502}));
+  await older;
+  const active=db.prepare("SELECT * FROM news_cache WHERE game='apex'").get();
+  assert.equal(active.outcome,'ok');
+  assert.equal(active.retry,later+3*3600000);
+  assert.equal(JSON.parse(active.items)[0].title,'Official update');
 });
 
 test('the API ranks by the signed-in profile only, excludes reduced games and keeps old issues in the archive',async()=>{

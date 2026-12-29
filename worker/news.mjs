@@ -9,8 +9,9 @@ const directory=games.map(game=>{
   return {game,label,url,automatic:!!feed};
 });
 
-export async function readPublisher(response){
+export async function readPublisher(response,report=()=>{}){
   if(!response.ok||!response.body||Number(response.headers.get('content-length'))>limit){
+    report(!response.ok?'http_'+response.status:!response.body?'empty':'size');
     await response.body?.cancel();
     return '';
   }
@@ -20,7 +21,7 @@ export async function readPublisher(response){
     const {value,done}=await reader.read();
     if(done)break;
     size+=value.byteLength;
-    if(size>limit){await reader.cancel();return '';}
+    if(size>limit){report('size');await reader.cancel();return '';}
     chunks.push(value);
   }
   const bytes=new Uint8Array(size);
@@ -35,18 +36,34 @@ export async function refreshNews(db,game,now,request=fetch){
   const feed=publishers[game]?.feed;
   if(!feed)return;
   const lease=now+600000;
-  const reserved=await first(db,`INSERT INTO news_cache(game,retry) VALUES(?,?)
-    ON CONFLICT(game) DO UPDATE SET retry=excluded.retry WHERE retry<=? RETURNING game`,game,lease,now);
+  const reserved=await first(db,`INSERT INTO news_cache(game,retry,outcome) VALUES(?,?,'pending')
+    ON CONFLICT(game) DO UPDATE SET retry=excluded.retry,outcome='pending' WHERE retry<=? RETURNING game`,game,lease,now);
   if(!reserved)return;
   const controller=new AbortController();
-  const timer=setTimeout(()=>controller.abort(),4000);
+  const localized=game==='fortnite'||game==='eggy';
+  const headers=localized?{Accept:'text/html','Accept-Language':'zh-CN,zh;q=0.9'}:
+    {Accept:'application/rss+xml, text/html, application/xml'};
+  const timer=setTimeout(()=>controller.abort(),localized?8000:4000);
+  let items=[],outcome='';
   try{
-    const response=await request(feed,{redirect:'manual',signal:controller.signal,
-      headers:{Accept:'application/rss+xml, text/html, application/xml'}});
-    const items=headlines(game,await readPublisher(response),now);
-    if(items.length)await run(db,`UPDATE news_cache SET items=?,refreshed=?,retry=?
-      WHERE game=? AND retry=?`,JSON.stringify(items),now,now+3*hour,game,lease);
+    const response=await request(feed,{redirect:'manual',signal:controller.signal,headers});
+    const text=await readPublisher(response,reason=>{outcome=reason;});
+    if(!outcome){
+      if(!text.trim())outcome='empty';
+      else{
+        outcome='format';
+        items=headlines(game,text,now);
+      }
+    }
+  }catch(error){
+    if(controller.signal.aborted||error?.name==='TimeoutError')outcome='timeout';
+    else if(!outcome)outcome='network';
   }finally{clearTimeout(timer);}
+  // Do not log upstream response bodies or exceptions. Both updates must
+  // still own this lease, including a late failure after the next refresh.
+  if(items.length)await run(db,`UPDATE news_cache SET items=?,refreshed=?,retry=?,outcome='ok'
+    WHERE game=? AND retry=?`,JSON.stringify(items),now,now+3*hour,game,lease);
+  else await run(db,'UPDATE news_cache SET outcome=? WHERE game=? AND retry=?',outcome,game,lease);
 }
 
 export function newsPicks(profile){
@@ -62,7 +79,7 @@ export function mountNews(app){
     requireThat(!game||games.includes(game));
     const profile=uid&&!game?(await interestProfile(db,uid,now)).state:null;
     const chosen=game?[game]:newsPicks(profile);
-    const cache=await rows(db,`SELECT * FROM news_cache WHERE game IN (SELECT value FROM json_each(?))`,JSON.stringify(chosen));
+    const cache=await rows(db,`SELECT game,items,refreshed,retry FROM news_cache WHERE game IN (SELECT value FROM json_each(?))`,JSON.stringify(chosen));
     const channels=chosen.map(key=>{
       const saved=cache.find(row=>row.game===key);
       const refreshed=saved?.refreshed||0;

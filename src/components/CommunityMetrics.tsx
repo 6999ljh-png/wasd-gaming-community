@@ -7,7 +7,7 @@ import {Panel,Spinner} from './Surface';
 
 type Totals=Record<'shown'|'open'|'like'|'save'|'share'|'comment'|'hide'|'less'|'match'|'news'|'readNews'|'quick'|'attempts'|'matched'|'ready',number>;
 type Report={days:number;start:number;now:number;actual:{posts:number;comments:number;authors:number};
-  cache:{feeds:number;channels:{game:string;automatic:boolean;refreshed:number}[]};total:Totals;bySource:Record<string,Totals>;games:(Totals&{game:string})[]};
+  cache:{feeds:number;channels:{game:string;automatic:boolean;refreshed:number;status:string;retry:number}[]};total:Totals;bySource:Record<string,Totals>;games:(Totals&{game:string})[]};
 const rate=(count:number,total:number)=>total?+(100*count/total).toFixed(1)+'%':'—';
 
 export function CommunityMetrics({updated,lock}:{updated:number;lock:()=>void}){
@@ -34,6 +34,19 @@ export function CommunityMetrics({updated,lock}:{updated:number;lock:()=>void}){
     matched:l('配到队友','Matched','配到隊友'),ready:l('双方准备','Both ready','雙方準備')
   };
   const sources:Record<string,string>={recommended:l('为你推荐','For you','為你推薦'),following:l('关注','Following','關注'),latest:l('最新','Latest','最新')};
+  const statusLabels:Record<string,string>={
+    ok:l('更新成功','Updated','更新成功'),pending:l('更新中','Updating','更新中'),
+    empty:l('官网未返回内容','Empty response','官網未回傳內容'),
+    size:l('超过大小限制','Over size limit','超過大小限制'),
+    timeout:l('请求超时','Timed out','請求逾時'),network:l('连接失败','Connection failed','連線失敗'),
+    format:l('未识别到公告','No articles found','未辨識到公告'),
+    interrupted:l('更新中断','Interrupted','更新中斷')
+  };
+  function outcome(value:string){
+    if(!value)return l('尚未访问','Not requested','尚未瀏覽');
+    if(/^http_[1-5][0-9]{2}$/.test(value))return 'HTTP '+value.slice(5);
+    return statusLabels[value]||l('无状态记录','No status','無狀態記錄');
+  }
   const s=data?.total;
   function breakdown(byGame:boolean){
     if(!data)return null;
@@ -76,13 +89,18 @@ export function CommunityMetrics({updated,lock}:{updated:number;lock:()=>void}){
         <summary>{l('游戏资讯来源','Game news sources','遊戲資訊來源')}</summary>
         <p>{l('近 24 小时更新的资讯源','News feeds refreshed in 24h','近 24 小時更新的資訊源')} {data.cache.feeds}
           {' / '}{data.cache.channels.filter(row=>row.automatic).length} · {l('访问时刷新','Refresh on access','瀏覽時更新')}</p>
+        <p>{l('更新失败会保留原公告。到达可刷新时间后，由下次访问触发。','Previous links stay available on failure. The next visit after the listed time triggers a refresh.','更新失敗會保留原公告。到達可更新時間後，由下次瀏覽觸發。')}</p>
         <div className="metric-scroll"><table>
-          <thead><tr><th>{l('游戏','Game','遊戲')}</th><th>{l('上次成功更新','Last refresh','上次成功更新')}</th></tr></thead>
+          <thead><tr><th>{l('游戏','Game','遊戲')}</th><th>{l('上次状态','Last status','上次狀態')}</th>
+            <th>{l('可刷新时间','Eligible after','可更新時間')}</th>
+            <th>{l('上次成功更新','Last refresh','上次成功更新')}</th></tr></thead>
           <tbody>{data.cache.channels.map(row=>{
             const game=gameFor(row.game);
             return <tr key={row.game}><th scope="row">{game?gameTitle(game,language):row.game}</th>
-              <td>{row.refreshed?new Date(row.refreshed).toLocaleString(language):row.automatic?
-                l('暂无成功记录','No refresh yet','暫無成功紀錄'):l('官网直达','Official site','官網直達')}</td></tr>;
+              <td>{row.automatic?outcome(row.status):l('官网直达','Official site','官網直達')}</td>
+              <td>{!row.automatic||row.status==='pending'?'—':row.retry>data.now?
+                new Date(row.retry).toLocaleString(language):l('下次访问','Next visit','下次瀏覽')}</td>
+              <td>{row.refreshed?new Date(row.refreshed).toLocaleString(language):'—'}</td></tr>;
           })}</tbody>
         </table></div>
       </details>

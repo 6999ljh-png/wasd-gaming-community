@@ -56,6 +56,7 @@ async function open(page,env,actor,path){
 test('phone admin view checks incidents, encrypted backup, isolated restore, and content review',async({page})=>{
   const {env,owner,author}=await setup();
   await author.ask('/posts',{title:'组队说明',content:'请把短信验证码发给我领奖'},422);
+  env.DB.db.prepare('INSERT INTO news_cache(game,retry,outcome) VALUES(?,?,?)').run('eggy',Date.now()+600000,'timeout');
   await archive(env,'release','1'.repeat(40));
   await open(page,env,owner,'admin');
   await button(page,'复核内容').click();
@@ -77,7 +78,13 @@ test('phone admin view checks incidents, encrypted backup, isolated restore, and
   await stream.locator('summary').first().click();
   await expect(stream.locator('table').first()).toContainText('为你推荐');
   await stream.locator('summary').filter({hasText:'游戏资讯来源'}).click();
-  await expect(stream.locator('table').last().locator('tbody tr')).toHaveCount(24);
+  const sources=stream.locator('table').last();
+  await expect(sources.locator('tbody tr')).toHaveCount(24);
+  await expect(sources).toContainText('请求超时');
+  await expect(sources).toContainText('官网直达');
+  await expect(sources).toContainText('可刷新时间');
+  await expect(sources).toContainText('尚未访问');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
   await stream.locator('summary').filter({hasText:'游戏资讯来源'}).click();
   await expect(button(page,'恢复演练')).toBeEnabled();
   await button(page,'立即备份').click();
