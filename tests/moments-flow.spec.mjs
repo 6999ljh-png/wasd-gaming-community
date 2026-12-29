@@ -139,8 +139,19 @@ test('news is sourced, account-specific, dismissible and never injected into fol
     await btn(a,'游戏资讯').click();
     const sheet=a.locator('.news-sheet');
     await expect(sheet.locator('option')).toHaveCount(25);
-    await sheet.locator('select').selectOption('genshin');
-    await expect(sheet.locator('a').first()).toHaveAttribute('href','https://genshin.hoyoverse.com/zh-tw/news');
+    for(const [game,article] of [
+      ['genshin',/^https:\/\/genshin\.hoyoverse\.com\/zh-tw\/news\/detail\/\d+$/],
+      ['fortnite',/^https:\/\/dev\.epicgames\.com\/documentation\/fortnite\/\d+-\d+-fortnite-ecosystem-updates-and-release-notes$/],
+      ['honor',/^https:\/\/pvp\.qq\.com\/gicp\/news\/651\/\d+\.html$/],
+      ['spatula',/^https:\/\/jcc\.qq\.com\/#\/news\/\d+$/],
+      ['peace',/^https:\/\/gp\.qq\.com\/gicp\/news\/1134\/\d+\.html$/]
+    ]){
+      await sheet.locator('select').selectOption(game);
+      await expect(sheet.locator('.news-row').first()).toHaveAttribute('href',article);
+      await expect(sheet.locator('.news-row time')).toHaveCount(3);
+      await expect(sheet.locator('.news-source a')).toHaveCount(1);
+      await fits(a);
+    }
     await sheet.locator('select').selectOption('cs2');
     await expect(sheet.locator('.news-row')).toHaveCount(3);
     await expect(sheet.locator('time').first()).toHaveText(/^\d{4}-\d{2}-\d{2}$/);
@@ -276,5 +287,32 @@ test('the next user selection wins over previous guide, emoji and poll edits bef
       return {template,emoji,poll};
     });
     expect(result).toEqual({template:true,emoji:true,poll:true});
+  });
+});
+
+test('news replaces a cold snapshot without a second click and cancels checks when changing games',async({browser})=>{
+  await localParty(browser,async({a})=>{
+    await community(a);
+    await btn(a,'游戏资讯').click();
+    const sheet=a.locator('.news-sheet');
+    const reads={genshin:0,peace:0};
+    await a.route('**/api/1/forum/news?game=*',async route=>{
+      const game=new URL(route.request().url()).searchParams.get('game');
+      if(!Object.hasOwn(reads,game))return route.fallback();
+      const updating=++reads[game]===1;
+      const url=game==='genshin'?'https://genshin.hoyoverse.com/zh-tw/news/detail/168522':'https://gp.qq.com/gicp/news/1134/18985095.html';
+      const items=[{url,title:updating?'已有快讯':'原神新增快讯',published:Date.UTC(2026,11,28,16,5)}];
+      await route.fulfill({json:{directory:[{game,label:'Official',url,utcOffset:8,automatic:true}],
+        channels:[{game,items,archived:updating,refreshed:updating?0:Date.now()}],personalized:false,updating,nextCheckMs:10800000}});
+    });
+    await sheet.locator('select').selectOption('peace');
+    await expect(sheet.locator('.news-row')).toContainText('已有快讯');
+    await sheet.locator('select').selectOption('genshin');
+    await expect(sheet.locator('.news-row')).toHaveAttribute('href',/genshin\.hoyoverse/);
+    await expect(sheet.locator('.news-row em')).toHaveText('上次收录');
+    await expect(sheet.locator('.news-row')).toContainText('原神新增快讯',{timeout:9000});
+    await expect(sheet.locator('.news-row time')).toHaveText('2026-12-29');
+    await expect(sheet.locator('.news-row em')).toHaveCount(0);
+    expect(reads).toEqual({genshin:2,peace:1});
   });
 });

@@ -81,7 +81,8 @@ test('phone admin view checks incidents, encrypted backup, isolated restore, and
   const sources=stream.locator('table').last();
   await expect(sources.locator('tbody tr')).toHaveCount(24);
   await expect(sources).toContainText('请求超时');
-  await expect(sources).toContainText('官网直达');
+  await expect(sources).not.toContainText('官网直达');
+  await expect(stream).toContainText('/ 24 · 访问时刷新');
   await expect(sources).toContainText('可刷新时间');
   await expect(sources).toContainText('尚未访问');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);

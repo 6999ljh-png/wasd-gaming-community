@@ -1,12 +1,13 @@
 import {first,games,requireThat,rows,run} from './db.mjs';
 import {interestProfile} from './feed-interest.mjs';
-import {headlines,publishers} from './official-sources.mjs';
+import {honorArticles} from './game-announcements.mjs';
+import {headlines,newsCacheKey,publishers} from './official-sources.mjs';
 import baseline from './news-baseline.json' with {type:'json'};
 
 const hour=3600000,limit=1024*1024;
 const directory=games.map(game=>{
-  const {label,url,feed}=publishers[game];
-  return {game,label,url,automatic:!!feed};
+  const {label,url,home,feed,utcOffset}=publishers[game];
+  return {game,label,url:home||url,automatic:!!feed,utcOffset};
 });
 
 export async function readPublisher(response,report=()=>{}){
@@ -27,7 +28,14 @@ export async function readPublisher(response,report=()=>{}){
   const bytes=new Uint8Array(size);
   let at=0;
   for(const chunk of chunks){bytes.set(chunk,at);at+=chunk.byteLength;}
-  return new TextDecoder(bytes[0]===255&&bytes[1]===254||bytes[1]===0&&bytes[3]===0?'utf-16le':'utf-8').decode(bytes);
+  if((bytes[0]===255&&bytes[1]===254)||(bytes[1]===0&&bytes[3]===0))
+    return new TextDecoder('utf-16le').decode(bytes);
+  // Tencent serves some GBK pages with only an inline charset declaration.
+  const header=response.headers.get('content-type')||'';
+  const prefix=new TextDecoder().decode(bytes.subarray(0,1024));
+  const legacy=/charset\s*=\s*["']?(?:gbk|gb2312|gb18030)\b/i;
+  const gb=legacy.test(header)||(/<meta\b/i.test(prefix)&&legacy.test(prefix));
+  return new TextDecoder(gb?'gb18030':'utf-8').decode(bytes);
 }
 
 // The lease is shared by all members and guests. A failed fetch leaves the
@@ -35,18 +43,23 @@ export async function readPublisher(response,report=()=>{}){
 export async function refreshNews(db,game,now,request=fetch){
   const feed=publishers[game]?.feed;
   if(!feed)return;
-  const lease=now+600000;
+  const key=newsCacheKey(game),lease=now+600000;
   const reserved=await first(db,`INSERT INTO news_cache(game,retry,outcome) VALUES(?,?,'pending')
-    ON CONFLICT(game) DO UPDATE SET retry=excluded.retry,outcome='pending' WHERE retry<=? RETURNING game`,game,lease,now);
+    ON CONFLICT(game) DO UPDATE SET retry=excluded.retry,outcome='pending' WHERE retry<=? RETURNING game`,key,lease,now);
   if(!reserved)return;
   const controller=new AbortController();
-  const localized=game==='fortnite'||game==='eggy';
-  const headers=localized?{Accept:'text/html','Accept-Language':'zh-CN,zh;q=0.9'}:
-    {Accept:'application/rss+xml, text/html, application/xml'};
-  const timer=setTimeout(()=>controller.abort(),localized?8000:4000);
+  const json=game==='genshin'||game==='spatula';
+  const headers=game==='eggy'?{Accept:'text/html','Accept-Language':'zh-CN,zh;q=0.9'}:
+    {Accept:json?'application/json':'application/rss+xml, text/html, application/xml'};
+  const timeout=game==='honor'?18000:json||['eggy','fortnite','peace'].includes(game)?8000:4000;
+  const timer=setTimeout(()=>controller.abort(),timeout);
   let items=[],outcome='',retry=lease;
-  try{
-    const response=await request(feed,{redirect:'manual',signal:controller.signal,headers});
+  async function read(url,detail=false){
+    const response=await request(url,{redirect:'manual',signal:controller.signal,headers});
+    if(detail&&[404,410].includes(response.status)){
+      await response.body?.cancel();
+      return '';
+    }
     // Respect a publisher's refusal or rate limit. Never retry immediately
     // with different credentials, URLs or request headers.
     if([401,403,429,503].includes(response.status)){
@@ -56,12 +69,24 @@ export async function refreshNews(db,game,now,request=fetch){
       if(response.status===401||response.status===403)retry=Math.max(retry,now+24*hour);
     }
     const text=await readPublisher(response,reason=>{outcome=reason;});
+    if(!outcome&&!text.trim())outcome='empty';
+    return text;
+  }
+  try{
+    const text=await read(feed);
     if(!outcome){
-      if(!text.trim())outcome='empty';
-      else{
-        outcome='format';
-        items=headlines(game,text,now);
-      }
+      if(game==='honor'){
+        // One shared deadline. Stop at the first refusal or transport
+        // failure, preserving the last complete batch and Retry-After.
+        const verified=[];
+        for(const url of honorArticles(text)){
+          const detail=await read(url,true);
+          if(outcome)break;
+          verified.push(...headlines(game,detail,now,url));
+        }
+        if(!outcome)items=verified.sort((a,b)=>b.published-a.published);
+      }else items=headlines(game,text,now);
+      if(!items.length&&!outcome)outcome='format';
     }
   }catch(error){
     if(controller.signal.aborted||error?.name==='TimeoutError')outcome='timeout';
@@ -70,8 +95,8 @@ export async function refreshNews(db,game,now,request=fetch){
   // Do not log upstream response bodies or exceptions. Both updates must
   // still own this lease, including a late failure after the next refresh.
   if(items.length)await run(db,`UPDATE news_cache SET items=?,refreshed=?,retry=?,outcome='ok'
-    WHERE game=? AND retry=?`,JSON.stringify(items),now,now+3*hour,game,lease);
-  else await run(db,'UPDATE news_cache SET outcome=?,retry=? WHERE game=? AND retry=?',outcome,retry,game,lease);
+    WHERE game=? AND retry=?`,JSON.stringify(items),now,now+3*hour,key,lease);
+  else await run(db,'UPDATE news_cache SET outcome=?,retry=? WHERE game=? AND retry=?',outcome,retry,key,lease);
 }
 
 export function newsPicks(profile){
@@ -87,9 +112,10 @@ export function mountNews(app){
     requireThat(!game||games.includes(game));
     const profile=uid&&!game?(await interestProfile(db,uid,now)).state:null;
     const chosen=game?[game]:newsPicks(profile);
-    const cache=await rows(db,`SELECT game,items,refreshed,retry FROM news_cache WHERE game IN (SELECT value FROM json_each(?))`,JSON.stringify(chosen));
+    const cache=await rows(db,`SELECT game,items,refreshed,retry,outcome FROM news_cache WHERE game IN (SELECT value FROM json_each(?))`,JSON.stringify(chosen.map(newsCacheKey)));
+    const lookup=key=>cache.find(row=>row.game===newsCacheKey(key));
     const channels=chosen.map(key=>{
-      const saved=cache.find(row=>row.game===key);
+      const saved=lookup(key);
       const refreshed=saved?.refreshed||0;
       const archived=refreshed<now-24*hour;
       const items=refreshed?JSON.parse(saved.items):baseline[key]||[];
@@ -100,10 +126,18 @@ export function mountNews(app){
     // can use dated, checked publisher links packaged with this release.
     let ctx;
     try{ctx=c.executionCtx;}catch{/* Pure API tests do not have a Worker context. */}
+    let updating=false,nextCheckMs=3*hour;
     if(ctx)for(const key of chosen){
-      if(publishers[key].feed&&(cache.find(row=>row.game===key)?.retry||0)<=now)
+      if(!publishers[key].feed)continue;
+      const {retry=0,outcome}=lookup(key)||{};
+      if(retry<=now){
+        updating=true;
         ctx.waitUntil(refreshNews(db,key,now).catch(()=>{}));
+      }else{
+        if(outcome==='pending'&&retry-600000>now-25000)updating=true;
+        nextCheckMs=Math.min(nextCheckMs,retry-now);
+      }
     }
-    return c.json({directory,channels,personalized:!!profile?.enabled&&profile.interests.length>0});
+    return c.json({directory,channels,updating,nextCheckMs,personalized:!!profile?.enabled&&profile.interests.length>0});
   });
 }

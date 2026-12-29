@@ -1,3 +1,4 @@
+import {announcements} from './game-announcements.mjs';
 // Both the fetch targets and the public article routes come from this list.
 // Never follow publisher redirects or reuse a URL provided by a client.
 const steam={cs2:730,apex:1172470,ow2:2357570,dota2:570,delta:2507950,naraka:1203220,
@@ -13,14 +14,25 @@ export const publishers={
   rift:site('Riot Games','https://wildrift.leagueoflegends.com/zh-tw/news/game-updates/',riot),
   minecraft:site('Minecraft 官网','https://www.minecraft.net/en-us/articles',
     /^\/en-us\/article\/[a-z0-9-]+\/?$/i,'https://www.minecraft.net/en-us/feeds/community-content/rss'),
-  fortnite:site('Epic Games','https://www.fortnite.com/news?lang=zh-CN',/^\/news\/[a-z0-9-]+\/?$/i),
+  fortnite:{...site('Epic Games','https://dev.epicgames.com/documentation/fortnite/whats-new-in-unreal-editor-for-fortnite',
+    /^\/documentation\/fortnite\/\d{2,3}-\d\d-fortnite-ecosystem-updates-and-release-notes\/?$/),
+    home:'https://www.fortnite.com/news?lang=zh-CN',cacheKey:'fortnite:epic-releases'},
   eggy:site('网易游戏','https://party.163.com/news/update/',/^\/update\/\d{8}\/\d+_\d+\.html$/),
   idv:site('网易游戏','https://id5.163.com/news/update/',/^\/news\/update\/\d{8}\/\d+_\d+\.html$/),
-  genshin:site('HoYoverse','https://genshin.hoyoverse.com/zh-tw/news'),
-  honor:site('王者荣耀官网','https://pvp.qq.com/web201706/newsindex.shtml'),
-  spatula:site('金铲铲之战官网','https://jcc.qq.com/'),
-  peace:site('和平精英官网','https://gp.qq.com/')
+  genshin:{...site('HoYoverse','https://genshin.hoyoverse.com/zh-tw/news',/^\/zh-tw\/news\/detail\/[1-9]\d*$/,
+    'https://sg-public-api-static.hoyoverse.com/content_v2_user/app/a1b1f9d3315447cc/getContentList?iAppId=32&iChanId=395&iPageSize=10&iPage=1&sLangKey=zh-tw'),utcOffset:8},
+  honor:site('王者荣耀官网','https://pvp.qq.com/web201706/newsindex.shtml',
+    /^\/gicp\/news\/651\/[1-9]\d{4,9}\.html$/,'https://pvp.qq.com/web201706/index.shtml'),
+  spatula:{...site('金铲铲之战官网','https://jcc.qq.com/',/^\/$/,
+    'https://apps.game.qq.com/cmc/cross?serviceId=283&source=JK_gw&tagids=116054&typeids=1&logic=and&start=0&limit=5'),
+    fragment:/^#\/news\/[1-9]\d{0,19}$/,utcOffset:8},
+  peace:{...site('和平精英官网','https://gp.qq.com/',/^\/gicp\/news\/1134\/[1-9]\d*\.html$/,
+    'https://gp.qq.com/gicp/news/1135/0/3996/1.html'),utcOffset:8}
 };
+
+// An independent official source has its own cache and backoff. Keep any
+// still-active cooldown on the previous source untouched, even on rollback.
+export const newsCacheKey=game=>publishers[game]?.cacheKey||game;
 const entities={apos:"'",quot:'"',amp:'&',lt:'<',gt:'>',nbsp:' '};
 function plain(title){
   if(typeof title!=='string'||title.length>1800)return '';
@@ -32,7 +44,7 @@ function plain(title){
     }).replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/\s+/g,' ').trim().slice(0,180);
 }
 
-export function headlines(game,input,now){
+export function headlines(game,input,now,articleUrl){
   const source=publishers[game],seen=new Map();
   if(!source?.feed||typeof input!=='string')return [];
   function include(value,href,time){
@@ -43,8 +55,9 @@ export function headlines(game,input,now){
     let url;
     try{url=new URL(href,source.url);}catch{return;}
     if(url.origin!==new URL(source.url).origin||url.username||url.password||!source.path.test(url.pathname))return;
-    url.search=game==='fortnite'?'?lang=zh-CN':'';
-    url.hash='';
+    url.search='';
+    if(source.fragment){if(!source.fragment.test(url.hash))return;}
+    else url.hash='';
     if(!seen.has(url.href))seen.set(url.href,{title,url:url.href,published});
   }
   if(Object.hasOwn(steam,game)||game==='minecraft'){
@@ -65,9 +78,6 @@ export function headlines(game,input,now){
         include(item?.title,item?.action?.payload?.url,item?.publishedAt);
       }
     }
-  }else if(game==='fortnite'){
-    const entries=input.matchAll(/(\d{4})年(\d{1,2})月(\d{1,2})日<\/span><\/span><a [^>]{1,480}?href="([^"]+)"[^>]*><h3[^>]*>([\s\S]{1,1000}?)<\/h3>/g);
-    for(const [,year,month,day,href,title] of entries)include(title.split('<div')[0],href,Date.UTC(+year,+month-1,+day));
   }else if(game==='eggy'){
     // The URL dates are batch upload dates. The date printed on each card
     // matches the article itself, including December posts uploaded in January.
@@ -86,6 +96,6 @@ export function headlines(game,input,now){
   }else if(game==='idv'){
     for(const [,href,y,m,d,title] of input.matchAll(/<a href="(\/\/id5\.163\.com\/news\/update\/(\d{4})(\d\d)(\d\d)\/[^"]+)"[^>]*>\s*<p>(?:<i>[^<]+<\/i>)?([^<]+)<\/p>/g))
       include(title,href,Date.UTC(+y,+m-1,+d));
-  }
+  }else announcements(game,input,include,articleUrl);
   return [...seen.values()].sort((a,b)=>b.published-a.published).slice(0,5);
 }

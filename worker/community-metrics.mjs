@@ -1,4 +1,4 @@
-import {publishers} from './official-sources.mjs';
+import {newsCacheKey,publishers} from './official-sources.mjs';
 import {body,games,member,rate,requireThat,stmt} from './db.mjs';
 
 const hour=3600000;
@@ -65,7 +65,7 @@ export async function communityMetrics(c){
     }
   }
   const channels=games.map(game=>{
-    const saved=updates.results.find(row=>row.game===game);
+    const saved=updates.results.find(row=>row.game===newsCacheKey(game));
     const {refreshed=0,retry=0,outcome=''}=saved||{};
     const status=outcome==='pending'&&retry-600000<now-60000?'interrupted':outcome;
     return {game,automatic:!!publishers[game].feed,refreshed,retry,

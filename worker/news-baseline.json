@@ -290,19 +290,19 @@
   ],
   "fortnite": [
     {
-      "title": "Fortnite 2026年冬季节日：雪落知家暖",
-      "url": "https://www.fortnite.com/news/fortnite-winterfest-2026-theres-snow-place-like-home?lang=zh-CN",
+      "title": "44.10 Fortnite Ecosystem Updates and Release Notes",
+      "url": "https://dev.epicgames.com/documentation/fortnite/44-10-fortnite-ecosystem-updates-and-release-notes",
       "published": 1797465600000
     },
     {
-      "title": "毁灭之日降临Fortnite火力全开",
-      "url": "https://www.fortnite.com/news/doomsday-descends-into-fortnite-reload?lang=zh-CN",
-      "published": 1797206400000
+      "title": "44.00 Fortnite Ecosystem Updates and Release Notes",
+      "url": "https://dev.epicgames.com/documentation/fortnite/44-00-fortnite-ecosystem-updates-and-release-notes",
+      "published": 1796428800000
     },
     {
-      "title": "无限大逃杀：胜利只是起点",
-      "url": "https://www.fortnite.com/news/fortnite-infinite-victory-is-only-the-beginning?lang=zh-CN",
-      "published": 1796428800000
+      "title": "43.10 Fortnite Ecosystem Updates and Release Notes",
+      "url": "https://dev.epicgames.com/documentation/fortnite/43-10-fortnite-ecosystem-updates-and-release-notes",
+      "published": 1794441600000
     }
   ],
   "eggy": [
@@ -337,6 +337,74 @@
       "title": "小米渠道角色资产找回公告",
       "url": "https://id5.163.com/news/update/20251226/26477_1278864.html",
       "published": 1766707200000
+    }
+  ],
+  "genshin": [
+    {
+      "title": "又一場雪，即將落下……",
+      "url": "https://genshin.hoyoverse.com/zh-tw/news/detail/168522",
+      "published": 1798517100000
+    },
+    {
+      "title": "來自雪國的新年祝福",
+      "url": "https://genshin.hoyoverse.com/zh-tw/news/detail/168500",
+      "published": 1798426800000
+    },
+    {
+      "title": "展望：仍將續寫的旅途",
+      "url": "https://genshin.hoyoverse.com/zh-tw/news/detail/168499",
+      "published": 1798257600000
+    }
+  ],
+  "spatula": [
+    {
+      "title": "《金铲铲之战》19.2d版本 12月24日更新公告",
+      "url": "https://jcc.qq.com/#/news/5258702461095106342",
+      "published": 1798023600000
+    },
+    {
+      "title": "《金铲铲之战》19.2版本 12月17日更新公告",
+      "url": "https://jcc.qq.com/#/news/5019912795652631479",
+      "published": 1797418800000
+    },
+    {
+      "title": "《金铲铲之战》12月11日更新 问题修复公告",
+      "url": "https://jcc.qq.com/#/news/3297259303987744360",
+      "published": 1796982924000
+    }
+  ],
+  "peace": [
+    {
+      "title": "大吉大利喜羊羊！《和平精英》×《喜羊羊与灰太狼》二期联动开启海岛狂欢",
+      "url": "https://gp.qq.com/gicp/news/1134/18985095.html",
+      "published": 1798250400000
+    },
+    {
+      "title": "小屏制霸摸金，见证冠军诞生！摸金杯决赛开战，赛事官方指定用机 联想AI平板 拯救者 Y700这波稳得",
+      "url": "https://gp.qq.com/gicp/news/1134/18979660.html",
+      "published": 1797642000000
+    },
+    {
+      "title": "求解个性化方程！《和平精英》与比亚迪方程豹达成深度跨界合作",
+      "url": "https://gp.qq.com/gicp/news/1134/18971115.html",
+      "published": 1797220800000
+    }
+  ],
+  "honor": [
+    {
+      "title": "12月22日抢先服S46赛季版本更新公告",
+      "url": "https://pvp.qq.com/gicp/news/651/813962.html",
+      "published": 1797811200000
+    },
+    {
+      "title": "12月21日体验服停机更新公告",
+      "url": "https://pvp.qq.com/gicp/news/651/814039.html",
+      "published": 1797811200000
+    },
+    {
+      "title": "12月18日体验服不停机更新公告",
+      "url": "https://pvp.qq.com/gicp/news/651/813966.html",
+      "published": 1797552000000
     }
   ]
 }

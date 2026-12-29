@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {bindings} from './site-db.mjs';
 import {visitor,uuid} from './visitor.mjs';
 import {games,hash} from '../worker/db.mjs';
-import {publishers,headlines} from '../worker/official-sources.mjs';
+import {publishers,headlines,newsCacheKey} from '../worker/official-sources.mjs';
 import {readPublisher,refreshNews,newsPicks} from '../worker/news.mjs';
 import baseline from '../worker/news-baseline.json' with {type:'json'};
 
@@ -28,17 +28,21 @@ const site=async()=>{
 
 test('every game has an HTTPS publisher and all packaged headlines point to a matching article route',()=>{
   assert.deepEqual(Object.keys(publishers).sort(),[...games].sort());
-  assert.equal(Object.keys(baseline).length,20);
+  assert.equal(Object.keys(baseline).length,games.length);
   for(const game of games){
     const source=publishers[game],home=new URL(source.url);
     assert.equal(home.protocol,'https:');
-    if(!source.feed){assert.ok(!baseline[game]);continue;}
-    assert.equal(new URL(source.feed).origin,home.origin);
+    const feed=new URL(source.feed);
+    assert.equal(feed.protocol,'https:');
+    assert.equal(feed.origin,({genshin:'https://sg-public-api-static.hoyoverse.com',spatula:'https://apps.game.qq.com'})[game]||home.origin);
     assert.equal(baseline[game].length,3);
     for(const item of baseline[game]){
       const url=new URL(item.url);
       assert.equal(url.origin,home.origin);
       assert.match(url.pathname,source.path);
+      assert.equal(url.search,'');
+      if(source.fragment)assert.match(url.hash,source.fragment);
+      else assert.equal(url.hash,'');
       assert.ok(item.published>0&&item.published<=Date.now());
       assert.ok(item.title&&item.title.length<=180);
       assert.deepEqual(Object.keys(item).sort(),['published','title','url']);
@@ -63,7 +67,7 @@ test('publisher metadata is dated, de-duplicated, sorted and restricted to the s
     action:{payload:{url:'/zh-tw/news/game-updates/version-24/'}}}]}]}}}};
   assert.equal(headlines('lol','<script id="__NEXT_DATA__">'+JSON.stringify(riot)+'</script>',now)[0].url,
     'https://www.leagueoflegends.com/zh-tw/news/game-updates/version-24/');
-  assert.equal(headlines('fortnite','2026年12月1日</span></span><a class="news" href="/news/season"><h3>New <span>Season</span></h3>',now)[0].title,'New Season');
+  assert.deepEqual(headlines('fortnite','2026年12月1日</span></span><a class="news" href="/news/season"><h3>New <span>Season</span></h3>',now),[]);
   const update=(folder,date,title)=>`<a class="item-inner" href="https://party.163.com/update/${folder}/35182_1323947.html">
     <p class="p-tit">${title}</p><div class="time-box"><p>${date}</p></div></a>`;
   const records=headlines('eggy',update('20261224','12-10','更新公告')+update('20260103','12-29','年末')+
@@ -95,7 +99,7 @@ test('a publisher lease coalesces readers, blocks redirects, preserves last good
   await Promise.all([1,2,3,4].map(()=>refreshNews(DB,'cs2',now,request)));
   assert.equal(reads,1);
   await refreshNews(DB,'cs2',now+3600000,request);
-  await refreshNews(DB,'genshin',now+3600000,request);
+  await refreshNews(DB,'invalid-game',now+3600000,request);
   assert.equal(reads,1);
   const failed=now+4*3600000;
   await refreshNews(DB,'cs2',failed,async()=>new Response('Blocked',{status:503}));
@@ -112,7 +116,7 @@ test('a publisher lease coalesces readers, blocks redirects, preserves last good
 
 test('refused requests and publisher retry dates delay even a popular channel without altering an article',async()=>{
   const {DB}=bindings();
-  const cache=()=>DB.db.prepare("SELECT * FROM news_cache WHERE game='fortnite'").get();
+  const cache=()=>DB.db.prepare('SELECT * FROM news_cache WHERE game=?').get(newsCacheKey('fortnite'));
   let calls=0;
   const refusal=async()=>{
     calls++;
@@ -187,7 +191,10 @@ test('the API ranks by the signed-in profile only, excludes reduced games and ke
   assert.equal(mine.personalized,true);
   assert.ok(!mine.channels.some(c=>c.game==='cs2'));
   assert.equal(theirs.channels[0].game,'genshin');
-  assert.deepEqual(theirs.channels[0].items,[]);
+  assert.deepEqual(theirs.channels[0].items,baseline.genshin.filter(a=>a.published<=Date.now()&&Date.now()-a.published<90*day).slice(0,1));
+  const specific=await b.ask(endpoint+'?game=genshin');
+  assert.equal(specific.channels[0].items.length,3);
+  assert.match(specific.channels[0].items[0].url,/^https:\/\/genshin\.hoyoverse\.com\/zh-tw\/news\/detail\/\d+$/);
   assert.equal((await a.ask(endpoint+'?game=cs2')).channels[0].game,'cs2');
   assert.ok(!JSON.stringify(mine).includes(a.id));
   const stale=Date.now()-110*day;
@@ -223,7 +230,7 @@ test('counters reject invalid actions, excessive batches and other accounts, and
   const stats=await admin.ask(report);
   assert.equal(stats.total.shown,3);
   assert.equal(stats.cache.channels.length,games.length);
-  assert.equal(stats.cache.channels.filter(row=>row.automatic).length,20);
+  assert.equal(stats.cache.channels.filter(row=>row.automatic).length,games.length);
   assert.equal(stats.cache.feeds,0);
   assert.equal(stats.total.like,1);
   assert.equal(stats.bySource.following.share,1);
