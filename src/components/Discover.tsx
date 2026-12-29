@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { BookOpen, CalendarDays, CheckCheck, ChevronRight, Search } from 'lucide-react';
 import { type Notice, useHub } from '../contexts/HubContext';
-import { timeAgo, gameMatches, gameTitle, games } from '../utils/games';
+import { timeAgo, gameFor, gameMatches, gameTitle, games } from '../utils/games';
 import {usePostPages} from '../hooks/usePostPages';
 import { Blank, Sheet, Spinner } from './Surface';
 import { GameIcon, Portrait } from './ui/portrait';
@@ -11,14 +11,16 @@ export function SearchDialog() {
   const [q,setQ] = useState('');
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => { input.current?.focus(); },[]);
-  const needle = q.trim().replace(/^#/,'').toLowerCase();
-  const includes = (...values:string[]) => values.some(value => value?.toLowerCase().includes(needle));
+  const needle = q.normalize('NFKC').trim().replace(/^#\s*/,'').toLowerCase();
+  const includes = (...values:string[]) => values.some(value => value?.normalize('NFKC').toLowerCase().includes(needle));
   const foundGames = games.filter(g => gameMatches(g,needle));
   const tooManyTerms=!!needle&&new Set(needle.split(/\s+/)).size>8;
   const search=usePostPages(needle&&!tooManyTerms?new URLSearchParams({query:needle}).toString():null,8,250);
   const foundPosts=search.items;
   const foundPeople = players.filter(p => includes(p.name,p.id)).slice(0,20);
-  const foundEvents = events.filter(e => includes(e.title,e.game,e.description) && e.status !== 'cancelled').slice(0,12);
+  const matchingIds = new Set(foundGames.map(g=>g.id));
+  const foundEvents = events.filter(e => e.status !== 'cancelled' &&
+    (includes(e.title,e.game,e.description)||matchingIds.has(gameFor(e.game)?.id||''))).slice(0,12);
   const tags = [...new Set((needle?foundPosts:posts).flatMap(p => p.tags || []))].filter(tag => includes(tag)).slice(0,8);
   return <Sheet title={l('搜索','Search','搜尋')} className="search-sheet" onClose={close}>
     <label className="search-input"><Search size={19}/><input ref={input} type="search" maxLength={80} value={q} onChange={e => setQ(e.target.value)}
@@ -81,13 +83,13 @@ export function NotificationsDialog() {
     k==='likes'?['like','comment_like'].includes(n.type):k==='people'?n.type==='follow':n.type.startsWith('rally_')||['join','cancel','leave'].includes(n.type));
   const filtered=notes.filter(n=>matches(n,filter));
   function read(note?: Notice) {
+    // Navigation belongs to the click, never to a late mark-as-read response.
+    if (note?.targetId) go(note.targetId.startsWith('event:') ? 'events' : 'post',note.targetId,note.commentId);
+    else if (note?.actorId) go('player',note.actorId);
+    if (note?.read) return;
     void run('read',async () => {
-      if (!note?.read) {
-        await api(note ? '/notifications/' + encodeURIComponent(note.id) + '/read' : '/notifications/read-all',{});
-        setNotes(all => all.map(n => !note || note.id === n.id ? {...n,read:true} : n));
-      }
-      if (note?.targetId) go(note.targetId.startsWith('event:') ? 'events' : 'post',note.targetId,note.commentId);
-      else if (note?.actorId) go('player',note.actorId);
+      await api(note ? '/notifications/' + encodeURIComponent(note.id) + '/read' : '/notifications/read-all',{});
+      setNotes(all => all.map(n => !note || note.id === n.id ? {...n,read:true} : n));
     });
   }
   return <Sheet title={l('通知','Notifications','通知')} className="notifications" onClose={close}>

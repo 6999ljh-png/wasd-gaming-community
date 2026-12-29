@@ -10,7 +10,8 @@
 .squad-tabs button:hover { background:var(--raised); }
 .squad-tabs [aria-current], .squad-tabs [aria-pressed=true] { background:var(--tint); color:var(--primary); }
 .switch-squad { font-size:13px; font-weight:650; color:#cbbaff; min-height:32px; margin:-5px 0 6px; }
-.switch-squad:hover { color:white; }
+.switch-squad:enabled:hover { color:white; }
+.switch-squad:disabled { opacity:.5; cursor:not-allowed; }
 .sq-lead, .sq-card, .sq-panel { padding:clamp(15px,2vw,24px); }
 .sq-lead, .sq-card { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:16px; }
 .sq-lead { background:linear-gradient(113deg,var(--tint),transparent 80%),var(--surface); }

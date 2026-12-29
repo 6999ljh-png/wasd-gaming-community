@@ -10,7 +10,7 @@ import {readPrefs,regions,type Region} from '../utils/duoPrefs';
 import {gameFor,games,gameTitle} from '../utils/games';
 import {useDuoLabels} from './MatchOptions';
 import {Portrait,GameIcon} from './ui/portrait';
-import {Sheet,Spinner} from './Surface';
+import {Sheet,Spinner,useMountedRef} from './Surface';
 import '../styles/party.css';
 
 function useFailure(){
@@ -73,6 +73,7 @@ export function InviteNotice({peer}:{peer?:string}){
 }
 
 export function InviteDialog(){
+  const dialogActive=useMountedRef();
   const {user,api,close,open,go,language,notify}=useHub();
   const {friends,loading,loadFailed,refresh,refreshParty}=useCommunity();
   const {draft,active,outgoing,showInvites,showMatch,sentMessage,invitations}=useTeam();
@@ -97,7 +98,7 @@ export function InviteDialog(){
     setBusy(true);fail('');
     try {
       await api('/match/invite',{peer:friend.id,game,mode,region,mic,rules});
-      close();
+      if(dialogActive.current)close();
       notify(sentMessage);
     }catch(err){fail(failure(err));}
     finally{refreshParty();setBusy(false);}
@@ -192,6 +193,7 @@ function InvitationCard({item,answer,busy}:{item:Invitation;answer:(action:Answe
 }
 
 export function PartyInbox() {
+  const dialogActive=useMountedRef();
   const {api,close,l,notify}=useHub();
   const {refreshParty}=useCommunity();
   const {invitations,current,showMatch,active,duo,priorityPeer}=useTeam();
@@ -205,6 +207,7 @@ export function PartyInbox() {
     setBusy(true);fail('');
     try {
       const result=await api<{ticketId?:string}>('/match/invite/'+id,{action,mic});
+      if(!dialogActive.current)return;
       if(action==='accept'&&result.ticketId)showMatch(result.ticketId);
       else {
         if(invitations.length===1)close();

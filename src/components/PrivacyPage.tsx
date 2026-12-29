@@ -103,10 +103,10 @@ export function PrivacyPage() {
           {l('关闭并清空','Turn off & clear','關閉並清空')}</button>
       </div>
     </Sheet>}
-    {selected&&<Sheet title={l('解除拉黑？','Unblock this player?','解除封鎖？')} onClose={()=>select(undefined)}>
+    {selected&&<Sheet title={l('解除拉黑？','Unblock this player?','解除封鎖？')} onClose={()=>{if(!busy.includes(selected.id))select(undefined);}}>
       <p>{selected.name} · {l('你们可以再次匹配，不会自动恢复好友关系。','You may match again. Friendship will not be restored.','你們可以再次配對，不會自動恢復好友關係。')}</p>
       <div className="form-actions">
-        <button className="btn soft" onClick={()=>select(undefined)}>{l('取消','Cancel')}</button>
+        <button className="btn soft" disabled={busy.includes(selected.id)} onClick={()=>select(undefined)}>{l('取消','Cancel')}</button>
         <button className="btn solid" disabled={busy.includes(selected.id)} onClick={()=>run(selected.id,async()=>{
           await block(selected.id,false);select(undefined);notify(l('已解除拉黑','Unblocked','已解除封鎖'));
         })}>{l('确认解除','Unblock','確認解除')}</button>

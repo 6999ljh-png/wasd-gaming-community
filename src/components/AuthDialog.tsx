@@ -50,6 +50,12 @@ export function AuthDialog() {
     finish?(create?l('注册并绑定','Create and link','註冊並綁定'):l('绑定并登录','Link and sign in','綁定並登入')):
     signup?t('auth.signup'):t('auth.login');
   function clearPasswords() {setPassword('');setConfirm('');setError('');}
+  function switchAccount(next:boolean){
+    if(create===next)return;
+    clearPasswords();
+    showCode(false);setCode('');
+    setCreate(next);
+  }
   function cancelProof() {
     if(gate)void communityApi('','/auth/cancel',{}).catch(()=>{});
     if(proofStep) void communityApi('','/auth/cancel',{}).catch(()=>{});
@@ -156,8 +162,8 @@ export function AuthDialog() {
       {finish&&<>
         <p>{quick?l('选个昵称就能开始，以后用 Google 登录。已有 WASD 账号？请切换到「已有账号」保留原资料。','Choose a nickname and sign in with Google next time. Select Existing account to keep your profile.','選個暱稱就能開始。已有帳號請切換至「已有帳號」保留原資料。'):l('首次使用此方式登录。绑定已有账号可保留好友、帖子和游戏记录。','First time here? Link your existing account to keep your friends, posts and games.','首次使用此方式登入。綁定已有帳號可保留好友、貼文和遊戲紀錄。')}</p>
         <div className="account-switch">
-          <button type="button" aria-pressed={!create} disabled={pending} onClick={()=>{clearPasswords();setCreate(false);}}>{l('已有账号','Existing account','已有帳號')}</button>
-          <button type="button" aria-pressed={create} disabled={pending} onClick={()=>{clearPasswords();setCreate(true);}}>{l('新建账号','New account','新增帳號')}</button>
+          <button type="button" aria-pressed={!create} disabled={pending} onClick={()=>switchAccount(false)}>{l('已有账号','Existing account','已有帳號')}</button>
+          <button type="button" aria-pressed={create} disabled={pending} onClick={()=>switchAccount(true)}>{l('新建账号','New account','新增帳號')}</button>
         </div>
       </>}
       {reset&&<p>{l('通过找回功能设置密码会退出所有旧设备，并移除已有通行密钥。','Recovery signs out all devices and removes existing passkeys.','透過找回功能設定密碼會登出所有舊裝置，並移除既有通行金鑰。')}</p>}
@@ -166,7 +172,10 @@ export function AuthDialog() {
           placeholder={l('队友会看到这个名字','What teammates will see','隊友會看到這個名字')}/></label>}
       {!quick&&(!reset||initial)&&<label>{l('WASD 账号','WASD username','WASD 帳號')}
         <input className="field" required minLength={3} maxLength={signup||initial?40:254} value={email} autoCapitalize="off" spellCheck={false}
-          autoComplete="username" pattern={signup||initial?'[A-Za-z0-9_]{3,40}':undefined} onChange={e=>setEmail(e.target.value)}
+          autoComplete="username" pattern={signup||initial?'[A-Za-z0-9_]{3,40}':undefined} onChange={e=>{
+            setEmail(e.target.value);
+            if(finish&&inline){showCode(false);setCode('');setError('');}
+          }}
           placeholder={signup||initial?l('如 player_2026','e.g. player_2026','如 player_2026'):l('输入登录名','Enter your username','輸入登入名稱')}/>
         {(signup||initial)&&<small>{l('3–40 位英文字母、数字或下划线','3–40 letters, numbers or underscores','3–40 位英文字母、數字或底線')}</small>}</label>}
       {!quick&&<PasswordField key={step+String(create)} label={reset?l('新密码','New password','新密碼'):t('auth.password')} value={password} onChange={setPassword} fresh={signup||reset}/>}

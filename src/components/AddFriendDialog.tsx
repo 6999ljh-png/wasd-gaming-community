@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Check, UserPlus } from 'lucide-react';
-import { Copy, Sheet } from './Surface';
+import { Copy, Sheet, useMountedRef } from './Surface';
 import { useHub } from '../contexts/HubContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useCommunity } from '../contexts/CommunityContext';
@@ -64,6 +64,7 @@ export function AddFriendDialog({ open, onOpenChange }: {
   onOpenChange: (open: boolean) => void;
 }) {
   const {l}=useHub();
+  const active=useMountedRef();
   const [friendId, setFriendId] = useState('');
   const { currentUser } = useUser();
   const { pending, error, submit, clear } = useAddFriend();
@@ -78,7 +79,7 @@ export function AddFriendDialog({ open, onOpenChange }: {
   }
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (friendId.trim() && await submit(friendId)) change(false);
+    if (friendId.trim() && await submit(friendId) && active.current) change(false);
   }
 
   return open ? <Sheet title={t('friends.addFriendTitle')} subtitle={l('输入玩家 ID 发送申请，对方同意后就能私信。','Send a request using a player ID. Chat opens after acceptance.','輸入玩家 ID 送出申請，對方同意後即可私訊。')} onClose={() => change(false)}>

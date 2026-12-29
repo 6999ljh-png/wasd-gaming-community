@@ -24,7 +24,7 @@ function Requests({close,initial}:{close:()=>void;initial:string}){
   const [items,set]=useState<Wish[]>(),[name,change]=useState(initial),[busy,wait]=useState(false),[error,warn]=useState('');
   useEffect(()=>{
     let live=true;
-    void api<{wishes:Wish[]}>('/games/wishes').then(r=>{if(live)set(r.wishes);}).catch(()=>{if(live)warn(errorText);});
+    void api<{wishes:Wish[]}>('/games/wishes').then(r=>{if(live)set(current=>current??r.wishes);}).catch(()=>{if(live)warn(errorText);});
     return ()=>{live=false;};
   },[api,errorText]);
   async function vote(title:string,support:boolean){
@@ -33,7 +33,7 @@ function Requests({close,initial}:{close:()=>void;initial:string}){
     try{
       await api('/games/wishes',{title,support});
       set((await api<{wishes:Wish[]}>('/games/wishes')).wishes);
-      if(title===name)change('');
+      change(current=>current===title?'':current);
     }catch(e){
       const code=e instanceof CommunityError?e.status:0;
       warn(code===409?l('游戏已收录、已支持或已达到 10 票上限。','Already listed, already voted, or all 10 votes used.','遊戲已收錄、已支持或達到 10 票上限。'):
@@ -62,7 +62,13 @@ function Requests({close,initial}:{close:()=>void;initial:string}){
 export function GameDirectory(){
   const {go,api,front,user,language,l,member,library}=useHub();
   const [counts,setCounts]=useState<Counts>([]),[active,show]=useState<Activity>();
-  const [search,setSearch]=useState(''),[platform,pick]=useState(''),[type,select]=useState(''),[asking,ask]=useState(false);
+  const saved=history.state?.catalog;
+  const [search,setSearch]=useState<string>(saved?.search||''),[platform,pick]=useState<string>(saved?.platform||'');
+  const [type,select]=useState<string>(saved?.type||''),[asking,ask]=useState(false);
+  function visit(page:'game'|'library',id=''){
+    history.replaceState({...history.state,catalog:{search,platform,type}},'');
+    go(page,id);
+  }
   const ordered=useOrderedGames();
   useEffect(()=>{
     let live=true;
@@ -94,7 +100,7 @@ export function GameDirectory(){
   return <div className="main-column directory">
     <div className="page-title">
       <h1>{l('游戏分区','Game hubs','遊戲分區')}</h1>
-      <button className="btn soft" onClick={()=>member(()=>go('library'))}>
+      <button className="btn soft" onClick={()=>member(()=>visit('library'))}>
         <Library size={16}/>{l('我的游戏库','My games','我的遊戲庫')}</button>
     </div>
     <div className="directory-tools">
@@ -115,7 +121,7 @@ export function GameDirectory(){
       const duos=active?.duos.find(x=>x.game===g.id)?.n||0;
       const posts=counts.filter(row=>gameFor(row.game)?.id===g.id).reduce((n,r)=>n+r.n,0);
       const squads=active?.squads.find(x=>x.game===g.id)?.n||0;
-      return <button key={g.id} className="pane game-card" onClick={()=>go('game',g.id)}>
+      return <button key={g.id} className="pane game-card" onClick={()=>visit('game',g.id)}>
         <span className="cover"><GameIcon game={g}/>
           {library.some(item=>gameFor(item.gameId)?.id===g.id)&&<span className="saved-flag"><Check size={16}/></span>}
         </span>

@@ -11,6 +11,7 @@ import { useHub } from '../contexts/HubContext';
 import { useCommunity } from '../contexts/CommunityContext';
 import { useTeam } from '../contexts/DuoContext';
 import { AddFriendButton } from './AddFriendDialog';
+import { explicitAction } from './Surface';
 
 interface VirtualLobbyProps {
   room: Room;
@@ -121,7 +122,7 @@ export function VirtualLobby({ room, onReady, onSend, onLeave, confirming, leavi
                 <p><Clock3 size={16}/>{t('duo.selfReady')}</p>
                 <span>{t('duo.waitPeer')}</span>
               </div>
-            : <form onSubmit={e => { e.preventDefault(); onReady(muted?'':tag.trim(),canRemember&&remember); }}>
+            : <form onKeyDown={explicitAction} onSubmit={e => { e.preventDefault(); onReady(muted?'':tag.trim(),canRemember&&remember); }}>
               {!muted&&<><input aria-label={t('duo.tag')} placeholder={t('duo.tag')} value={tag}
                 autoComplete="off" onChange={e => {drafts.tag=e.target.value;setTag(e.target.value);}} maxLength={64} disabled={confirming || leaving} />
               <p className="duo-hint">{t('duo.privacy')}</p></>}

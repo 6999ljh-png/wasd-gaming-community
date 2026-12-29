@@ -14,13 +14,9 @@ export function FriendsPage() {
   const { user, open, go, l, language, byId, run, busy, notify, id } = useHub();
   const { friends, social, answer, remove, add, unread, openChat, loading, loadFailed, refresh } = useCommunity();
   const { t } = useLanguage();
-  const [online,setOnline] = useState(false);
+  const online=id==='online';
   const [query,setQuery] = useState('');
   const recent=id==='recent';
-  function list(onlyOnline:boolean) {
-    if(recent)go('friends');
-    setOnline(onlyOnline);
-  }
   const [removed,setRemoved] = useState<Friend>();
   const search = query.trim().toLowerCase();
   const rows = friends.filter(f => (!online || f.status !== 'offline') && (f.name.toLowerCase().includes(search) || f.id.includes(search)));
@@ -59,8 +55,8 @@ export function FriendsPage() {
     </section>}
     <div className="friends-tools friend-filters">
       <div className="chips">
-        <button aria-pressed={!recent&&!online} onClick={() => list(false)}>{l('全部','All')} · {friends.length}</button>
-        <button aria-pressed={!recent&&online} onClick={() => list(true)}>{t('friends.online')} · {friends.filter(f => f.status !== 'offline').length}</button>
+        <button aria-pressed={!recent&&!online} onClick={()=>go('friends')}>{l('全部','All')} · {friends.length}</button>
+        <button aria-pressed={!recent&&online} onClick={()=>go('friends','online')}>{t('friends.online')} · {friends.filter(f => f.status !== 'offline').length}</button>
         <button className="recent-tab" aria-pressed={recent} onClick={()=>go('friends','recent')}>
           <History size={15}/>{l('最近队友','Recent teammates','最近隊友')}
         </button>

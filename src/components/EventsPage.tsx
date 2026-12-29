@@ -6,7 +6,7 @@ import { useHub, type Activity } from '../contexts/HubContext';
 import { gameFor, games, gameTitle } from '../utils/games';
 import { CommunityError } from '../utils/communityApi';
 import { GamePicker } from './GamePages';
-import { Blank, Sheet, Spinner } from './Surface';
+import { Blank, Sheet, Spinner, explicitAction, useMountedRef } from './Surface';
 import { Portrait, Sprite } from './ui/portrait';
 
 function useEventLabels() {
@@ -27,7 +27,8 @@ function localDate(value: Date) {
 }
 
 export function EventDialog() {
-  const { l, api, close, go, refresh, errorText, preferred } = useHub();
+  const active=useMountedRef();
+  const { l, api, close, go, refresh, errorText, preferred, notify } = useHub();
   const { types } = useEventLabels();
   const [game, setGame] = useState(gameFor(preferred)?.id || games[0].id);
   const [pending, setPending] = useState(false);
@@ -50,29 +51,32 @@ export function EventDialog() {
         endDate:new Date(date.getTime()+Number(data.get('hours'))*3600000).toISOString(),
       });
       await refresh();
-      go('events',event.id);
+      if(active.current)go('events',event.id);
+      else notify(l('活动已发布','Event published','活動已發佈'));
     } catch(err) { setError(contentProblem(err,l)||errorText); }
     finally { setPending(false); }
   }
-  return <Sheet title={l('发起活动','Host an event','發起活動')} onClose={close}>
-    <form className="stack" onSubmit={submit}>
-      <label>{l('活动名称','Event name','活動名稱')}<input className="field" required name="title" maxLength={100}
-        placeholder={l('例如，周五自定义内战','Friday custom games','例如，週五自訂內戰')}/></label>
-      <div className="form-cols">
-        <GamePicker game={game} onChange={setGame}/>
-        <label>{l('活动类型','Type','活動類型')}<select className="field" name="type">
-          {Object.entries(types).map(([id,title]) => <option key={id} value={id}>{title}</option>)}</select>
-        </label>
-      </div>
-      <label>{l('开始时间','Start time','開始時間')}<input className="field" type="datetime-local" name="start" required min={localDate(new Date())} defaultValue={localDate(tomorrow)}/></label>
-      <div className="form-cols">
-        <label>{l('时长（小时）','Duration (h)','時數（小時）')}<input className="field" type="number" min="0.5" step="0.5" max="24" name="hours" required defaultValue="2"/></label>
-        <label>{l('人数上限','Capacity','人數上限')}<input className="field" type="number" min="2" max="128" name="size" required defaultValue="10"/></label>
-      </div>
-      <label>{l('活动说明','Details','活動說明')}<textarea className="field" name="description" rows={3} maxLength={1000}
-        placeholder={l('玩法、集合方式和报名要求','Rules, meeting point and requirements','玩法、集合方式和報名要求')}/></label>
-      {error && <p role="alert" className="form-error">{error}</p>}
-      <button className="btn solid" disabled={pending}>{pending && <Spinner/>}{l('发布活动','Publish event','發佈活動')}</button>
+  return <Sheet title={l('发起活动','Host an event','發起活動')} onClose={()=>{if(!pending)close();}}>
+    <form onSubmit={submit} onKeyDown={explicitAction}>
+      <fieldset className="stack" disabled={pending}>
+        <label>{l('活动名称','Event name','活動名稱')}<input className="field" required name="title" maxLength={100}
+          placeholder={l('例如，周五自定义内战','Friday custom games','例如，週五自訂內戰')}/></label>
+        <div className="form-cols">
+          <GamePicker game={game} onChange={setGame}/>
+          <label>{l('活动类型','Type','活動類型')}<select className="field" name="type">
+            {Object.entries(types).map(([id,title]) => <option key={id} value={id}>{title}</option>)}</select>
+          </label>
+        </div>
+        <label>{l('开始时间','Start time','開始時間')}<input className="field" type="datetime-local" name="start" required min={localDate(new Date())} defaultValue={localDate(tomorrow)}/></label>
+        <div className="form-cols">
+          <label>{l('时长（小时）','Duration (h)','時數（小時）')}<input className="field" type="number" min="0.5" step="0.5" max="24" name="hours" required defaultValue="2"/></label>
+          <label>{l('人数上限','Capacity','人數上限')}<input className="field" type="number" min="2" max="128" name="size" required defaultValue="10"/></label>
+        </div>
+        <label>{l('活动说明','Details','活動說明')}<textarea className="field" name="description" rows={3} maxLength={1000}
+          placeholder={l('玩法、集合方式和报名要求','Rules, meeting point and requirements','玩法、集合方式和報名要求')}/></label>
+        {error && <p role="alert" className="form-error">{error}</p>}
+        <button className="btn solid" disabled={pending}>{pending && <Spinner/>}{l('发布活动','Publish event','發佈活動')}</button>
+      </fieldset>
     </form>
   </Sheet>;
 }
@@ -88,7 +92,13 @@ function EventCard({ event }: {event:Activity}) {
   const joined = !!user && event.participants.includes(user.id);
   const full = !!event.maxParticipants && event.participants.length >= event.maxParticipants;
   const active = event.status === 'upcoming';
-  const date = new Intl.DateTimeFormat(language,{month:'short',day:'numeric',weekday:'short'}).format(new Date(event.startDate));
+  const day = new Intl.DateTimeFormat(language,{month:'short',day:'numeric',weekday:'short'});
+  const start=new Date(event.startDate), end=event.endDate?new Date(event.endDate):null;
+  const date=day.format(start);
+  const nextDay=new Date(start);
+  nextDay.setDate(start.getDate()+1);
+  const endLabel=!end||start.toDateString()===end.toDateString()?'':(
+    nextDay.toDateString()===end.toDateString()?l('次日','Next day','次日'):day.format(end))+' ';
   const clock = (value:string) => new Intl.DateTimeFormat(language,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(value));
   async function change(action:'join'|'leave'|'cancel') {
     if (!user) return open('auth');
@@ -113,7 +123,7 @@ function EventCard({ event }: {event:Activity}) {
       <div className="event-info">
         <small>{game ? gameTitle(game,language) : event.game} · {tabs[event.status] || (event.status === 'cancelled' ? l('已取消','Cancelled') : l('已结束','Finished','已結束'))}</small>
         <h2><button onClick={() => show(!details)}>{event.title}</button></h2>
-        <p><CalendarDays/>{date}<Clock/>{clock(event.startDate)}{event.endDate && ' – ' + clock(event.endDate)}</p>
+        <p><CalendarDays/>{date}<Clock/>{clock(event.startDate)}{event.endDate && ' – ' + endLabel + clock(event.endDate)}</p>
         <p><Users/>{event.participants.length}{event.maxParticipants ? ' / ' + event.maxParticipants : ''} {l('人参加','joined','人參加')}
           {joined && <Check className="joined"/>}</p>
       </div>
@@ -138,9 +148,9 @@ function EventCard({ event }: {event:Activity}) {
         {pending && <Spinner/>}{host ? l('取消活动','Cancel event','取消活動') : joined ? l('取消报名','Leave event','取消報名')
           : full ? l('名额已满','Full','名額已滿') : l('报名参加','Join event','報名參加')}</button>}
     </div>
-    {confirm && <Sheet onClose={() => setConfirm(false)} title={l('取消这场活动？','Cancel this event?','取消這場活動？')}>
+    {confirm && <Sheet onClose={() => {if(!pending)setConfirm(false);}} title={l('取消这场活动？','Cancel this event?','取消這場活動？')}>
       <p>{event.title}</p>
-      <div className="form-actions"><button className="btn soft" onClick={() => setConfirm(false)}>{l('保留活动','Keep event','保留活動')}</button>
+      <div className="form-actions"><button className="btn soft" disabled={pending} onClick={() => setConfirm(false)}>{l('保留活动','Keep event','保留活動')}</button>
         <button className="btn danger" disabled={pending} onClick={() => change('cancel')}>{l('确认取消','Confirm','確認取消')}</button></div>
     </Sheet>}
   </article>;

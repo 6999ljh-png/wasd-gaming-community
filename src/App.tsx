@@ -125,7 +125,8 @@ function Shell() {
         <BellOff size={17}/><span>{l('暂时无法发言，解除时间','Posting and chat paused until','暫時無法發言，解除時間')}
         {' '}{new Date(user.mutedUntil).toLocaleString(language)}</span>
       </div>}
-      <RouteBoundary key={page+'/'+id} fallback={<Blank action={<button className="btn soft" onClick={()=>location.reload()}>
+      {/* Friends tabs share the same search and undo controls. */}
+      <RouteBoundary key={page==='friends'?page:page+'/'+id} fallback={<Blank action={<button className="btn soft" onClick={()=>location.reload()}>
         <RefreshCw size={16}/>{l('重新加载','Reload','重新載入')}</button>}>
         {l('页面暂时无法打开，请检查网络或刷新到最新版本。','Check your connection or reload the latest version.','頁面暫時無法開啟，請檢查網路或更新到最新版本。')}</Blank>}>
         <Suspense fallback={<Spinner/>}><Content/></Suspense>

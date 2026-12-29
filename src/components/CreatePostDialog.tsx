@@ -14,7 +14,7 @@ import {cleanCopy,editCopy,fresh,hasContent,restore,resumeDraft,tagsOf,type Draf
 import {CommunityError} from '../utils/communityApi';
 import {useBotCheck} from './BotCheck';
 import {contentProblem} from './ContentChecks';
-import {Sheet,Spinner} from './Surface';
+import {Sheet,Spinner,useMountedRef} from './Surface';
 import {GamePicker} from './GamePages';
 import {useOrderedGames} from './GameCatalog';
 import {DraftBox} from './DraftBox';
@@ -22,12 +22,21 @@ import {PhotoEditor} from './PhotoEditor';
 import {PlanSummary,RallyPlan} from './RallyPlan';
 import {Portrait} from './ui/portrait';
 
+// A browser Back can leave a publish in flight. Each new editor must own a
+// separate draft until that request completes, even in the same tab.
+const publishing=new Set<string>();
+function localDraftKey(scope:string):string|undefined{
+  try{return JSON.parse(sessionStorage.getItem(scope)||'null')?.studioKey;}
+  catch{return undefined;}
+}
+
 export function CreatePostDialog(){
   const {close,user}=useHub();
   return <PostStudio key={user?.id} close={close}/>;
 }
 
 export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
+  const dialogActive=useMountedRef();
   const {user,api,preferred,page,id,language,l,go,refresh,setPosts,errorText,notify}=useHub();
   const {friends,squad,refreshParty,loading:friendsLoading,loadFailed:friendsFailed}=useCommunity();
   const {active,outgoing}=useTeam();
@@ -44,7 +53,8 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
     const defaults=fresh(game,poll?'discussion':category);
     if(poll)defaults.poll=newPoll();
     else if(category==='team'&&game&&!squadPost)defaults.plan=newPlan(game);
-    return restore(scope,defaults);
+    const saved=restore(scope,defaults);
+    return publishing.has(saved.studioKey)?defaults:saved;
   });
   const [error,warn]=useState(''),[posting,send]=useState(false),[uploading,upload]=useState(false),[saving,save]=useState(false);
   const [box,openBox]=useState(false),[preview,view]=useState(false),[savedLocal,local]=useState(true);
@@ -86,7 +96,8 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
   useEffect(()=>{
     if(initial)return;
     try{
-      if(keepLocal)sessionStorage.setItem(scope,JSON.stringify(draft));else sessionStorage.removeItem(scope);
+      if(keepLocal)sessionStorage.setItem(scope,JSON.stringify(draft));
+      else if(!publishing.has(localDraftKey(scope)||''))sessionStorage.removeItem(scope);
       local(true);
     }catch{local(false);}
   },[scope,draft,initial,keepLocal]);
@@ -201,6 +212,7 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
     const problem=valid();
     if(problem){warn(problem);return;}
     send(true);warn('');
+    if(!initial)publishing.add(draft.studioKey);
     try{
       const common={title:headline,content:draft.content.trim(),tags:tagList,type:draft.type,gameName:g?.title||''};
       const media={images:draft.images,videoUrl:draft.videoUrl.trim()};
@@ -209,12 +221,15 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
           {...common,gameName:draft.game===gameFor(initial.gameName)?.id?initial.gameName:common.gameName,
             attachments:media,revision:initial.editedAt||null},'PUT');
         setPosts(old=>old.map(p=>p.id===post.id?post:p));
-        close();notify(l('已保存修改','Changes saved','已儲存修改'));void refresh();return;
+        if(dialogActive.current)close();
+        notify(l('已保存修改','Changes saved','已儲存修改'));void refresh();return;
       }
       const {post,recovered}=await api<{post:Post;rally?:DetailCard;recovered?:boolean}>('/posts',{
         ...common,...media,poll:draft.poll,turnstile:bot.turnstile,ref:draft.ref,studioKey:draft.studioKey,mention:draft.mention||null,rally:plan
       });
-      try{sessionStorage.removeItem(scope);}catch{ /* Post already committed. */ }
+      try{
+        if(localDraftKey(scope)===draft.studioKey)sessionStorage.removeItem(scope);
+      }catch{ /* Post already committed. */ }
       if(immediate&&!recovered&&post.rally){
         try{
           await api('/squads/enter',{action:'launch',rally:(post.rally as DetailCard).offer,mic:plan!.mic});
@@ -222,9 +237,11 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
         }catch{notify(l('帖子已发布。请从帖子里重新开队。','Posted. Open the squad from your post.','已發佈，請從貼文重新開隊。'));}
       }
       await refresh();
-      go('post',post.id);
+      if(dialogActive.current)go('post',post.id);
+      else notify(l('帖子已发布','Post published','貼文已發佈'));
     }catch(e){
       const status=e instanceof CommunityError?e.status:0;
+      if(!dialogActive.current){notify(l('帖子未能确认发布，请检查我的帖子。','Check your posts to confirm publication.','無法確認發佈，請檢查我的貼文。'));return;}
       if(status===409){
         void refresh();
         if(!initial)set(d=>({...d,ref:undefined,studioKey:crypto.randomUUID(),dirty:true}));
@@ -235,7 +252,7 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
           status===423?l('禁言期间无法发布。','Posting is paused.','禁言期間無法發佈。'):
           status===429?l('操作频繁，请稍后重试。','Please try again later.','操作頻繁，請稍後再試。'):
           status===403?l('请检查图片或视频是否过期、提及的玩家是否仍为好友。','Check expired images or the selected friend.','請檢查圖片和提及的好友。'):errorText));
-    }finally{send(false);}
+    }finally{publishing.delete(draft.studioKey);send(false);}
   }
   function switchPreview(){
     const problem=!preview&&valid();

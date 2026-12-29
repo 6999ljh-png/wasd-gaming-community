@@ -157,20 +157,20 @@ export function Discussion({post,box}:{post:Post;box:RefObject<HTMLTextAreaEleme
     <h2>{commentLabel} · {data?.total??post.comments}</h2>
     <div className="discussion-filter">
       {[['old',l('最早','Oldest','最早')],['new',l('最新','Newest','最新')],['hot',l('热门','Top','熱門')]].map(([key,name])=>
-        <button key={key} aria-pressed={order===key} onClick={()=>{sort(key);move(0);}}>{name}</button>)}
-      <button aria-pressed={author} onClick={()=>{onlyAuthor(!author);thread('');move(0);}}>{l('只看楼主','Author only','只看樓主')}</button>
+        <button key={key} disabled={busy} aria-pressed={order===key} onClick={()=>{sort(key);move(0);}}>{name}</button>)}
+      <button disabled={busy} aria-pressed={author} onClick={()=>{onlyAuthor(!author);thread('');move(0);}}>{l('只看楼主','Author only','只看樓主')}</button>
     </div>
     {branch&&<div className="thread-reference"><MessagesSquare size={16}/>{l('查看对话','Conversation','查看對話')}
       <button className="text-link" onClick={()=>reset(branch)}>{l('返回全部评论','All comments','返回全部留言')}</button></div>}
     <form onSubmit={send}>
       {to&&<div className="thread-reference"><CornerDownRight size={15}/><span>{reply} {to.author.name} · {to.content}</span>
-        <button className="tool mini" type="button" onClick={()=>answer(undefined)} aria-label={l('取消回复','Cancel reply','取消回覆')}><X size={15}/></button></div>}
+        <button className="tool mini" type="button" disabled={busy} onClick={()=>answer(undefined)} aria-label={l('取消回复','Cancel reply','取消回覆')}><X size={15}/></button></div>}
       <textarea ref={box} className="field" placeholder={l('说说你的看法…','Join the conversation…','說說你的看法…')}
         value={text} disabled={muted||busy} maxLength={1000} onChange={e=>edit(e.target.value)}/>
       {image&&<div className="comment-attachment"><img src={image} alt=""/><button type="button" className="tool" disabled={busy}
         aria-label={l('移除配图','Remove photo','移除配圖')} onClick={()=>attach('')}><X size={15}/></button></div>}
       {emoji&&<div className="emoji-strip">{['👍','🔥','🎮','💜','🥳','😂','🤝','🎯','🏆','🥹'].map(v=>
-        <button key={v} type="button" onClick={()=>emojiAtCursor(v)}>{v}</button>)}</div>}
+        <button key={v} type="button" disabled={busy||muted} onClick={()=>emojiAtCursor(v)}>{v}</button>)}</div>}
       <div className="thread-controls">
         {user&&<div className="thread-media">
           <button className="tool" type="button" disabled={muted||busy} aria-pressed={emoji} aria-label={l('评论表情','Emoji','留言表情')}
@@ -197,7 +197,7 @@ export function Discussion({post,box}:{post:Post;box:RefObject<HTMLTextAreaEleme
         {row.userId===post.userId&&<span className="op-badge">{l('楼主','OP','樓主')}</span>}
         {row.pinned&&<span className="op-badge"><Pin size={11}/>{l('置顶','Pinned','置頂')}</span>}
         <ReportButton kind="comment" peer={row.userId} target={row.id} compact/>
-        {(row.userId===user?.id||post.userId===user?.id)&&<button className="tool danger-text" aria-label={l('删除评论','Delete comment','刪除留言')}
+        {(row.userId===user?.id||post.userId===user?.id)&&<button className="tool danger-text" disabled={busy} aria-label={l('删除评论','Delete comment','刪除留言')}
           onClick={()=>remove(row.id)}><Trash2 size={15}/></button>}
         {row.reply&&<button className="quoted" onClick={()=>reset(row.reply!.id)}>
           <CornerDownRight size={14}/><strong>{row.reply.name}</strong><span>{row.reply.content||l('[图片]','[Photo]','[圖片]')}</span>
@@ -228,9 +228,9 @@ export function Discussion({post,box}:{post:Post;box:RefObject<HTMLTextAreaEleme
         onClick={()=>void update()}>{l('保存评论','Save comment','儲存留言')}</button></div>
     </Sheet>}
     {data&&allPages>1&&<div className="between">
-      <button className="btn soft" disabled={data.page===0} onClick={()=>move(data.page-1)}><ChevronLeft size={16}/>{l('上一页','Prev','上一頁')}</button>
+      <button className="btn soft" disabled={busy||data.page===0} onClick={()=>move(data.page-1)}><ChevronLeft size={16}/>{l('上一页','Prev','上一頁')}</button>
       <span>{data.page+1} / {allPages}</span>
-      <button className="btn soft" disabled={data.page+1>=allPages} onClick={()=>move(data.page+1)}>{l('下一页','Next','下一頁')}<ChevronRight size={16}/></button>
+      <button className="btn soft" disabled={busy||data.page+1>=allPages} onClick={()=>move(data.page+1)}>{l('下一页','Next','下一頁')}<ChevronRight size={16}/></button>
     </div>}
     {removing&&<Sheet title={l('删除这条评论？','Delete this comment?','刪除這則留言？')} onClose={()=>{if(!busy)remove('');}}>
       <p>{l('删除后无法恢复。','This cannot be undone.','刪除後無法復原。')}</p>

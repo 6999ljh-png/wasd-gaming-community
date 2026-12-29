@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { BookOpen, Check, ChevronRight, Gamepad2, UsersRound, Plus, SquarePen, Trash2, Zap } from 'lucide-react';
 import { useHub, type LibraryItem } from '../contexts/HubContext';
 import { games, gameFor, gameTitle, genreLabel } from '../utils/games';
@@ -59,8 +59,14 @@ export function GamePage() {
 
 function LibraryRow({ item }: {item: LibraryItem}) {
   const { go, setGame, l, language, busy } = useHub();
-  const [hours,setHours] = useState(String(item.playTime));
-  const [status,setStatus] = useState(item.status);
+  // Follow refreshed values for untouched fields. Release each local edit once saved.
+  const [draftHours,setHours] = useState<string>();
+  const [draftStatus,setStatus] = useState<string>();
+  const hours=draftHours??String(item.playTime), status=draftStatus??item.status;
+  useEffect(()=>{
+    if(draftHours && Number(draftHours)===item.playTime)setHours(undefined);
+    if(draftStatus===item.status)setStatus(undefined);
+  },[draftHours,draftStatus,item.playTime,item.status]);
   const game = gameFor(item.gameId) ?? gameFor(item.gameName);
   const name = game ? gameTitle(game,language) : item.gameName;
   const saving = busy.includes('game-' + item.gameId);
@@ -85,7 +91,7 @@ function LibraryRow({ item }: {item: LibraryItem}) {
       <input className="field" type="number" min="0" max="999999" step="0.1" required
         value={hours} onChange={e => setHours(e.target.value)} disabled={saving}/></label>
     <div className="library-tools">
-      <button className="btn soft" disabled={saving || (Number(hours) === item.playTime && status === item.status)}>{l('保存','Save','儲存')}</button>
+      <button className="btn soft" disabled={saving || !hours || (Number(hours) === item.playTime && status === item.status)}>{l('保存','Save','儲存')}</button>
       <button type="button" className="tool danger-text" disabled={saving} aria-label={l('移除 ','Remove ','移除 ') + name}
         onClick={() => setGame(item.gameId,item.gameName)}><Trash2 size={17}/></button>
     </div>

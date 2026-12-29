@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { ChatDraft } from '../hooks/useChatDraft';
 import { useDuo, type Options } from '../hooks/useDuo';
 import { loadOptions } from '../utils/duoPrefs';
 import { useHub } from './HubContext';
@@ -22,7 +23,7 @@ function useDuoState() {
   // Drafts live only in this mounted account and room, never in localStorage.
   const drafts=useMemo(()=>({tag:'',message:'',remember:true}),[user?.id,roomId]);
   // Never carry unsent chat into another account, squad or lineup.
-  type PendingLine={room:string;version:number;text:string;id?:string};
+  type PendingLine=ChatDraft&{room:string;version:number};
   const squadDraft=useMemo<{line?:PendingLine}>(()=>({}),[user?.id]);
   useEffect(()=>{
     const line=squadDraft.line;

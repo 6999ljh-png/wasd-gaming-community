@@ -1,7 +1,26 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ArrowLeft, Check, Clipboard, LoaderCircle, SearchX, X } from 'lucide-react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useLanguage } from '../contexts/LanguageContext';
+
+// Browser Back can unmount a screen even while its buttons are locked.
+// Late results may update shared data, but must not take over a newer view.
+export function useMountedRef(){
+  const active=useRef(true);
+  useLayoutEffect(()=>{
+    active.current=true;
+    return ()=>{active.current=false;};
+  },[]);
+  return active;
+}
+
+// Forms with a publish or save action need an explicit confirmation.
+// Keep normal Enter handling for textareas, buttons and IME composition.
+export function explicitAction(e:KeyboardEvent<HTMLFormElement>){
+  if(e.key!=='Enter'||e.nativeEvent.isComposing||e.nativeEvent.keyCode===229||!(e.target instanceof HTMLInputElement))return;
+  e.preventDefault();
+  if(e.target.type==='text')e.currentTarget.querySelector('textarea')?.focus();
+}
 
 export function Panel({ className = '', children }: { className?: string; children: ReactNode }) {
   return <section className={'pane ' + className}>{children}</section>;

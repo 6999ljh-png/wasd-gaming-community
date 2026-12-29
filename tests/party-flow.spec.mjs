@@ -45,7 +45,11 @@ test('friends create a private duo, minimize, keep drafts, share IDs on mutual r
     await expect(a.locator('.community-chat input')).toHaveValue('我来开房');
     await expect(lobby(a)).toContainText('邀请收到了');
     await expect(lobby(a)).not.toContainText('Summer#22');
-    await btn(a,'准备').click();
+    await tag.press('Enter');
+    await expect(tag).toHaveValue('Winter#11');
+    await expect(btn(a,'准备')).toBeEnabled();
+    await expect(lobby(b)).not.toContainText('Winter#11');
+    await btn(a,'准备').press('Enter');
     await expect(lobby(a)).toContainText('Summer#22');
     await expect(lobby(b)).toContainText('Winter#11',{timeout:2700});
     const other=await visit(guest,'home',{isMobile:false,hasTouch:false,viewport:{width:1280,height:840}});

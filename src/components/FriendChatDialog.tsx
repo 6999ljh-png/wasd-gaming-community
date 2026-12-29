@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { InviteButton, InviteNotice } from './Party';
+import { useMountedRef } from './Surface';
 import { BlockButton } from './SafetyActions';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from './ui/dialog';
 import { Portrait } from './ui/portrait';
@@ -29,6 +30,7 @@ export function FriendChatDialog() {
 }
 
 function Conversation({ friend, token, drafts }: { friend: Friend; token: string; drafts: Map<string,ChatDraft> }) {
+  const active=useMountedRef();
   const [draft]=useState<ChatDraft>(()=>drafts.get(friend.id)??{message:''});
   useEffect(()=>{drafts.set(friend.id,draft);},[drafts,friend.id,draft]);
   const { t } = useLanguage();
@@ -65,10 +67,18 @@ function Conversation({ friend, token, drafts }: { friend: Friend; token: string
     };
   }, [load, messageVersion, connected]);
 
+  useEffect(()=>{
+    // A send started in an earlier dialog can finish after this one's first load.
+    let live=true;
+    void draft.delivery?.then(ok=>{if(live&&ok)void load();});
+    return ()=>{live=false;};
+  },[draft,load]);
+
   async function send({ id, text }: OutgoingMessage) {
     const { message } = await communityApi<{ message: DirectMessage }>(token, '/messages/send', {
       id, recipientId: friend.id, content: text,
     });
+    if(!active.current)return;
     ++request.current;
     setMessages(previous => previous.some(m => m.id === message.id) ? previous : [...previous, toChat(message)]);
     void load();

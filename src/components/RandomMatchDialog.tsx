@@ -56,6 +56,8 @@ function Setup({ join, pending }: { join: (settings: Options,listed:boolean) => 
   const matching=useOrderedGames().filter(game=>gameMatches(game,query));
   const filtered=expanded||query?matching:matching.filter((g,i)=>g.id===options.game||i<(matching.slice(0,8).some(x=>x.id===options.game)?8:7));
 
+  const canUseGame=filtered.some(game=>game.id===options.game);
+
   function select(changes: Partial<Options>) {
     const next = { ...options, ...(changes.game?readPrefs(uid,changes.game):{}), ...changes };
     rememberPrefs(uid,next);
@@ -67,7 +69,7 @@ function Setup({ join, pending }: { join: (settings: Options,listed:boolean) => 
       <div className="duo-options">
         <fieldset className="duo-options-body" disabled={pending}>
           <div className="duo-section">
-            <button type="button" className="switch-squad" onClick={()=>go('squads',options.game)}>
+            <button type="button" className="switch-squad" disabled={!canUseGame} onClick={()=>go('squads',options.game)}>
               <UsersRound size={16}/>{l('多人组队','Squads','多人組隊')} · 2–5
             </button>
             <div className="duo-section-label">
@@ -117,11 +119,11 @@ function Setup({ join, pending }: { join: (settings: Options,listed:boolean) => 
           <UsersRound size={18}/>{l('查看已发邀请','View sent invite','查看已發邀請')}
         </button>:<div className="duo-start">
           <button className="duo-secondary" type="button" onClick={()=>invite('',options)}
-            disabled={pending||!filtered.some(game=>game.id===options.game)}>
+            disabled={pending||!canUseGame}>
             <UsersRound size={18}/>{l('邀请好友','Invite friend','邀請好友')}
           </button>
           <button type="button" className="duo-primary" onClick={() => { select({}); join(options,listed&&!muted); }}
-            disabled={pending||!filtered.some(game => game.id === options.game)}>
+            disabled={pending||!canUseGame}>
             {pending ? <Loader2 className="animate-spin" size={19} /> : <Zap size={18} fill="currentColor" />}
             {listed&&!muted?l('开始招募','List & search','開始招募'):t('match.start')}
           </button>
