@@ -70,18 +70,26 @@ test('drafts tolerate incomplete options, publishing checks duplicates, restrict
   await c.ask(url,{choices:[1]},409,'PUT');
 });
 
-test('topic and format filters act before cursor paging, replies and last activity have independent rankings',async()=>{
+test('topic and format filters act before cursor paging, replies and last activity have independent rankings',async t=>{
   const {a,b,c,guest,db}=await create();
   const p=await publish(a,{poll,tags:['双排','合作'],gameName:'星露谷物语'});
   const q=await publish(b,{content:'寻求建议',tags:['双排']});
   const r=await publish(c,{content:'旧帖',tags:['伪热点']});
   db.prepare('UPDATE posts SET created=? WHERE id=?').run(Date.now()-8*86400000,r.id);
+  // Fast runners can create both posts' last replies in one millisecond.
+  // Exercise a later reply and a tie independently of wall-clock speed.
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  t.mock.timers.tick(1);
   await b.ask(path(p)+'/comments',{content:'1'});await b.ask(path(p)+'/comments',{content:'2'});
+  t.mock.timers.tick(1);
   await a.ask(path(r)+'/comments',{content:'3'});
   const get=async s=>(await guest.ask('/posts?'+s)).posts.map(v=>v.id);
   assert.deepEqual(await get('period=7&media=poll&game=stardew'),[p.id]);
   assert.deepEqual(await get('order=replies&limit=1'),[p.id]);
   assert.deepEqual(await get('order=active&limit=1'),[r.id]);
+  await b.ask(path(p)+'/comments',{content:'same time as 3'});
+  // Equal last-activity times use post creation time as the next sort key.
+  assert.deepEqual(await get('order=active&limit=1'),[p.id]);
   assert.deepEqual(await get('unanswered=1'),[q.id]);
   assert.equal((await guest.ask('/forum/topics')).topics[0].posts,2);
   await c.ask('/blocks',{peer:a.id});
@@ -89,9 +97,14 @@ test('topic and format filters act before cursor paging, replies and last activi
   for(const args of ['period=999','media=xxx','order=admin','unanswered=2'])await c.ask('/posts?'+args,null,400);
 });
 
-test('moderator pinning, curation and private profile placement have distinct authorization, revision and scope',async()=>{
+test('moderator pinning, curation and private profile placement have distinct authorization, revision and scope',async t=>{
   const {a,b,c,guest,db}=await create();
-  const x=await publish(a,{title:'教程',content:'文本'}),y=await publish(a,{content:'新帖'}),z=await publish(b,{content:'最新'});
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const x=await publish(a,{title:'教程',content:'文本'});
+  t.mock.timers.tick(1);
+  const y=await publish(a,{content:'新帖'});
+  t.mock.timers.tick(1);
+  const z=await publish(b,{content:'最新'});
   const set=(who,post,action,status=200)=>who.ask('/admin/curation/'+post.id,{action,revision:null},status,'PUT');
   await set(a,x,'feature',403);
   await a.ask(path(x)+'/profile-pin',{},200,'PUT');
