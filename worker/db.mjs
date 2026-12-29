@@ -76,7 +76,7 @@ export async function ownMedia(db, uid, files,video='') {
   requireThat(Array.isArray(files) && files.length<=9 && files.every(media));
   files=mediaPaths(files,video);
   if (!files.length) return;
-  const result = await first(db,`SELECT COUNT(*) AS n FROM uploads u WHERE u.player=?
+  const result = await first(db,`SELECT COUNT(*) AS n FROM uploads u WHERE u.player=? AND u.private_story IS NULL
     AND u.path IN (SELECT value FROM json_each(?))
     AND NOT EXISTS(SELECT 1 FROM draft_images d WHERE d.path=u.path AND d.expires<=?)`,
     uid,JSON.stringify(files),Date.now());

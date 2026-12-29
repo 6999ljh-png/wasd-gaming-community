@@ -1,3 +1,4 @@
+import {StoryPreferences} from './StoryPreferences';
 import {InterestEntry} from './FeedPreferences';
 import {PausedPlayers} from './TeammateFeedback';
 import { useEffect, useState } from 'react';
@@ -72,6 +73,7 @@ export function PrivacyPage() {
         </div>)}
         <InterestEntry/>
       </Panel>
+      <StoryPreferences/>
       <PausedPlayers/>
       <Panel className="security-panel">
         <h2><UserRoundX size={18}/>{l('黑名单','Blocked players','黑名單')} <small>{social.blocked.length}</small></h2>

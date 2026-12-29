@@ -1,3 +1,4 @@
+import {canReadPrivateMedia,lifetime} from './story-access.mjs';
 import { clipPath, first, media, requireThat, rows, run, stmt } from './db.mjs';
 
 const mebibyte=1024*1024;
@@ -30,15 +31,16 @@ export async function saveImage({DB,IMAGES},path,bytes,player) {
 // A new draft can be previewed only in its uploader's active session.
 const inComments=`EXISTS (SELECT 1 FROM comments r WHERE r.image<>'' AND r.image=u.path AND r.author=u.player)`;
 const inPost=`(instr(images,u.path)>0 OR video=u.path)`;
-const referenced=`(EXISTS (SELECT 1 FROM players WHERE avatar=u.path)
+export const referenced=`(EXISTS (SELECT 1 FROM players WHERE avatar=u.path)
   OR ${inComments} OR EXISTS (SELECT 1 FROM posts WHERE author=u.player AND ${inPost}))`;
 export async function imageData({DB,IMAGES},path,session='') {
   if(!media(path)&&!clipPath(path)) return null;
   const now=Date.now();
-  const allowed=await first(DB,`SELECT 1 FROM uploads u WHERE u.path=? AND (${referenced} OR EXISTS(
+  const allowed=await first(DB,`SELECT 1 FROM uploads u WHERE u.path=? AND u.private_story IS NULL AND (${referenced} OR EXISTS(
     SELECT 1 FROM draft_images d JOIN sessions s ON s.player=u.player
       WHERE d.path=u.path AND d.expires>? AND s.token_hash=? AND s.expires>?))`,path,now,session,now);
-  return allowed?IMAGES.get(path,'arrayBuffer'):null;
+  const visible=allowed||await canReadPrivateMedia(DB,path,session,now);
+  return visible?IMAGES.get(path,'arrayBuffer'):null;
 }
 
 // Refuse to publish a path that was retired between the ownership check and
@@ -97,6 +99,7 @@ export async function collectImages({DB,IMAGES}) {
     // decision or a cascading delete. Restore any remaining private draft
     // before collecting its last attachment. Never sweep legacy uploads.
     await DB.batch([
+      stmt(DB,'DELETE FROM private_stories WHERE id IN (SELECT id FROM private_stories WHERE created<=? ORDER BY created LIMIT 40)',Date.now()-lifetime),
       stmt(DB,'DELETE FROM post_drafts WHERE id IN (SELECT id FROM post_drafts WHERE expires<=? LIMIT 50)',Date.now()),
       stmt(DB,`INSERT OR IGNORE INTO draft_images(path,expires)
         SELECT u.path,coalesce((SELECT max(d.expires) FROM post_drafts d WHERE d.player=u.player AND

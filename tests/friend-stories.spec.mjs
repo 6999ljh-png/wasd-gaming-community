@@ -168,10 +168,23 @@ test('multi-photo stories use the public post, sync a second device, respect red
     await a.setViewportSize({width:320,height:345});
     await expect(btn(view,'发送私信')).toBeInViewport();
     await a.setViewportSize({width:390,height:795});
+    // Capture focus when the first story replaces the loader. Waiting for
+    // the eventual focus target hides lost shortcuts on a busy browser.
+    await pc.evaluate(()=>{
+      new MutationObserver((_,watch)=>{
+        const body=document.querySelector('.story-body');
+        if(!body)return;
+        watch.disconnect();
+        window.storyFocusedOnMount=body===document.activeElement;
+      }).observe(document.body,{childList:true,subtree:true});
+    });
     await chip(pc,'夏日橘子汽水').click();
     const desktop=viewer(pc);
     await expect(desktop).toContainText('1 / 2');
-    await pc.keyboard.press('Space');
+    await pc.keyboard.down('Space');
+    await pc.keyboard.down('Space');
+    await pc.keyboard.up('Space');
+    expect(await pc.evaluate(()=>window.storyFocusedOnMount)).toBe(true);
     await expect(desktop.locator('.story-stage')).toHaveAttribute('data-paused','true');
     await pc.keyboard.press('ArrowRight');
     await expect(desktop).toContainText('2 / 2');

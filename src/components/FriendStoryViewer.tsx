@@ -1,6 +1,6 @@
-import {useEffect,useRef,useState,type KeyboardEvent} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState,type KeyboardEvent} from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import {ArrowUpRight,ChevronLeft,ChevronRight,Heart,Pause,Play,Send,Smile,Volume2,VolumeX,X} from 'lucide-react';
+import {ArrowUpRight,ChevronLeft,ChevronRight,Ellipsis,Heart,LockKeyhole,Pause,Play,Send,Smile,Volume2,VolumeX,X} from 'lucide-react';
 import {useHub,type Post} from '../contexts/HubContext';
 import {useCommunity} from '../contexts/CommunityContext';
 import {useTeam} from '../contexts/DuoContext';
@@ -11,6 +11,9 @@ import {CommunityError} from '../utils/communityApi';
 import {gameFor,gameTitle,timeAgo} from '../utils/games';
 import {Portrait,GameIcon} from './ui/portrait';
 import {Spinner} from './Surface';
+import {StoryContact} from './StoryPreferences';
+import {StoryInfo} from './StoryInfo';
+import {useAudienceLabels} from './StoryAudience';
 import {localClip} from './Clips';
 import '../styles/story-viewer.css';
 
@@ -66,7 +69,11 @@ export default function FriendStoryViewer(){
       <Dialog.Content ref={dialog} tabIndex={-1} className="story-viewer" aria-describedby={undefined} style={bounds}
         data-compact={bounds&&bounds.height<420?'true':undefined}
         onClick={e=>{if(e.target===e.currentTarget)close();}}
-        onOpenAutoFocus={e=>{e.preventDefault();dialog.current?.focus();}}>
+        onOpenAutoFocus={e=>{
+          e.preventDefault();
+          const el=dialog.current;
+          if(el&&!el.contains(document.activeElement))el.focus({preventScroll:true});
+        }}>
         <Dialog.Title className="story-sr">{l('好友动态','Friend stories','好友動態')}</Dialog.Title>
         <div className="story-screen" key={item.id+'/'+item.edited}>
           <LoadStory item={item} directions={directions} position={{items:group.items,index}}
@@ -105,8 +112,13 @@ function LoadStory(props:EntryProps){
 }
 
 function WatchStory({item,post,name,avatar,directions,position,drafts,interrupt}:EntryProps&{post:Post}){
-  const {user,api,l,language,vote,busy,go,close}=useHub();
-  const {stories:{mark},refresh}=useCommunity();
+  const {user,api,l,language,vote,busy,go,close,run}=useHub();
+  const {stories:{mark},refresh,friends}=useCommunity();
+  const labels=useAudienceLabels();
+  const friend=friends.find(f=>f.id===post.userId);
+  const [panel,display]=useState<'info'|'options'>();
+  useEffect(()=>{if(interrupt)display(undefined);},[interrupt]);
+  const privateMode=!!post.visibility;
   const {items,index}=position;
   // Keep the current progress segment legible even for a very busy author.
   const first=Math.max(0,Math.min(index-11,items.length-24));
@@ -121,7 +133,9 @@ function WatchStory({item,post,name,avatar,directions,position,drafts,interrupt}
   const {draft,change,deliver,sending,failed}=useChatDraft(local);
   const input=useRef<HTMLInputElement>(null),video=useRef<HTMLVideoElement>(null);
   const body=useRef<HTMLDivElement>(null),receipted=useRef(false);
-  useEffect(()=>{body.current?.focus({preventScroll:true});},[]);
+  // Keyboard input can arrive on the first painted frame, before a passive
+  // effect would move focus from the loading dialog to the story controls.
+  useLayoutEffect(()=>{body.current?.focus({preventScroll:true});},[]);
   const clip=localClip(post.videoUrl);
   const external=!clip&&post.videoUrl?.startsWith('https://')?post.videoUrl:'';
   const count=clip?1:Math.max(1,post.images.length);
@@ -137,7 +151,7 @@ function WatchStory({item,post,name,avatar,directions,position,drafts,interrupt}
   };
   const {held,gestures}=useStoryGesture(step,directions.person,close);
   const waiting=media&&loaded!==frame&&broken!==frame;
-  const frozen=!visible||held||paused||typing||!!draft||emojis||sending||sent||interrupt||missing;
+  const frozen=!visible||!!panel||held||paused||typing||!!draft||emojis||sending||sent||interrupt||missing;
   const playing=!frozen&&!waiting;
   const {bar,draw}=useStoryProgress(frame,count,playing,clip&&broken!==frame?0:media?6500:9000,()=>step(1));
 
@@ -167,15 +181,29 @@ function WatchStory({item,post,name,avatar,directions,position,drafts,interrupt}
     return ()=>window.clearTimeout(t);
   },[sent]);
   function keys(e:KeyboardEvent){
-    if(e.target instanceof HTMLInputElement||e.altKey||e.ctrlKey||e.metaKey)return;
+    if(panel||e.target instanceof HTMLInputElement||e.altKey||e.ctrlKey||e.metaKey)return;
     if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
       e.preventDefault();
       (e.shiftKey?directions.person:step)(e.key==='ArrowRight'?1:-1);
     }else if(e.key===' '&&!(e.target instanceof HTMLButtonElement)){
-      e.preventDefault();pause(v=>!v);
+      e.preventDefault();if(!e.repeat)pause(v=>!v);
     }
   }
   const postLink=()=>{acknowledge();go('post',post.id);};
+  const react=()=>{
+    acknowledge();
+    if(!privateMode){vote(post,'like',undefined,changed);return;}
+    void run(post.id,async()=>{
+      try{
+        const latest=await api<typeof localVote>('/forum/stories/'+encodeURIComponent(post.id)+'/heart',
+          {owner:me,liked:!localVote.isLiked},'PUT');
+        changed(latest);
+      }catch(err){
+        if(err instanceof CommunityError&&err.status===404){unavailable(true);void refresh();}
+        else throw err;
+      }
+    });
+  };
   const previous=l('上一条动态','Previous story','上一則動態'),next=l('下一条动态','Next story','下一則動態');
   return <div ref={body} className="story-body" onKeyDown={keys} tabIndex={-1}>
     <div className="story-track" aria-hidden="true">
@@ -191,6 +219,7 @@ function WatchStory({item,post,name,avatar,directions,position,drafts,interrupt}
         {sound?<Volume2/>:<VolumeX/>}</button>}
       <button aria-label={paused?l('继续播放','Resume','繼續播放'):l('暂停播放','Pause','暫停播放')}
         onClick={()=>pause(v=>!v)}>{paused?<Play/>:<Pause/>}</button>
+      {friend&&<button aria-label={l('好友动态设置','Story preferences','好友動態設定')} onClick={()=>display('options')}><Ellipsis/></button>}
       <button aria-label={l('关闭动态','Close story','關閉動態')} onClick={close}><X/></button>
     </header>
     <div className={'story-stage'+(media?' with-media':'')} {...gestures} data-paused={frozen}>
@@ -207,11 +236,14 @@ function WatchStory({item,post,name,avatar,directions,position,drafts,interrupt}
         {game&&<div className="story-game"><GameIcon game={game}/>{gameTitle(game,language)}</div>}
         {!!title&&(!post.autoTitle||!media||!!post.poll)&&<h2>{title}</h2>}
         {text&&<p className={text.length<70?'short':''}>{text}</p>}
+        {privateMode&&!!post.tags.length&&<span className="story-topics">{post.tags.map(t=>'#'+t).join(' ')}</span>}
       </div>
     </div>
     <div className="story-controls">
       <button onClick={()=>step(-1)} aria-label={previous} disabled={!index&&!frame&&!directions.previous}><ChevronLeft/></button>
-      <button className="story-detail" onClick={postLink}>{l('查看原帖','View post','查看原文')}<ArrowUpRight size={15}/></button>
+      {post.visibility?<button className="story-detail story-scope" onClick={()=>{acknowledge();display('info');}}>
+        <LockKeyhole size={14}/>{labels[post.visibility]}<ChevronRight size={13}/></button>:
+        <button className="story-detail" onClick={postLink}>{l('查看原帖','View post','查看原文')}<ArrowUpRight size={15}/></button>}
       {external&&<a href={external} target="_blank" referrerPolicy="no-referrer" rel="noopener noreferrer" onClick={()=>pause(true)}>
         {l('外部视频','Video link','外部影片')}<ArrowUpRight size={15}/></a>}
       <button onClick={()=>step(1)} aria-label={next}><ChevronRight/></button>
@@ -252,10 +284,13 @@ function WatchStory({item,post,name,avatar,directions,position,drafts,interrupt}
           <button type="submit" disabled={!draft.trim()||sending||missing} aria-label={l('发送私信','Send private reply','傳送私訊')}>
             {sending?<Spinner/>:<Send/>}</button>
         </form>}
-      <button className="story-like" aria-pressed={localVote.isLiked} aria-label={l('点赞','Like','按讚')}
-        disabled={busy.includes(post.id)} onClick={()=>{acknowledge();vote(post,'like',undefined,changed);}}>
-        <Heart fill={localVote.isLiked?'currentColor':'none'}/>{localVote.likes||''}</button>
+      {privateMode&&own?<span className="story-hearts"><Heart size={17}/>{localVote.likes}</span>:
+        <button className="story-like" aria-pressed={localVote.isLiked} aria-label={l('点赞','Like','按讚')}
+          disabled={busy.includes(post.id)||missing} onClick={react}>
+          <Heart fill={localVote.isLiked?'currentColor':'none'}/>{localVote.likes||''}</button>}
     </div>
+    {panel==='options'&&friend&&<StoryContact friend={friend} close={()=>display(undefined)}/>}
+    {panel==='info'&&post.visibility&&<StoryInfo post={post} dismiss={()=>display(undefined)} withdrawn={close}/>}
     {(sent||failed||missing)&&<div className="story-feedback" role="status">
       {missing?l('动态已不可用','Story unavailable','動態已無法查看'):failed?
         l('发送失败，请重试','Send failed. Try again.','傳送失敗，請重試'):l('已发送私信','Private reply sent','私訊已送出')}</div>}

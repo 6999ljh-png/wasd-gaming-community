@@ -32,7 +32,7 @@ async function sanitize(db,uid,data){
 export function shortenUnused(db,uid,now=Date.now()){
   const until=now+86400000;
   return stmt(db,`UPDATE draft_images SET expires=? WHERE expires>? AND path IN
-    (SELECT path FROM uploads WHERE player=?) AND NOT EXISTS(
+    (SELECT path FROM uploads WHERE player=? AND private_story IS NULL) AND NOT EXISTS(
       SELECT 1 FROM post_drafts d WHERE d.player=? AND d.expires>? AND instr(d.payload,draft_images.path)>0)`,
     until,until,uid,uid,until);
 }
@@ -49,16 +49,21 @@ export function mountDrafts(app){
     await rate(db,'draft/'+uid,25);
     const value=await sanitize(db,uid,draft);
     const payload=JSON.stringify(value),expires=now+lifetime,paths=JSON.stringify(mediaPaths(value.images,value.videoUrl));
+    // A simultaneous private share can reserve media after the preflight.
+    // Recheck in the same batch that persists or updates the public editor draft.
+    const ready=`(SELECT count(*) FROM uploads WHERE player=? AND private_story IS NULL
+      AND path IN (SELECT value FROM json_each(?)))=?`;
+    const files=[uid,paths,new Set(mediaPaths(value.images,value.videoUrl)).size];
     const [_,write]=await db.batch([
       stmt(db,'DELETE FROM post_drafts WHERE id IN (SELECT id FROM post_drafts WHERE expires<=? LIMIT 50)',now),
       ref?stmt(db,`UPDATE post_drafts SET payload=?,revision=revision+1,saved=?,expires=?
-        WHERE id=? AND player=? AND revision=? AND expires>? RETURNING id,revision,saved,expires`,
-        payload,now,expires,ref.id,uid,ref.revision,now):
+        WHERE id=? AND player=? AND revision=? AND expires>? AND ${ready} RETURNING id,revision,saved,expires`,
+        payload,now,expires,ref.id,uid,ref.revision,now,...files):
       stmt(db,`INSERT INTO post_drafts(id,player,payload,revision,saved,expires) SELECT ?,?,?,1,?,?
-        WHERE (SELECT count(*) FROM post_drafts WHERE player=? AND expires>?)<12 RETURNING id,revision,saved,expires`,
-        id(),uid,payload,now,expires,uid,now),
+        WHERE (SELECT count(*) FROM post_drafts WHERE player=? AND expires>?)<12 AND ${ready} RETURNING id,revision,saved,expires`,
+        id(),uid,payload,now,expires,uid,now,...files),
       stmt(db,`UPDATE draft_images SET expires=max(expires,?) WHERE changes()=1 AND path IN
-        (SELECT u.path FROM uploads u JOIN json_each(?) j ON u.path=j.value WHERE u.player=?)`,expires,paths,uid),
+        (SELECT u.path FROM uploads u JOIN json_each(?) j ON u.path=j.value WHERE u.player=? AND u.private_story IS NULL)`,expires,paths,uid),
       ...(ref?[shortenUnused(db,uid,now)]:[])
     ]);
     const saved=write.results[0];

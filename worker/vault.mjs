@@ -4,12 +4,12 @@ import { bytes, first, hash, hex, id, rows, stmt } from './db.mjs';
 // match, expiring presence signal, or the routing decision for the live site.
 const durable=[
   'guard_binding','players','feed_settings','player_progress','account_links','google_auth_config','google_links','passkeys','factors','recovery_codes',
-  'security_events','friends','friend_requests','blocks','follows','library','duo_ranks','game_wishes','post_drafts','posts','messages','poll_votes','rallies','rally_seats','comments','comment_likes','votes',
+  'security_events','friends','story_options','story_contacts','friend_requests','blocks','follows','library','duo_ranks','game_wishes','post_drafts','posts','messages','poll_votes','rallies','rally_seats','comments','comment_likes','votes',
   'reactions','bookmarks','events','participants','notices','uploads','draft_images','image_cleanup',
   'moderation_owners','reports','moderation_actions','restrictions','restriction_appeals','content_checks','content_uses'
 ];
 const skipped=new Set([
-  'story_reads','news_cache','community_counts','feed_signals','feed_hidden','duo_samples','duo_nights','duo_push_key','match_pauses','squads','squad_members','squad_messages','squad_removed','squad_invites',
+  'private_stories','story_grants','story_reply_links','story_reads','news_cache','community_counts','feed_signals','feed_hidden','duo_samples','duo_nights','duo_push_key','match_pauses','squads','squad_members','squad_messages','squad_removed','squad_invites',
   'post_search','post_search_idx','post_search_data','post_search_content','post_search_docsize','post_search_config',
   'wasd_publication','d1_migrations','sessions','auth_requests','auth_tickets','google_proofs','passkey_requests',
   'account_confirmations','factor_approvals','factor_setups','second_requests','known_browsers','appeal_access',

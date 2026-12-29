@@ -7,7 +7,7 @@ import {Spinner} from './Surface';
 
 export const localClip=(url?:string)=>!!url&&/^\/media\/[a-f0-9-]{36}\.mp4$/.test(url);
 
-export function ClipField({url,change,disabled,busy}:{url:string;change:(path:string)=>void;disabled:boolean;busy:(on:boolean)=>void}){
+export function ClipField({url,change,disabled,busy,story=false}:{story?:boolean;url:string;change:(path:string)=>void;disabled:boolean;busy:(on:boolean)=>void}){
   const {l,errorText}=useHub();
   const active=useRef<XMLHttpRequest>();
   const input=useRef<HTMLInputElement>(null);
@@ -52,12 +52,18 @@ export function ClipField({url,change,disabled,busy}:{url:string;change:(path:st
     </button>}
     {!url&&percent===null&&<details className="clip-help">
       <summary>{l('格式与上传限制','Formats and limits','格式與上傳限制')}</summary>
-      <small>{l('请使用普通 MP4，视频编码选 H.264，音频选 AAC。每小时最多上传 3 次，每天 8 次，账号可用 96 MiB，含临时视频。也可以点正文下方的摄像机图标，添加 HTTPS 视频链接。',
+      <small>{story?l('仅支持上传 MP4，H.264 视频、AAC 音频，最长 90 秒，最大 16 MiB。每小时最多 3 次，每天 8 次。账号可用 96 MiB，包含临时视频。',
+        'Upload H.264 MP4 with AAC audio, up to 90 seconds and 16 MiB. Limit of 3 per hour, 8 per day and 96 MiB per account including drafts.',
+        '僅支援上傳 MP4，H.264 影片、AAC 音訊，最長 90 秒，最大 16 MiB。每小時最多 3 次，每天 8 次。帳號可用 96 MiB，含暫存影片。'):
+        l('请使用普通 MP4，视频编码选 H.264，音频选 AAC。每小时最多上传 3 次，每天 8 次，账号可用 96 MiB，含临时视频。也可以点正文下方的摄像机图标，添加 HTTPS 视频链接。',
         'Use a progressive H.264 MP4 with AAC audio. Limit of 3 uploads per hour, 8 per day and 96 MiB per account including drafts. Use the video camera button for HTTPS links.',
         '請使用一般 MP4，影片編碼選 H.264，音訊選 AAC。每小時 3 次，每天 8 次，帳號限 96 MiB，含暫存影片。可按攝影機圖示加入 HTTPS 連結。')}</small>
     </details>}
     {error&&<p role="alert" className="form-error">{error}</p>}
-    {localClip(url)&&<small>{l('发布后公开，未存入草稿箱的临时视频 24 小时后过期。','Public when posted. Unsaved clips expire in 24 hours.','發佈後公開，未存入草稿匣的短片 24 小時後過期。')}</small>}
+    {localClip(url)&&<small>{story?l('视频仅在所选范围内可见，随动态失效。未发布的视频暂存 24 小时。',
+      'Only your chosen audience can view the clip until your story expires. Unpublished clips expire in 24 hours.',
+      '影片僅在所選範圍內可見，隨動態失效。未發佈的影片暫存 24 小時。'):
+      l('发布后公开，未存入草稿箱的临时视频 24 小时后过期。','Public when posted. Unsaved clips expire in 24 hours.','發佈後公開，未存入草稿匣的短片 24 小時後過期。')}</small>}
   </div>;
 }
 export function Clip({url,poster,game,compact=false}:{url:string;poster?:string;game?:string;compact?:boolean}){

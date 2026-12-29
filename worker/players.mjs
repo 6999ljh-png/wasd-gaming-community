@@ -1,3 +1,4 @@
+import {lifetime} from './story-access.mjs';
 import {storyMessage} from './friend-stories.mjs';
 import {validRank} from './duo-ranks.mjs';
 import {withRules} from './game-rules.mjs';
@@ -18,8 +19,13 @@ function owner(c) {
 const contacts=`WITH contacts AS (SELECT b AS peer FROM friends WHERE a=?
   UNION ALL SELECT a FROM friends WHERE b=?) `;
 const dm=`SELECT id,sender AS senderId,recipient AS recipientId,content,created,story_post,
+  (SELECT l.story FROM story_reply_links l JOIN private_stories s ON s.id=l.story
+    JOIN story_grants g ON g.story=l.story AND g.viewer=messages.sender
+    WHERE l.sender=messages.sender AND l.message=messages.id AND s.author=messages.recipient
+      AND s.withdrawn=0 AND s.created>?) AS moment,
   (SELECT title FROM posts WHERE id=messages.story_post AND author=messages.recipient) AS story_title FROM messages `;
-const format=({created,story_post,story_title,...row})=>({...row,createdAt:iso(created),
+const format=({created,story_post,story_title,moment,...row})=>({...row,createdAt:iso(created),
+  ...(moment&&{story:{id:moment,private:true}}),
   ...(story_post&&story_title&&{story:{id:story_post,title:story_title}})});
 
 export function mountPlayers(app) {
@@ -37,7 +43,7 @@ export function mountPlayers(app) {
     await publishChecked(c,'player',[name,bio],[
       ...retireAvatar(db,uid,avatar),
       stmt(db,`UPDATE players SET name=?,avatar=CASE WHEN ? LIKE 'wasd:%' OR EXISTS(
-        SELECT 1 FROM uploads WHERE player=? AND path=?) THEN ? END,bio=?,preferences=? WHERE id=?`,
+        SELECT 1 FROM uploads WHERE player=? AND path=? AND private_story IS NULL) THEN ? END,bio=?,preferences=? WHERE id=?`,
         name,avatar,uid,avatar,avatar,bio,JSON.stringify([...new Set(prefs)]),uid),
       publishImages(db,[avatar])
     ]);
@@ -109,16 +115,16 @@ export function mountPlayers(app) {
     await rate(db,'dm/'+uid,40);
     const text=clean(content,500);
     const result=await db.batch([
-      story!==null?storyMessage(db,uid,peer,id,text,story,Date.now()):
+      ...(story!==null?storyMessage(db,uid,peer,id,text,story,Date.now()):[
       stmt(db,`INSERT OR IGNORE INTO messages(id,sender,recipient,content,created)
         SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM friends WHERE a=? AND b=?)`,
-        id,uid,peer,text,Date.now(),...pair(uid,peer)),
+        id,uid,peer,text,Date.now(),...pair(uid,peer))]),
       stmt(db,dm+`WHERE id=? AND sender=? AND recipient=?
-        AND EXISTS(SELECT 1 FROM friends WHERE a=? AND b=?)`,id,uid,peer,...pair(uid,peer))
+        AND EXISTS(SELECT 1 FROM friends WHERE a=? AND b=?)`,Date.now()-lifetime,id,uid,peer,...pair(uid,peer))
     ]);
-    const row=result[1].results[0];
+    const row=result.at(-1).results[0];
     requireThat(row,403);
-    if(story!==null)requireThat(row.story_post===story&&row.content===text,409);
+    if(story!==null)requireThat((row.story_post||row.moment)===story&&row.content===text,409);
     if(result[0].meta.changes)signal(c,'message',uid,peer);
     return c.json({message:format(row)});
   });
@@ -131,7 +137,7 @@ export function mountPlayers(app) {
       stmt(db,'SELECT 1 WHERE '+allowed,...keys),
       stmt(db,'UPDATE messages SET seen=1 WHERE recipient=? AND sender=? AND seen=0 AND '+allowed,uid,peer,...keys),
       stmt(db,dm+`WHERE ((recipient=? AND sender=?) OR (recipient=? AND sender=?)) AND `+
-        allowed+' ORDER BY created DESC,rowid DESC LIMIT 100',uid,peer,peer,uid,...keys)
+        allowed+' ORDER BY created DESC,rowid DESC LIMIT 100',Date.now()-lifetime,uid,peer,peer,uid,...keys)
     ]);
     requireThat(result[0].results.length,403);
     if(result[1].meta.changes)signal(c,'inbox',uid);

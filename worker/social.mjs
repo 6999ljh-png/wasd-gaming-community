@@ -1,4 +1,6 @@
-import { forgetStoryPair,storyIndex } from './friend-stories.mjs';
+import {forgetStoryPair} from './story-access.mjs';
+import {optionQueries,formatOptions} from './story-options.mjs';
+import { storyIndex } from './friend-stories.mjs';
 import { separateSquad } from './squad-state.mjs';
 import { forgetPair, forgetPlayer } from './recent.mjs';
 import { signal } from './live.mjs';
@@ -18,16 +20,16 @@ const requestsRead=`SELECT r.id,r.sender,r.recipient,r.created,p.id AS peer,p.na
 
 export async function socialInfo(db,uid,includeStories=false) {
   const now=Date.now();
-  const [prefs,requests,blocked,index]=await db.batch([
+  const [prefs,requests,blocked,index,config,list]=await db.batch([
     stmt(db,`SELECT show_presence,allow_requests,allow_invites,remember_teammates,allow_follows FROM players WHERE id=?`,uid),
     stmt(db,requestsRead,uid,uid,uid,Date.now()),
     stmt(db,`SELECT p.id,p.name,p.avatar FROM blocks b JOIN players p ON p.id=b.peer
       WHERE b.player=? ORDER BY b.created DESC`,uid),
-    ...(includeStories?[storyIndex(db,uid,now)]:[])
+    storyIndex(db,uid,now,includeStories),...optionQueries(db,uid)
   ]);
   const me=prefs.results[0];
   requireThat(me,401);
-  return {stories:{owner:uid,now,items:index?.results||[]},presence:!!me.show_presence,allowRequests:!!me.allow_requests,allowInvites:!!me.allow_invites,
+  return {stories:{owner:uid,now,items:index.results,options:formatOptions(config,list)},presence:!!me.show_presence,allowRequests:!!me.allow_requests,allowInvites:!!me.allow_invites,
     rememberTeammates:!!me.remember_teammates,allowFollows:!!me.allow_follows,blocked:blocked.results,
     requests:requests.results.map(r=>({id:r.id,userId:r.peer,name:r.name,avatar:r.avatar,
       incoming:r.recipient===uid,createdAt:iso(r.created)}))};
@@ -102,7 +104,7 @@ export function mountSocial(app) {
     const changes=await c.env.DB.batch([
       stmt(c.env.DB,'DELETE FROM friends WHERE a=? AND b=?',...pair(uid,peer)),
       forgetPair(c.env.DB,uid,peer,true),
-      forgetStoryPair(c.env.DB,uid,peer),
+      ...forgetStoryPair(c.env.DB,uid,peer),
       ...evict(c.env.DB,uid,peer,true)
     ]);
     if(changes[0].meta.changes)signal(c,'friends',uid,peer);
@@ -151,7 +153,7 @@ export function mountSocial(app) {
         OR (player=? AND post IN (SELECT id FROM posts WHERE author=?))`,uid,peer,peer,uid),
       stmt(db,'DELETE FROM match_pauses WHERE (player=? AND peer=?) OR (player=? AND peer=?)',uid,peer,peer,uid),
       stmt(db,'DELETE FROM follows WHERE (player=? AND author=?) OR (player=? AND author=?)',uid,peer,peer,uid),
-      forgetStoryPair(db,uid,peer),
+      ...forgetStoryPair(db,uid,peer),
       ...evict(db,uid,peer)
     ]);
     if(changes[5].results.length||changes[6].meta.changes)signal(c,'party',uid,peer);

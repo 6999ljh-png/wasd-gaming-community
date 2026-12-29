@@ -21,6 +21,10 @@ test('encrypted recovery to isolated D1 preserves data, ownership and 2FA but di
   await b.ask('/messages/send',{id:crypto.randomUUID(),owner:friend.id,recipientId:id,story:post.id,content:'Private reply'});
   await b.ask('/forum/stories/read',{owner:friend.id,ids:[post.id]},200,{},'PUT');
   assert.equal(env.DB.db.prepare('SELECT count(*) n FROM story_reads').get().n,1);
+  await a.ask('/forum/stories/options',{owner:id,peer:friend.id,mode:'star',limited:false,revision:0},200,{},'PUT');
+  const restricted=await a.ask('/forum/stories',{owner:id,scope:'selected',viewers:[friend.id],
+    content:'Temporary and private',studioKey:crypto.randomUUID()});
+  await b.ask('/messages/send',{id:crypto.randomUUID(),owner:friend.id,recipientId:id,story:restricted.id,content:'Durable reply'});
   await a.ask('/users/'+id+'/duo-ranks/lol',{rank:'gold'},200,{},'PUT');
   const {codes}=await enableFactor(a);
   const original=await archive(env,'manual','1'.repeat(40));
@@ -41,6 +45,12 @@ test('encrypted recovery to isolated D1 preserves data, ownership and 2FA but di
   assert.equal(db.prepare('SELECT author FROM comments').get().author,friend.id);
   assert.equal(db.prepare('SELECT count(*) n FROM story_reads').get().n,0);
   assert.equal(db.prepare("SELECT story_post FROM messages WHERE content='Private reply'").get().story_post,post.id);
+  assert.equal(db.prepare("SELECT recipient FROM messages WHERE content='Durable reply'").get().recipient,id);
+  assert.equal(db.prepare('SELECT mode FROM story_contacts WHERE player=? AND peer=?').get(id,friend.id).mode,'star');
+  assert.equal(db.prepare('SELECT revision FROM story_options WHERE player=?').get(id).revision,1);
+  for(const table of ['private_stories','story_grants','story_reply_links']){
+    assert.equal(db.prepare('SELECT count(*) n FROM '+table).get().n,0);
+  }
   assert.equal(db.prepare('SELECT count(*) n FROM friends').get().n,1);
   const login=visitor(protectedEnv(target));
   assert.equal((await login.ask('/session/login',credentials)).next,'second');
@@ -66,7 +76,7 @@ test('a damaged or misbound archive, unknown application table or missing migrat
   assert.equal(store.size,1);
 });
 
-for(const count of [12,16,20,21,23,25,26,30])test(`a ${count}-migration database can be cloned and upgraded without changing its original history`,async()=>{
+for(const count of [12,16,20,21,23,25,26,30,31])test(`a ${count}-migration database can be cloned and upgraded without changing its original history`,async()=>{
   const {env}=await vaultFixture();
   env.DB=bindings({empty:true}).DB;
   await migrate(env.DB,plan.slice(0,count));
@@ -83,7 +93,7 @@ for(const count of [12,16,20,21,23,25,26,30])test(`a ${count}-migration database
       VALUES('current','host','login','cs2','casual','any',3,0,0,'TEST',1,9999999999999);
     INSERT INTO squad_members(player,room,admission,joined_session,mic,joined,heartbeat)
       VALUES('host','current','fixture','login',1,1,1);`);
-  if(count===30)db.exec("INSERT INTO messages(id,sender,recipient,content,created) VALUES('msg','a','host','before stories',9)");
+  if(count>=30)db.exec("INSERT INTO messages(id,sender,recipient,content,created) VALUES('msg','a','host','before stories',9)");
   await archive(env,'release','2'.repeat(40));
   const {key}=await latestArchive(env);
   const target=bindings({empty:true});
@@ -110,7 +120,7 @@ for(const count of [12,16,20,21,23,25,26,30])test(`a ${count}-migration database
   for (const upgraded of [env.DB,target.DB]){
     assert.equal(await migrate(upgraded,plan),0);
     const check=upgraded.db;
-    if(count===30)assert.equal(check.prepare("SELECT content FROM messages WHERE id='msg' AND story_post IS NULL").get().content,'before stories');
+    if(count>=30)assert.equal(check.prepare("SELECT content FROM messages WHERE id='msg' AND story_post IS NULL").get().content,'before stories');
     assert.equal(check.prepare("SELECT name FROM players WHERE id='a' AND allow_follows=1").get().name,'玩家');
     assert.equal(check.prepare("SELECT content FROM posts WHERE id='b' AND edited IS NULL AND studio_key IS NULL AND auto_title=0").get().content,'一起玩吧');
     assert.equal(check.prepare("SELECT content FROM comments WHERE post='b' AND mentioned IS NULL AND reply_to IS NULL").get().content,'收到');

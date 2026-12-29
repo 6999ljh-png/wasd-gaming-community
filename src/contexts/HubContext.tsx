@@ -14,6 +14,7 @@ export type Player = Omit<UserData,'email'|'accessToken'> & { score: number };
 export type Author = Pick<Player,'id'|'name'|'avatar'|'level'>;
 export type Post = {
   id: string; title: string; content: string; userId: string; author: Author | null; type: string;
+  visibility?:Exclude<import('../hooks/useFriendStories').Visibility,'public'>;expires?:number;audience?:string[];
   gameName: string; likes: number; dislikes: number; likedBy: string[]; dislikedBy: string[]; views: number;
   canFollow?:boolean;preview?:{name:string;text:string;picture:number}[];
   reason?:string;poll?:import('../utils/poll').PollSummary;pinnedUntil?:number;featured?:boolean;profilePinned?:boolean;

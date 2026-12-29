@@ -71,7 +71,7 @@ async function add(c){
   const result=await publishChecked(c,'comment',[content],[
     stmt(db,`INSERT INTO comments(id,post,author,content,created,reply_to,mentioned,image)
       SELECT ?,p.id,?,?,?,?,?,? FROM posts p WHERE p.id=? AND ${visibleTo('p.author')}
-        AND (?='' OR EXISTS(SELECT 1 FROM uploads WHERE path=? AND player=?))
+        AND (?='' OR EXISTS(SELECT 1 FROM uploads WHERE path=? AND player=? AND private_story IS NULL))
         AND (? IS NULL OR EXISTS(SELECT 1 FROM comments r WHERE r.id=? AND r.post=p.id AND ${visibleTo('r.author')}))
         AND (? IS NULL OR (EXISTS(SELECT 1 FROM friends WHERE a=? AND b=?)
           AND NOT EXISTS(SELECT 1 FROM blocks WHERE (player=p.author AND peer=?) OR (player=? AND peer=p.author))))`,

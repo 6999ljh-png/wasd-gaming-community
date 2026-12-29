@@ -87,6 +87,9 @@ export function mountForum(app) {
     const db=c.env.DB,uid=member(c);
     const data=await body(c);
     const {ref,studioKey=null}=data;
+    // A private composer payload must never fall through to public publishing.
+    requireThat((data.scope===undefined||data.scope==='public')&&data.viewers===undefined);
+    if(data.owner!==undefined)requireThat(data.owner===uid,403);
     requireThat(studioKey===null||isId(studioKey));
     requireThat(!ref||isId(ref.id)&&Number.isSafeInteger(ref.revision));
     const nonce=ref?.id||studioKey;
@@ -127,9 +130,10 @@ export function mountForum(app) {
         VALUES(?,?,?,?,?,?,CASE WHEN
           (? IS NULL OR EXISTS(SELECT 1 FROM post_drafts WHERE id=? AND player=? AND revision=? AND expires>?))
           AND (? IS NULL OR EXISTS(SELECT 1 FROM friends WHERE a=? AND b=?))
-          AND (SELECT count(*) FROM uploads WHERE player=? AND path IN
+          AND NOT EXISTS(SELECT 1 FROM private_stories WHERE author=? AND studio_key=?)
+          AND (SELECT count(*) FROM uploads WHERE player=? AND private_story IS NULL AND path IN
           (SELECT value FROM json_each(?)))=? THEN ? END,?,?,?,1,?,?,?,?,?,?)`,key,uid,category,game,title,content,
-        ref?.id??null,ref?.id??null,uid,ref?.revision??0,Date.now(),peer,...pair(uid,peer||''),uid,
+        ref?.id??null,ref?.id??null,uid,ref?.revision??0,Date.now(),peer,...pair(uid,peer||''),uid,nonce,uid,
         JSON.stringify(paths),new Set(paths).size,JSON.stringify(images),JSON.stringify(tags),video,Date.now(),auto,peer,nonce,digest,
         poll?JSON.stringify(poll):'',poll?Date.now()+poll.hours*3600000:0),
       ...(ref?[stmt(db,'DELETE FROM post_drafts WHERE id=? AND player=? AND revision=?',ref.id,uid,ref.revision)]:[]),
@@ -180,7 +184,7 @@ export function mountForum(app) {
     const encoded=JSON.stringify(images);
     const edits=await publishChecked(c,'post',[title,content,game,video,...tags],[
       stmt(db,`UPDATE posts SET title=?,auto_title=?,content=?,tags=?,edited=?,featured=0,pinned_until=0,search_ready=1,category=?,game=?,video=?,
-          images=CASE WHEN (SELECT count(*) FROM uploads WHERE player=? AND path IN (SELECT value FROM json_each(?)))=? THEN ? END
+          images=CASE WHEN (SELECT count(*) FROM uploads WHERE player=? AND private_story IS NULL AND path IN (SELECT value FROM json_each(?)))=? THEN ? END
         WHERE id=? AND author=? AND edited IS ?
           AND (?=0 OR NOT EXISTS(SELECT 1 FROM squads WHERE recruit_post=posts.id)) RETURNING id`,
         title,auto,content,JSON.stringify(tags),now,category,game,video,uid,owned,new Set(paths).size,encoded,

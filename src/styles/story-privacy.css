@@ -1,0 +1,105 @@
+/* Use the same selection treatment in the composer and in friend settings. */
+.audience-entry,.audience-trigger,.audience-filter,.story-manage,.story-delivery,.audience-choices button,
+.audience-list button,.story-scope-line,.story-expiry,.permitted-people>div,.permitted-people>div>span,
+.story-hearts,.moment-attachments {display:flex;align-items:center;min-width:0}
+.audience-entry {flex-direction:column;align-items:flex-start;gap:4px}
+.audience-entry small {font-size:11px;padding-left:4px}
+.audience-trigger {color:var(--body);border-radius:20px;font-size:13px;font-weight:600;line-height:1.3;
+  padding:7px 10px 7px 9px;gap:6px;min-height:36px;background:var(--raised);max-width:100%}
+.audience-trigger[data-private=true] {background:var(--tint);color:var(--primary)}
+.audience-trigger svg,.audience-choices i,.audience-list svg,.story-manage svg {flex:none}
+.moment-attachments {flex-wrap:wrap;gap:10px;align-items:flex-start}
+.moment-attachments .photo-editor:only-child,.moment-attachments .clip-field:only-child {width:100%}
+.moment-attachments .clip-field:not(:only-child) {flex:1;min-width:145px}
+.moment-attachments .clip-add {background:var(--raised);border:1px solid var(--line);min-height:36px;
+  padding:6px 12px;font-size:13px;gap:7px;width:fit-content}
+.moment-attachments .clip-add small {display:none}
+.moment-attachments .clip-add b {font-weight:550}
+.moment-attachments .clip-add svg {width:17px;height:17px}
+.moment-attachments .clip-field video {display:block;width:100%;max-height:340px;object-fit:contain;background:#07070b;border-radius:14px}
+.moment-saved {color:var(--muted);font-size:12px;line-height:1.5}
+.audience-choices {display:grid;gap:6px;grid-template-columns:minmax(0,1fr)}
+.audience-choices button {gap:12px;background:transparent;text-align:start;width:100%;padding:12px 13px;
+  border:1px solid transparent;border-radius:14px;line-height:1.45}
+.audience-choices button:enabled:hover,.audience-list button:enabled:hover {background:var(--raised)}
+.audience-choices button[aria-pressed=true] {border-color:color-mix(in srgb,var(--primary) 46%,transparent);background:var(--tint)}
+.audience-choices button>span {flex:1;display:grid;min-width:0;gap:3px;overflow-wrap:anywhere}
+.audience-choices strong {color:var(--ink);font-size:15px;font-weight:620}
+.audience-choices small,.audience-list small,.story-limit small {color:var(--muted);font-size:13px;line-height:1.55}
+.audience-choices i,.story-check {display:grid;place-items:center;color:var(--muted);border-radius:50%}
+.audience-choices i:first-child {background:var(--raised);height:35px;width:35px}
+.audience-choices [aria-pressed=true] i:first-child {background:var(--surface);color:var(--primary)}
+.story-check {height:20px;width:20px;border:1.5px solid var(--edge);flex:none}
+[aria-pressed=true]>.story-check {background:var(--purple);border-color:var(--purple);color:white}
+.audience-people {margin-block:12px;overflow:hidden;border:1px solid var(--line);border-radius:14px;min-width:0}
+.audience-filter {border-bottom:1px solid var(--line);padding:8px 13px;gap:8px;background:var(--raised);color:var(--muted)}
+.audience-filter input {flex:1;min-width:0;padding:3px 0;background:transparent;font-size:16px;color:var(--ink)}
+.audience-filter input::placeholder {font-size:14px;color:var(--muted)}
+.audience-filter b {font-size:13px;color:var(--primary);white-space:nowrap}
+.audience-list {overflow-y:auto;max-height:min(220px,27dvh);overscroll-behavior:contain;scrollbar-width:thin}
+.audience-list button {width:100%;padding:9px 13px;gap:10px;text-align:start;color:var(--primary)}
+.audience-list span:not(.portrait) {min-width:0;flex:1;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+.audience-list p,.audience-people>.text-link {padding:10px 14px;font-size:13px;color:var(--muted)}
+.audience-people>.text-link {color:var(--primary)}
+.hub-sheet .audience-note,.hub-sheet .audience-warn {margin:13px 3px 0;font-size:13px}
+.audience-note svg {display:inline;vertical-align:-2px;margin-right:5px;color:var(--primary)}
+.hub-sheet .audience-warn {color:var(--red)}
+.story-settings h2 {display:flex;align-items:center}
+.story-delivery {background:var(--raised);border-radius:13px;padding:4px;gap:4px;margin:17px 0 11px}
+.story-delivery button {flex:1;min-height:38px;min-width:0;overflow-wrap:anywhere;font-size:14px;font-weight:570;
+  padding:6px 4px;line-height:1.4;border-radius:10px;color:var(--muted)}
+.story-delivery [aria-pressed=true] {background:var(--surface);color:var(--primary);box-shadow:0 1px 5px #0002}
+.story-manage {min-height:54px;width:100%;color:var(--body);gap:9px;border-top:1px solid var(--line);font-size:14px}
+.story-manage span {flex:1;text-align:start}
+.story-manage small {color:var(--muted)}
+.story-manage[aria-expanded=true] svg:last-child {transform:rotate(90deg)}
+.story-settings .audience-people {margin-top:0}
+.story-limit {border-top:1px solid var(--line);margin-top:14px;gap:14px}
+.story-limit .security-detail strong {font-size:14px}
+.hub-dim:has(+.story-over) {z-index:97}
+.hub-sheet.story-over {z-index:98}
+.story-scope-line {gap:7px;color:var(--primary);font-weight:640;font-size:15px}
+.story-expiry {margin:7px 0 18px;gap:7px}
+.private-story-text {font-size:15px;line-height:1.7;white-space:pre-line;overflow-wrap:anywhere;max-height:34dvh;overflow-y:auto;
+  padding:14px 16px;border-radius:13px;background:var(--raised);margin:14px 0}
+.permitted-people {margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}
+.permitted-people h3 {font-size:15px;font-weight:640}
+.permitted-people>div {flex-wrap:wrap;gap:7px;margin-block:10px;max-height:25dvh;overflow-y:auto}
+.permitted-people>div>span {gap:6px;font-size:13px;background:var(--raised);color:var(--body);padding:4px 10px 4px 4px;border-radius:20px;overflow-wrap:anywhere}
+.permitted-people p {font-size:13px}
+.story-favorite {position:absolute;left:-1px;bottom:1px;background:#ffc960;color:#4b2c02;border-radius:50%;
+  border:2px solid var(--canvas);width:21px;height:21px;display:grid;place-items:center}
+.story-favorite.quiet {color:var(--body);background:var(--raised)}
+.story-hearts {gap:6px}
+.story-topics {display:block;margin-top:7px;font-size:14px;color:#dad0ff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.story-viewer .story-controls .story-scope {color:#e3d9ff;font-size:13px}
+.story-viewer .story-header small {max-width:100%;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:410px){
+  .audience-choices button {padding:9px;gap:8px}
+  .audience-choices i:first-child {width:30px;height:30px}
+  .audience-choices small,.story-limit small {font-size:12px}
+  .story-delivery button {font-size:13px}
+  .moment-bottom {gap:7px}
+  .moment-bottom .btn {padding-inline:12px}
+  .audience-trigger {font-size:12px;gap:4px}
+}
+@media(max-width:359px){
+  .moment-bottom .btn {font-size:12px;padding-inline:10px}
+  .audience-trigger {padding-inline:6px}
+  .story-delivery {gap:0}
+  .story-delivery button {font-size:12px}
+}
+
+
+.story-review-list button {display:flex;align-items:center;gap:12px;color:var(--primary);width:100%;
+  padding:14px 4px;text-align:start;border-bottom:1px solid var(--line)}
+.story-review-list button:hover {background:var(--raised)}
+.story-review-list span {flex:1;min-width:0}
+.story-review-list b {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px;color:var(--ink)}
+.story-review-list small {display:block;font-size:13px;color:var(--muted);line-height:1.55;margin-top:4px}
+.story-review-images {display:flex;align-items:center;gap:6px;overflow:auto;scroll-snap-type:x proximity}
+.story-review-images img,.story-review-video {width:100%;height:auto;max-height:34dvh;object-fit:contain;border-radius:10px;flex:none;scroll-snap-align:start;background:var(--raised)}
+.moment-attachments summary {list-style:none;cursor:pointer}
+.moment-attachments summary::-webkit-details-marker {display:none}
+.moment-attachments summary::before {content:'›';margin-right:5px;display:inline-block;color:var(--primary);font-weight:700}
+.moment-attachments details[open] summary::before {transform:rotate(90deg)}
