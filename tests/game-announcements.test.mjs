@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {bindings} from './site-db.mjs';
 import {visitor} from './visitor.mjs';
-import {honorArticles} from '../worker/game-announcements.mjs';
+import {honorArticles,newerHonorArticles} from '../worker/game-announcements.mjs';
 import {headlines,publishers,newsCacheKey} from '../worker/official-sources.mjs';
 import {refreshNews,readPublisher} from '../worker/news.mjs';
 
@@ -91,7 +91,8 @@ const indexLink=id=>'<a href="https://pvp.qq.com/web201706/newsdetail.shtml?tid=
 const index='<h2>热门</h2><ul>'+indexLink(813864)+indexLink('12/../../../')+indexLink(813866).replace('pvp.qq.com','others.test')+
   '<!--'+indexLink(777777)+'--></ul><h2>公告</h2><ul>'+indexLink(813864)+indexLink(813965)+'</ul>';
 const detail=(date,title)=>'<article><h1>\n'+title+'\n</h1><p>发布时间：<time>\n'+date+'\n</time><div>body</div></article>';
-test('Honor of Kings reads dates from at most five official articles and stops on refusal',async()=>{
+test('Honor of Kings reads the article dates and stops on refusal',async()=>{
+  const now=Date.UTC(2026,11,18,12);
   const urls=['https://pvp.qq.com/gicp/news/651/813864.html','https://pvp.qq.com/gicp/news/651/813965.html'];
   assert.deepEqual(honorArticles(index),urls);
   assert.equal(honorArticles('<h2>热门</h2><ul>'+Array.from({length:30},(_,i)=>indexLink(810000+i)).join('')+'</ul>').length,5);
@@ -107,7 +108,7 @@ test('Honor of Kings reads dates from at most five official articles and stops o
   };
   await refreshNews(DB,'honor',now,response);
   assert.deepEqual(calls,[publishers.honor.feed,...urls]);
-  const row=()=>DB.db.prepare("SELECT * FROM news_cache WHERE game='honor'").get();
+  const row=()=>DB.db.prepare('SELECT * FROM news_cache WHERE game=?').get(newsCacheKey('honor'));
   const first=row().items;
   assert.deepEqual(JSON.parse(first),[
     {url:urls[1],title:'最新公告',published:Date.UTC(2026,11,18)},
@@ -123,4 +124,28 @@ test('Honor of Kings reads dates from at most five official articles and stops o
   assert.equal(row().retry,now+5*hour);
   assert.equal(row().items,first);
   assert.equal(row().refreshed,now);
+});
+
+test('a stale regional index rechecks newer official documents and drops removed articles',async()=>{
+  const {DB}=bindings(),t=Date.UTC(2027,1,26,12);
+  const url=id=>'https://pvp.qq.com/gicp/news/651/'+id+'.html';
+  const previous=[830009,830008,830007,830006,830005].map((id,i)=>({url:url(id),published:t-(i+1)*24*hour,title:'旧标题'}));
+  const rows=[{published:t+1,url:url(123456)},{published:t-1,url:'https://example.org/gicp/news/651/813962.html'},
+    {published:t-1,url:url('135432')+'?external=1'},...previous];
+  assert.deepEqual(newerHonorArticles([url(830009)],[{published:t-7*24*hour}],rows,t),[url(830008),url(830007),url(830006)]);
+  DB.db.prepare('INSERT INTO news_cache(game,items,refreshed) VALUES(?,?,?)').run(newsCacheKey('honor'),JSON.stringify(previous),t-4*hour);
+  const calls=[];
+  await refreshNews(DB,'honor',t,(link,opts)=>{
+    calls.push(link);
+    assert.equal(opts.redirect,'manual');
+    if(link===publishers.honor.feed)return new Response(index);
+    if(link===url(830009))return new Response(detail('2027-02-25','已重新核验'));
+    if(link===url(830008))return new Response(null,{status:410});
+    if(link===url(830007))return new Response(null,{status:404});
+    return new Response(detail('2027-02-08','索引中的旧公告'));
+  });
+  assert.deepEqual(calls,[publishers.honor.feed,...honorArticles(index),url(830009),url(830008),url(830007)]);
+  const saved=DB.db.prepare('SELECT * FROM news_cache WHERE game=?').get(newsCacheKey('honor'));
+  assert.equal(saved.outcome,'ok');
+  assert.deepEqual(JSON.parse(saved.items).map(a=>a.title),['已重新核验','索引中的旧公告','索引中的旧公告']);
 });

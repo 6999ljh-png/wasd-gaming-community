@@ -42,6 +42,7 @@ function gameList(game,input,include){
 // Only the article carries the publication date. Titles often mention a
 // different day. Take up to five unique numeric IDs from the official index,
 // and construct fixed same-site requests, never fetching a supplied href.
+const honorUrl=id=>'https://pvp.qq.com/gicp/news/651/'+id+'.html';
 export function honorArticles(input){
   const ids=section=>{
     const block=input.split('<h2>'+section+'</h2>')[1]?.split('</ul>')[0]||'';
@@ -49,7 +50,23 @@ export function honorArticles(input){
   };
   const hot=ids('热门'),notices=ids('公告');
   return [...new Set([...hot.slice(0,3),...notices,...hot])].slice(0,5)
-    .map(id=>'https://pvp.qq.com/gicp/news/651/'+id+'.html');
+    .map(honorUrl);
+}
+
+// Regional copies of the index can lag behind one another. If the newest
+// article regresses, recheck up to three newer documents individually.
+// Rebuild URLs from validated IDs, never request an arbitrary cached link.
+export function newerHonorArticles(index,verified,previous,now){
+  if(!verified.length)return [];
+  const latest=Math.max(...verified.map(item=>item.published));
+  const extra=new Set();
+  for(const item of previous.sort((a,b)=>b.published-a.published)){
+    if(!(item.published>latest&&item.published<=now)||typeof item.url!=='string')continue;
+    const id=item.url.match(/^https:\/\/pvp\.qq\.com\/gicp\/news\/651\/([1-9]\d{4,9})\.html$/)?.[1];
+    if(id&&!index.includes(honorUrl(id)))extra.add(honorUrl(id));
+    if(extra.size===3)break;
+  }
+  return [...extra];
 }
 
 export function announcements(game,input,include,articleUrl){

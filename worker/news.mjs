@@ -1,6 +1,6 @@
 import {first,games,requireThat,rows,run} from './db.mjs';
 import {interestProfile} from './feed-interest.mjs';
-import {honorArticles} from './game-announcements.mjs';
+import {honorArticles,newerHonorArticles} from './game-announcements.mjs';
 import {headlines,newsCacheKey,publishers} from './official-sources.mjs';
 import baseline from './news-baseline.json' with {type:'json'};
 
@@ -45,7 +45,7 @@ export async function refreshNews(db,game,now,request=fetch){
   if(!feed)return;
   const key=newsCacheKey(game),lease=now+600000;
   const reserved=await first(db,`INSERT INTO news_cache(game,retry,outcome) VALUES(?,?,'pending')
-    ON CONFLICT(game) DO UPDATE SET retry=excluded.retry,outcome='pending' WHERE retry<=? RETURNING game`,key,lease,now);
+    ON CONFLICT(game) DO UPDATE SET retry=excluded.retry,outcome='pending' WHERE retry<=? RETURNING items`,key,lease,now);
   if(!reserved)return;
   const controller=new AbortController();
   const json=game==='genshin'||game==='spatula';
@@ -78,13 +78,20 @@ export async function refreshNews(db,game,now,request=fetch){
       if(game==='honor'){
         // One shared deadline. Stop at the first refusal or transport
         // failure, preserving the last complete batch and Retry-After.
-        const verified=[];
-        for(const url of honorArticles(text)){
-          const detail=await read(url,true);
-          if(outcome)break;
-          verified.push(...headlines(game,detail,now,url));
+        const index=honorArticles(text),verified=[];
+        const verify=async urls=>{
+          for(const url of urls){
+            const detail=await read(url,true);
+            if(outcome)return;
+            verified.push(...headlines(game,detail,now,url));
+          }
+        };
+        await verify(index);
+        if(!outcome){
+          const known=[...JSON.parse(reserved.items),...baseline.honor];
+          await verify(newerHonorArticles(index,verified,known,now));
         }
-        if(!outcome)items=verified.sort((a,b)=>b.published-a.published);
+        if(!outcome)items=verified.sort((a,b)=>b.published-a.published).slice(0,5);
       }else items=headlines(game,text,now);
       if(!items.length&&!outcome)outcome='format';
     }
