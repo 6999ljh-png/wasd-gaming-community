@@ -1,0 +1,123 @@
+/* Official articles keep the publisher identity separate from player posts. */
+.stream-news {padding:8px var(--row-pad) 7px;border-bottom:1px solid var(--line);min-width:0}
+.news-heading,.news-heading button,.news-row,.news-row small,.lead-line,.lead-foot,.lead-foot b,
+.news-selection,.news-source,.news-source a,.news-toggle,.news-unread,.news-quick,.news-quick button,.news-retry {
+  display:flex;align-items:center;min-width:0}
+.news-heading {gap:8px;margin:0 -10px 5px 0}
+.news-heading h2 {font-size:16px;line-height:1.5;font-weight:670;white-space:nowrap}
+.news-heading>svg {color:var(--primary);flex:none}
+.news-heading>small {font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.news-heading .tool {flex:none;width:44px;height:44px}
+.news-heading .news-more {gap:3px;margin-left:auto;color:var(--primary);font-size:13px;min-height:44px;flex:none}
+.news-items {display:grid;grid-template-columns:minmax(0,1fr)}
+.news-loading {min-height:262px;display:grid;place-items:center}
+.news-retry {justify-content:center;gap:10px;min-height:76px;color:var(--muted)}
+.news-retry button {min-height:44px}
+.news-row {gap:12px;min-height:74px;line-height:1.4;padding:13px 0;color:var(--ink);text-decoration:none}
+.news-row .game-icon {flex:none;width:43px;height:43px;border-radius:11px}
+.news-row strong {font-size:15px;font-weight:600;line-height:1.46;overflow-wrap:anywhere;text-wrap:pretty}
+.news-row time {font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.news-row>svg {color:var(--faint);flex:none}
+.news-brief+.news-brief,.news-entry+.news-entry {border-top:1px solid var(--line)}
+.news-copy {display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-width:0;flex:1}
+.news-copy small {font-size:13px;color:var(--muted);gap:9px}
+.news-copy small b,.news-copy small span,.lead-line b,.lead-foot>span {
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.news-copy small b {font-weight:650;color:var(--primary)}
+.news-copy small span {flex-shrink:3}
+.news-copy small time {margin-left:auto}
+.news-row em,.news-note {font-weight:400;font-style:normal;font-size:12px;color:var(--muted);line-height:1.6}
+.news-note {text-align:right;padding-bottom:5px}
+.news-brief strong {text-wrap:balance}
+.news-brief strong,.news-lead strong {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.news-row[data-opened=true]:not(.news-lead) strong {color:var(--muted)}
+.news-row:not(.news-lead):hover strong,.news-row:hover>svg {color:var(--primary)}
+
+/* A single linked headline. The diagonal cuts echo the WASD wordmark. */
+.news-lead {position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr);
+  gap:14px;padding:18px 20px;margin-bottom:4px;color:#faf9ff;border:1px solid #665394;border-radius:17px;
+  background:radial-gradient(ellipse at 100% 0%,#614595,transparent 78%),linear-gradient(115deg,#2b2147,#171528)}
+.news-lead::before,.news-lead::after {content:'';z-index:-1;position:absolute;pointer-events:none;
+  transform:skew(-26deg);border:20px solid #d5baff12;border-top:none;border-bottom:none}
+.news-lead::before {width:98px;right:max(40px,9%);top:0;bottom:0;mask-image:linear-gradient(black,transparent 95%)}
+.news-lead::after {width:110px;right:13%;height:88px;bottom:0;transform:skew(26deg);mask-image:linear-gradient(transparent,black)}
+.lead-line {gap:10px;font-size:16px}
+.lead-line .game-icon {width:34px;height:34px;border-radius:9px}
+.lead-line b {font-weight:650}
+.lead-tag {margin-left:auto;font-size:12px;line-height:1.4;font-weight:540;white-space:nowrap;
+  color:#f1eaff;background:#1a113946;border:1px solid #eadbff47;border-radius:7px;padding:4px 8px}
+.news-lead strong {font-size:22px;line-height:1.42;font-weight:720;letter-spacing:-.015em;text-wrap:pretty}
+.lead-foot {color:#d2cbe4;font-size:13px;gap:10px}
+.lead-foot time {display:inline-flex;align-items:center;gap:10px}
+.lead-foot time::before {content:'';width:3px;height:3px;border-radius:50%;background:#b4a8d7}
+.lead-foot b {gap:3px;margin-left:auto;color:#e4d8ff;white-space:nowrap;font-weight:580}
+.news-lead:hover {border-color:#ac92ed;filter:brightness(1.075)}
+.news-lead:hover .lead-foot b {color:white}
+
+/* Keep controls within reach while the mixed timeline scrolls. */
+.hub-sheet.news-sheet {--pad:22px;display:flex;flex-direction:column;overflow:hidden;
+  width:min(624px,calc(100vw - 28px));padding:0;height:min(86dvh,880px)}
+.news-sheet>header {margin:0;padding:var(--pad) var(--pad) 12px;flex:none}
+.news-sheet>header .tool {width:44px;height:44px;margin-block:-7px}
+.news-selection {gap:12px;flex:none;padding:0 var(--pad)}
+.news-picker {flex:1;min-width:0;position:relative}
+.news-picker select.field {appearance:none;min-height:44px;padding-right:32px;text-overflow:ellipsis}
+.news-picker svg {position:absolute;right:10px;top:50%;translate:0 -50%;pointer-events:none;color:var(--muted)}
+.news-selection .tool {width:44px;height:44px;flex:none}
+.news-unread,.news-toggle {font-size:14px;gap:8px;min-height:44px;flex:none;line-height:1.5;text-align:left}
+.news-toggle {padding:12px var(--pad);border-top:1px solid var(--line);color:var(--body)}
+.news-toggle>span,.news-unread>span {display:grid;place-items:center;width:18px;height:18px;flex:none;
+  border-radius:6px;border:1px solid var(--edge);background:var(--inset)}
+.news-sheet button[aria-pressed=true]>span:not(.art) {background:var(--purple);border-color:transparent;color:white}
+.news-quick {flex:none;gap:8px;padding:10px var(--pad);overflow-x:auto;scrollbar-width:thin;
+  overscroll-behavior-x:contain;border-bottom:1px solid var(--line)}
+.news-quick button {flex:none;gap:6px;font-size:13px;font-weight:570;line-height:1.4;min-height:44px;
+  border-radius:12px;padding:5px 10px;color:var(--body);background:var(--raised);border:1px solid var(--line)}
+.news-quick button[aria-pressed=true] {color:var(--primary);background:var(--tint);border-color:var(--primary)}
+.news-quick button:not([aria-pressed=true]):hover {background:var(--hover)}
+.news-quick .game-icon {width:22px;height:22px;border-radius:6px}
+.news-scroll {flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0 var(--pad) 10px}
+.news-scroll>.animate-spin {display:block;margin:72px auto}
+.news-sheet .news-about {padding-block:12px 4px;font-size:13px;line-height:1.6}
+.news-entry h3 {color:var(--primary);font-size:14px;font-weight:650;margin-top:12px}
+.news-scroll .news-row {padding-inline:2px}
+.news-scroll .news-items>.btn {margin:6px 0;min-height:44px}
+.news-source {gap:10px;flex-wrap:wrap;justify-content:space-between;padding-top:7px;border-top:1px solid var(--line)}
+.news-source .text-link {gap:4px;min-height:42px}
+@media(max-width:640px){
+  .news-heading {margin-bottom:3px;gap:7px}
+  .news-heading>small {display:none}
+  .news-brief,.news-full {gap:10px;min-height:70px;padding-block:12px}
+  .news-copy small {gap:6px}
+  .news-copy strong {font-size:14px}
+  .news-copy small span {font-size:12px}
+  .news-brief small .news-recap {flex:none;color:var(--body)}
+  .news-brief .game-icon,.news-full .game-icon {width:39px;height:39px}
+  .news-lead {padding:15px;gap:13px;border-radius:15px}
+  .news-lead strong {font-size:20px;-webkit-line-clamp:3}
+  .lead-line .game-icon {width:31px;height:31px}
+  .hub-sheet.news-sheet {--pad:16px;width:100%;max-width:100%;top:auto;bottom:0;translate:-50% 0;
+    height:calc(100dvh - 28px - env(safe-area-inset-top));border-radius:22px 22px 0 0}
+  .news-quick {scrollbar-width:none}
+  .news-selection {gap:9px}
+  .news-toggle {padding-bottom:calc(12px + env(safe-area-inset-bottom));font-size:13px}
+  .news-sheet .news-row small {flex-wrap:wrap;gap:3px 7px}
+  .news-full small span {flex-shrink:1}
+}
+@media(max-width:375px){
+  .news-lead {padding:13px}
+  .news-lead strong {font-size:18px}
+  .lead-foot,.lead-foot time {gap:6px;font-size:12px}
+  .news-copy small {gap:4px;font-size:12px}
+  .news-brief,.news-full {gap:8px}
+  .news-brief small span:not(.news-recap) {display:none}
+  .hub-sheet.news-sheet {--pad:12px}
+  .news-unread {font-size:13px;gap:5px}
+  .news-source .text-link {font-size:13px}
+}
+@media(max-height:490px){
+  .hub-sheet.news-sheet {max-height:calc(100dvh - 10px);overflow-y:auto}
+  .news-scroll {overflow:visible;flex:none}
+  .news-sheet>header {padding-block:12px}
+  .news-quick {padding-block:6px}
+}

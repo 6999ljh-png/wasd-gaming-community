@@ -3,7 +3,7 @@ import {TimelineStats,useCommunityStats,useVisibleItem} from '../hooks/useCommun
 import {MomentComposer} from './MomentComposer';
 import {InlineComments,MomentTeams,ShareMoment} from './MomentActions';
 import {Gallery} from './Gallery';
-import {NewsBrowser,NewsShelf,useNewsVisibility} from './GameNews';
+import {NewsBrowser,NewsShelf,useNews,useNewsVisibility} from './GameNews';
 import '../styles/moments.css';
 import {ExploreLinks,FeedWelcome,StreamBar,StreamRail,useContinuousFeed,useSwipe,type Source} from './StreamControls';
 import {FeedActions,InterestSheet} from './FeedPreferences';
@@ -258,8 +258,9 @@ export function PostFeed({ scope = '', filters = true, start = 'all', sortable =
       <MyRallies/>
     </div>}
   </>;
-  const shelf=community&&source==='recommended'&&!count&&!visibility.hidden&&
-    <NewsShelf browse={()=>browse(true)} hide={()=>visibility.toggle(true)}/>;
+  const showNews=community&&source==='recommended'&&!count&&!visibility.hidden;
+  const headlines=useNews(showNews?'shelf':null);
+  const shelf=showNews&&<NewsShelf browse={()=>browse(true)} visibility={visibility} news={headlines}/>;
   const list=<div className="feed" ref={container}>
       {feed.error&&<div className="load-error" role="alert">{errorText}
         <button className="text-link" onClick={feed.retry}>{l('重试','Retry','重試')}</button></div>}
@@ -273,7 +274,8 @@ export function PostFeed({ scope = '', filters = true, start = 'all', sortable =
         filtered.length===0&&source==='following'?<Blank action={<button className="btn soft" onClick={()=>show(true)}>
         <UserRoundPlus size={16}/>{l('发现玩家','Discover players','發現玩家')}</button>}>
         {l('关注的玩家还没有符合条件的帖子。','No matching posts from players you follow.','關注的玩家還沒有符合條件的貼文。')}</Blank>:
-        !filtered.length&&community&&source==='recommended'?<>{shelf}<FeedWelcome manage={adjust} latest={()=>switchTo('all')}/></>:
+        !filtered.length&&community&&source==='recommended'?<>{shelf}<FeedWelcome manage={adjust} latest={()=>switchTo('all')}
+          featured={headlines.data?.channels.map(row=>row.game)}/></>:
         filtered.length === 0 ? <Blank action={<button className="btn soft" onClick={() => open('submit',page === 'game' ? id : '')}>
         <SquarePen size={16}/>{l('分享一条动态','Share a post','分享一則動態')}</button>}>{l('这里还没有帖子。','No posts here yet.','這裡還沒有貼文。')}</Blank>
         : filtered.map((post,i)=><Fragment key={post.id}>{source==='recommended'&&removed.includes(post.id)?

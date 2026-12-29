@@ -4,7 +4,7 @@ import {bindings} from './site-db.mjs';
 import {visitor,uuid} from './visitor.mjs';
 import {games,hash} from '../worker/db.mjs';
 import {publishers,headlines,newsCacheKey} from '../worker/official-sources.mjs';
-import {readPublisher,refreshNews,newsPicks} from '../worker/news.mjs';
+import {readPublisher,refreshNews,refreshPlan} from '../worker/news.mjs';
 import baseline from '../worker/news-baseline.json' with {type:'json'};
 
 const now=Date.UTC(2026,11,29),day=86400000;
@@ -177,12 +177,31 @@ test('publisher failures are bounded, private, and cannot overwrite a newer succ
 });
 
 test('the API ranks by the signed-in profile only, excludes reduced games and keeps old issues in the archive',async()=>{
-  const {env,a,b,guest}=await site();
+  const {env,db,a,b,guest}=await site();
   const endpoint='/forum/news';
+  const saved=db.prepare('INSERT INTO news_cache(game,items,refreshed) VALUES(?,?,?)');
+  const time=Date.now();
+  // Dated fixtures use the running clock, independent of the release snapshot.
+  const recent=['delta','peace','cs2','genshin','pal'];
+  for(const [index,key] of recent.entries()){
+    const articles=baseline[key].map((article,i)=>({...article,published:time-(index+1+i)*1000}));
+    if(key==='pal')articles[0].published=time+day;
+    saved.run(newsCacheKey(key),JSON.stringify(articles),time);
+  }
   const featured=await guest.ask(endpoint);
   assert.equal(featured.directory.length,games.length);
   assert.equal(featured.personalized,false);
-  assert.deepEqual(featured.channels.map(c=>c.game),newsPicks(null));
+  assert.deepEqual(featured.channels.map(c=>c.game),['delta','peace','cs2']);
+  assert.ok(featured.channels.every(c=>c.items.length===1));
+  const all=await guest.ask(endpoint+'?view=all');
+  assert.equal(all.channels.length,games.length);
+  assert.equal(new Set(all.channels.map(c=>c.game)).size,games.length);
+  assert.deepEqual(all.channels.slice(0,5).map(c=>c.game),recent);
+  assert.ok(all.channels.every(c=>c.items.length<=5&&c.items.every(item=>item.published<=time)));
+  assert.equal(all.channels[4].items.length,2);
+  assert.equal(all.channels[4].items[0].url,baseline.pal[1].url);
+  await guest.ask(endpoint+'?view=all&game=lol',null,400);
+  await guest.ask(endpoint+'?view=unknown',null,400);
   await guest.ask(endpoint+'?game=https://elsewhere.example',null,400);
   await tune(a,{cs2:-1,pal:1});
   await tune(b,{genshin:1,pal:-1});
@@ -191,7 +210,8 @@ test('the API ranks by the signed-in profile only, excludes reduced games and ke
   assert.equal(mine.personalized,true);
   assert.ok(!mine.channels.some(c=>c.game==='cs2'));
   assert.equal(theirs.channels[0].game,'genshin');
-  assert.deepEqual(theirs.channels[0].items,baseline.genshin.filter(a=>a.published<=Date.now()&&Date.now()-a.published<90*day).slice(0,1));
+  assert.deepEqual(theirs.channels[0].items,all.channels[3].items.slice(0,1));
+  assert.deepEqual((await a.ask(endpoint+'?view=all')).channels,all.channels);
   const specific=await b.ask(endpoint+'?game=genshin');
   assert.equal(specific.channels[0].items.length,3);
   assert.match(specific.channels[0].items[0].url,/^https:\/\/genshin\.hoyoverse\.com\/zh-tw\/news\/detail\/\d+$/);
@@ -200,13 +220,16 @@ test('the API ranks by the signed-in profile only, excludes reduced games and ke
   const stale=Date.now()-110*day;
   await refreshNews(env.DB,'pal',Date.now(),async()=>new Response(steam('Old',
     'https://store.steampowered.com/news/app/1623730/view/5678',stale)));
-  assert.deepEqual((await a.ask(endpoint)).channels[0].items,[]);
+  assert.ok(!(await a.ask(endpoint)).channels.some(row=>row.game==='pal'));
+  assert.equal((await a.ask(endpoint)).personalized,false);
   assert.equal((await a.ask(endpoint+'?game=pal')).channels[0].items[0].title,'Old');
   await tune(a,{pal:1},false,1);
   const off=await a.ask(endpoint);
   assert.deepEqual(off.channels,featured.channels);
   assert.equal(off.personalized,false);
-  assert.deepEqual(newsPicks({enabled:true,interests:[],choices:Object.fromEntries(games.map(g=>[g,-1]))}),[]);
+  await tune(a,Object.fromEntries(games.map(g=>[g,-1])),true,2);
+  assert.deepEqual((await a.ask(endpoint)).channels,[]);
+  assert.equal((await a.ask(endpoint+'?view=all')).channels.length,games.length);
 });
 
 test('story push reporting exposes rolling aggregate attempts only to the owner',async()=>{
@@ -331,4 +354,54 @@ test('timeline previews and follow shortcuts obey both directions of blocking an
   assert.equal((await one(c)).canFollow,undefined);
   await a.ask('/blocks',{peer:b.id});
   assert.equal(await one(b),undefined);
+});
+
+test('freshness competes with favorites, matchmaking and browsing without sharing preferences',async()=>{
+  const {db,a,b,guest}=await site();
+  const time=Date.now(),endpoint='/forum/news';
+  const save=db.prepare('INSERT INTO news_cache(game,items,refreshed) VALUES(?,?,?)');
+  for(const key of games){
+    const age={minecraft:1,genshin:2,spatula:3,cs2:24,valorant:10,lol:24*20,apex:24*45}[key]||24*95;
+    save.run(newsCacheKey(key),JSON.stringify([{...baseline[key][0],published:time-age*3600000}]),time);
+  }
+  const order=async actor=>(await actor.ask(endpoint)).channels.map(c=>c.game);
+  const common=['minecraft','genshin','spatula'];
+  assert.deepEqual(await order(guest),common);
+  await tune(a,{apex:1});
+  assert.deepEqual(await order(a),common);
+  await tune(b,{lol:1});
+  assert.deepEqual(await order(b),['minecraft','genshin','lol']);
+  await tune(b,{},true,1);
+  await a.ask('/forum/signals',{owner:a.id,revision:1,game:'valorant',kind:'read'});
+  assert.deepEqual(await order(a),['valorant','minecraft','genshin']);
+  const ticketId=uuid();
+  await join(a,true,ticketId);
+  await a.ask('/match/leave',{ticketId});
+  assert.deepEqual(await order(a),['cs2','valorant','minecraft']);
+  await b.ask('/users/'+b.id+'/game-preferences',{gameId:'cs2'});
+  assert.deepEqual(await order(b),['cs2','minecraft','genshin']);
+  await tune(a,{cs2:-1},true,1);
+  assert.deepEqual(await order(a),['valorant','minecraft','genshin']);
+  await tune(a,{},false,2);
+  assert.deepEqual(await order(a),common);
+  assert.deepEqual(await order(guest),common);
+});
+
+test('mixed news rotates through all sources in bounded batches and respects active leases',()=>{
+  const cache=new Map(games.map(game=>[game,undefined]));
+  const visible=[{game:games.at(-1)},{game:games.at(-2)}];
+  const checked=new Set();
+  for(let round=0;round<5;round++){
+    const plan=refreshPlan(cache,visible,now);
+    if(!round)assert.deepEqual(plan.games.slice(0,2),visible.map(r=>r.game));
+    assert.ok(plan.updating&&plan.games.length<=5);
+    for(const game of plan.games){
+      assert.ok(!checked.has(game));
+      checked.add(game);
+      cache.set(game,{outcome:'pending',retry:now+600000});
+    }
+  }
+  assert.equal(checked.size,games.length);
+  assert.deepEqual(refreshPlan(cache,visible,now+1000),{games:[],updating:true,nextCheckMs:599000});
+  assert.deepEqual(refreshPlan(cache,visible,now+30000),{games:[],updating:false,nextCheckMs:570000});
 });

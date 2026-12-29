@@ -106,45 +106,76 @@ export async function refreshNews(db,game,now,request=fetch){
   else await run(db,'UPDATE news_cache SET outcome=?,retry=? WHERE game=? AND retry=?',outcome,retry,key,lease);
 }
 
-export function newsPicks(profile){
-  const interests=profile?.enabled?profile.interests.map(row=>row.game):[];
-  const pool=[...new Set([...interests,'cs2','lol','valorant','dota2',...games])];
-  return pool.filter(game=>profile?.choices[game]!==-1&&
-    (interests.includes(game)||publishers[game]?.feed)).slice(0,3);
+// Compare the latest article of each game. An interest point buys six
+// hours of priority, capped at three weeks. A quiet game cannot keep an
+// old link in the lead indefinitely, even when explicitly preferred.
+export function newsPicks(channels,profile,now){
+  const points=new Map(profile?.state.enabled?profile.scores.map(row=>[row.game,row.points]):[]);
+  const ranked=[];
+  for(const {game,items,archived,refreshed} of channels){
+    const article=items[0];
+    if(!article||article.published<now-90*24*hour||profile?.state.choices[game]===-1)continue;
+    const bonus=Math.min(21*24,(points.get(game)||0)*6)*hour;
+    ranked.push({rank:article.published+bonus,channel:{game,archived,refreshed,items:[article]}});
+  }
+  ranked.sort((a,b)=>b.rank-a.rank);
+  const picks=ranked.slice(0,3);
+  // Keep one recent favorite in a brief when a burst of releases would
+  // crowd out every strong interest. Sixteen points equals one match.
+  const relevant=({channel})=>points.get(channel.game)>=16&&channel.items[0].published>=now-30*24*hour;
+  if(picks.length===3&&!picks.some(relevant)){
+    const favorite=ranked.find(relevant);
+    if(favorite)picks[2]=favorite;
+  }
+  return picks.map(row=>row.channel);
+}
+
+// Checking a mixed feed must not start a request for every publisher.
+// Give the visible games two slots, then rotate the longest overdue
+// sources through the remaining slots. The D1 lease still guards races.
+export function refreshPlan(cache,visible,now){
+  const due=[];
+  let updating=false,nextCheckMs=3*hour;
+  for(const game of cache.keys()){
+    const {retry=0,outcome}=cache.get(game)||{};
+    if(retry<=now)due.push({game,retry});
+    else{
+      if(outcome==='pending'&&retry-600000>now-25000)updating=true;
+      nextCheckMs=Math.min(nextCheckMs,retry-now);
+    }
+  }
+  const overdue=due.sort((a,b)=>a.retry-b.retry).map(row=>row.game);
+  const priority=visible.slice(0,2).map(row=>row.game).filter(game=>overdue.includes(game));
+  const games=[...new Set([...priority,...overdue])].slice(0,5);
+  return {games,updating:updating||games.length>0,nextCheckMs:due.length?60000:nextCheckMs};
 }
 
 export function mountNews(app){
   app.get('/forum/news',async c=>{
     const uid=c.get('user'),db=c.env.DB,game=c.req.query('game')||'',now=Date.now();
-    requireThat(!game||games.includes(game));
-    const profile=uid&&!game?(await interestProfile(db,uid,now)).state:null;
-    const chosen=game?[game]:newsPicks(profile);
-    const cache=await rows(db,`SELECT game,items,refreshed,retry,outcome FROM news_cache WHERE game IN (SELECT value FROM json_each(?))`,JSON.stringify(chosen.map(newsCacheKey)));
-    const lookup=key=>cache.find(row=>row.game===newsCacheKey(key));
-    const channels=chosen.map(key=>{
-      const saved=lookup(key);
-      const refreshed=saved?.refreshed||0;
-      const archived=refreshed<now-24*hour;
-      const items=refreshed?JSON.parse(saved.items):baseline[key]||[];
-      return {game:key,archived,refreshed,
-        items:items.filter(a=>a.published<=now&&(game||now-a.published<90*24*hour)).slice(0,game?5:1)};
-    });
-    // Never hold the timeline open waiting for a third party. A first read
-    // can use dated, checked publisher links packaged with this release.
+    const view=c.req.query('view')||'';
+    requireThat((!view||view==='all'&&!game)&&(!game||games.includes(game)));
+    const shelf=!game&&!view;
+    const profile=uid&&shelf?await interestProfile(db,uid,now):null;
+    const keys=game?[game]:games;
+    const saved=await rows(db,`SELECT game,items,refreshed,retry,outcome FROM news_cache WHERE game IN (SELECT value FROM json_each(?))`,JSON.stringify(keys.map(newsCacheKey)));
+    const lookup=new Map(saved.map(row=>[row.game,row]));
+    const cache=new Map(keys.map(key=>[key,lookup.get(newsCacheKey(key))]));
+    const available=keys.map(key=>{
+      const row=cache.get(key);
+      const refreshed=row?.refreshed||0;
+      const items=refreshed?JSON.parse(row.items):baseline[key]||[];
+      return {game:key,archived:refreshed<now-24*hour,refreshed,
+        items:items.filter(a=>a.published<=now).sort((a,b)=>b.published-a.published).slice(0,5)};
+    }).sort((a,b)=>(b.items[0]?.published||0)-(a.items[0]?.published||0));
+    const channels=shelf?newsPicks(available,profile,now):available;
+    // Keep the response independent of publisher latency. Old releases
+    // can still use the original recommendation and single-game routes.
     let ctx;
     try{ctx=c.executionCtx;}catch{/* Pure API tests do not have a Worker context. */}
-    let updating=false,nextCheckMs=3*hour;
-    if(ctx)for(const key of chosen){
-      if(!publishers[key].feed)continue;
-      const {retry=0,outcome}=lookup(key)||{};
-      if(retry<=now){
-        updating=true;
-        ctx.waitUntil(refreshNews(db,key,now).catch(()=>{}));
-      }else{
-        if(outcome==='pending'&&retry-600000>now-25000)updating=true;
-        nextCheckMs=Math.min(nextCheckMs,retry-now);
-      }
-    }
-    return c.json({directory,channels,updating,nextCheckMs,personalized:!!profile?.enabled&&profile.interests.length>0});
+    const plan=refreshPlan(cache,channels,now);
+    if(ctx)for(const key of plan.games)ctx.waitUntil(refreshNews(db,key,now).catch(()=>{}));
+    const personalized=!!profile?.state.enabled&&channels.some(row=>profile.state.interests.some(i=>i.game===row.game));
+    return c.json({directory,channels,asOf:now,updating:!!ctx&&plan.updating,nextCheckMs:plan.nextCheckMs,personalized});
   });
 }

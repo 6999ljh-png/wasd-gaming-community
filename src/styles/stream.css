@@ -185,31 +185,29 @@
   .interest-games button[aria-pressed=false] svg {display:none}
 }
 
-/* An empty timeline uses the real game catalog. The city is the upper
-   half of the landscape sprite already shipped with WASD. */
-.feed-welcome {text-align:center;min-width:0;padding-bottom:30px}
-.welcome-sky {height:clamp(115px,28vw,194px);
-  background:linear-gradient(transparent 55%,var(--canvas)),url('/art/scenes.webp') center top/auto 204% no-repeat}
-.feed-welcome h2 {justify-content:center;font-size:22px;font-weight:720;line-height:1.45;letter-spacing:-.3px;margin-top:-6px}
-.feed-welcome p {margin:7px auto 23px;padding-inline:20px;font-size:14px;line-height:1.6;color:var(--muted);text-wrap:balance}
-.welcome-games {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:19px 6px;margin:auto;max-width:520px;padding-inline:var(--row-pad)}
-.welcome-games button {min-width:0;display:flex;align-items:center;flex-direction:column;gap:8px}
+/* Keep empty timelines useful without a second oversized call to post. */
+.feed-welcome {min-width:0;padding:9px var(--row-pad) 20px}
+.welcome-heading,.welcome-heading button,.welcome-switch,.welcome-switch button {display:flex;align-items:center}
+.welcome-heading {justify-content:space-between;gap:6px}
+.welcome-heading h2 {font-weight:670;font-size:16px;gap:9px}
+.welcome-heading h2 svg {width:19px;height:19px}
+.welcome-heading button {gap:4px;min-height:44px;color:var(--primary);font-size:13px}
+.feed-welcome p {font-size:13px;line-height:1.6;color:var(--muted)}
+.welcome-games {display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:16px 6px;margin-top:15px}
+.welcome-games.welcome-hubs {grid-template-columns:repeat(5,minmax(0,1fr));margin-top:7px}
+.welcome-games button {min-width:0;display:flex;align-items:center;flex-direction:column;gap:7px}
 .welcome-games button>span {position:relative;display:block}
-.welcome-games .art {width:54px;height:54px;border-radius:14px}
+.welcome-games .art {width:50px;height:50px;border-radius:13px}
 .welcome-games strong {color:var(--body);font-weight:550;font-size:13px;line-height:1.4;overflow-wrap:anywhere}
 .welcome-games button:hover strong,.welcome-games [aria-pressed=true] strong {color:var(--primary)}
 .welcome-games [aria-pressed=true] .art {outline:2px solid var(--purple);outline-offset:2px}
 .welcome-games i {position:absolute;bottom:-5px;right:-5px;border-radius:50%;display:grid;place-items:center;
   width:21px;height:21px;color:white;background:var(--purple);border:2px solid var(--canvas)}
-.welcome-switch {display:flex;align-items:center;justify-content:center;gap:26px;margin:14px 0}
-.welcome-switch button {display:inline-flex;align-items:center;gap:6px;min-height:40px;color:var(--muted);font-size:13px}
+.welcome-switch {flex-wrap:wrap;justify-content:center;gap:0 22px;margin:12px 0 -12px}
+.welcome-switch button {gap:6px;min-height:44px;color:var(--muted);font-size:13px}
 .welcome-switch button:hover {color:var(--primary)}
-.feed-welcome>.btn {min-width:180px;min-height:43px}
-@media(max-width:640px){
-  .feed-welcome h2 {font-size:20px;margin-top:2px}
-  .feed-welcome p {max-width:365px;font-size:13px;margin-bottom:18px}
-  .welcome-games .art {width:clamp(42px,12.5vw,52px);height:auto;aspect-ratio:1;border-radius:12px}
+@media(max-width:720px){
+  .welcome-games {grid-template-columns:repeat(4,minmax(0,1fr))}
+  .welcome-games .art {width:clamp(40px,11.5vw,50px);height:auto;aspect-ratio:1;border-radius:12px}
   .welcome-games strong {font-size:12px}
-  .welcome-switch {margin-block:12px}
-  .feed-welcome p span {display:block}
 }

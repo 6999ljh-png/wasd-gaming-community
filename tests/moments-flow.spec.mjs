@@ -1,5 +1,6 @@
 import {test,expect} from '@playwright/test';
 import {btn,fits,localParty} from './duo-browser.mjs';
+import baseline from '../worker/news-baseline.json' with {type:'json'};
 
 test.use({browserName:'webkit'});
 test.setTimeout(110000);
@@ -119,11 +120,20 @@ test('inline replies, like, save and native sharing update without leaving the s
 test('news is sourced, account-specific, dismissible and never injected into following, latest or searches',async({browser})=>{
   await localParty(browser,async({a,b,host,guest,visit,db})=>{
     const preference=(actor,choices,enabled)=>actor.ask('/forum/interests',{owner:actor.id,choices,revision:0,enabled},'PUT');
+    const now=Date.now();
+    for(const [game,age] of [['delta',1000],['ow2',2000],['dota2',3000],['pal',8*86400000]]){
+      const items=[{...baseline[game][0],published:now-age}];
+      await db.prepare('INSERT INTO news_cache(game,items,refreshed,retry) VALUES(?,?,?,?)')
+        .bind(game,JSON.stringify(items),now,now+3600000).run();
+    }
     await preference(host,{cs2:-1,pal:1},true);
     await preference(guest,{lol:1},false);
     await community(a);
     const shelf=a.locator('.stream-news'),first=shelf.locator('a').first();
     await expect(first).toContainText('幻兽帕鲁');
+    await expect(first).toContainText('更新回顾');
+    await expect(shelf.locator('.news-lead')).toHaveCount(1);
+    await expect(shelf.locator('.news-brief')).toHaveCount(2);
     await expect(first).toHaveAttribute('href',/^https:\/\/store\.steampowered\.com\/news\/app\/1623730/);
     await expect(first).toHaveAttribute('rel','noopener noreferrer');
     await expect(first).toHaveAttribute('referrerpolicy','no-referrer');
@@ -168,10 +178,13 @@ test('news is sourced, account-specific, dismissible and never injected into fol
     await a.locator('.forum-tools input[type=search]').fill('只搜玩家');
     await expect(shelf).toHaveCount(0);
     await community(b);
-    await expect(b.locator('.stream-news a').first()).toContainText('CS2');
+    await expect(b.locator('.news-lead')).toHaveAttribute('href',baseline.delta[0].url);
     await expect(b.locator('.stream-news')).not.toContainText('根据你的兴趣');
     const stranger=await visit({headers:{}},'forum',{},false);
-    await expect(stranger.locator('.stream-news a').first()).toContainText('CS2');
+    await expect(stranger.locator('.news-lead')).toHaveAttribute('href',baseline.delta[0].url);
+    await expect(stranger.locator('.welcome-sky')).toHaveCount(0);
+    await expect(stranger.locator('.welcome-hubs button')).toHaveCount(5);
+    await expect(stranger.locator('.welcome-hubs [data-game=ow2]')).toHaveCount(0);
     await btn(stranger,'快速发动态').click();
     await expect(stranger.locator('[role=dialog]')).toBeVisible();
     await expect(stranger.locator('.moment-editor')).toHaveCount(0);
@@ -303,7 +316,7 @@ test('news replaces a cold snapshot without a second click and cancels checks wh
       const url=game==='genshin'?'https://genshin.hoyoverse.com/zh-tw/news/detail/168522':'https://gp.qq.com/gicp/news/1134/18985095.html';
       const items=[{url,title:updating?'已有快讯':'原神新增快讯',published:Date.UTC(2026,11,28,16,5)}];
       await route.fulfill({json:{directory:[{game,label:'Official',url,utcOffset:8,automatic:true}],
-        channels:[{game,items,archived:updating,refreshed:updating?0:Date.now()}],personalized:false,updating,nextCheckMs:10800000}});
+        channels:[{game,items,archived:updating,refreshed:updating?0:Date.now()}],asOf:Date.UTC(2026,11,29),personalized:false,updating,nextCheckMs:10800000}});
     });
     await sheet.locator('select').selectOption('peace');
     await expect(sheet.locator('.news-row')).toContainText('已有快讯');

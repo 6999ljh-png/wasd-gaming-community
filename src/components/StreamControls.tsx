@@ -140,7 +140,7 @@ export function StreamRail({manage,people}:Actions){
   </aside>;
 }
 
-export function FeedWelcome({manage,latest}:{manage:()=>void;latest:()=>void}){
+export function FeedWelcome({manage,latest,featured=[]}:{manage:()=>void;latest:()=>void;featured?:string[]}){
   const {l,go,language,open,interests:{profile,saving,change},notify,errorText}=useHub();
   const [batch,rotate]=useState(0);
   const custom=profile?.enabled;
@@ -151,14 +151,16 @@ export function FeedWelcome({manage,latest}:{manage:()=>void;latest:()=>void}){
     else choices[game]=1;
     if(!await change({choices}))notify(errorText);
   }
+  const choices=custom?games.slice(batch*8,batch*8+8):games.filter(g=>!featured.includes(g.id)).slice(0,5);
   return <section className="feed-welcome">
-    <div className="welcome-sky" aria-hidden="true"/>
-    <h2>{l('最近在玩什么？','What are you playing?','最近在玩什麼？')}</h2>
-    <p><span>{l('暂时没有新的玩家动态。','No new posts from players yet. ','暫時沒有新的玩家動態。')}</span>
-      {custom?l('点选喜欢的游戏，下次优先看相关动态。','Choose games to see more of them here.','點選喜歡的遊戲，下次優先看相關動態。'):
-        l('去游戏分区逛逛，或分享你的游戏日常。','Browse a game hub or share a moment.','去遊戲分區逛逛，或分享你的遊戲日常。')}</p>
-    <div className="welcome-games">
-      {games.slice(batch*8,batch*8+8).map(game=>{
+    <div className="welcome-heading">
+      <h2><Gamepad2/>{custom?l('常玩的游戏','Your games','常玩的遊戲'):l('更多游戏分区','Explore games','更多遊戲分區')}</h2>
+      {custom?<button onClick={manage}>{l('全部兴趣','All interests','全部興趣')}<ChevronRight size={15}/></button>:
+        <button onClick={()=>go('games')}>{l('全部游戏','All games','全部遊戲')}<ChevronRight size={15}/></button>}
+    </div>
+    {custom&&<p>{l('点选喜欢的游戏，优先看相关动态和快讯。','Pick games to prioritize their posts and news.','點選喜歡的遊戲，優先看相關動態和快訊。')}</p>}
+    <div className={'welcome-games'+(custom?'':' welcome-hubs')}>
+      {choices.map(game=>{
         const title=gameTitle(game,language),picked=custom&&profile.choices[game.id]===1;
         return <button key={game.id} disabled={saving} aria-pressed={custom?picked:undefined}
           aria-label={custom?l('多看 ','More ','多看 ')+title:title} onClick={()=>void choose(game.id)}>
@@ -167,14 +169,12 @@ export function FeedWelcome({manage,latest}:{manage:()=>void;latest:()=>void}){
         </button>;
       })}
     </div>
-    <div className="welcome-switch">
-      {games.length>8&&<button onClick={()=>rotate((batch+1)%Math.ceil(games.length/8))}><RefreshCw size={14}/>
+    {(custom||!!profile?.hidden)&&<div className="welcome-switch">
+      {custom&&games.length>8&&<button onClick={()=>rotate((batch+1)%Math.ceil(games.length/8))}><RefreshCw size={14}/>
         {l('换一批','Shuffle games','換一批')}</button>}
-      {profile?.hidden?<button onClick={latest}>{l('查看最新动态','View latest posts','查看最新動態')}</button>:
-        custom?<button onClick={manage}>{l('全部兴趣','All interests','全部興趣')}</button>:
-        <button onClick={()=>go('games')}>{l('全部游戏','All games','全部遊戲')}</button>}
-    </div>
-    <button className="btn solid" onClick={()=>open('submit')}><SquarePen size={16}/>
-      {l('分享一条动态','Share a post','分享一則動態')}</button>
+      {!!profile?.hidden&&<button onClick={latest}>{l('查看最新动态','View latest posts','查看最新動態')}</button>}
+      <button onClick={()=>open('submit')}><SquarePen size={16}/>
+        {l('分享一条动态','Share a post','分享一則動態')}</button>
+    </div>}
   </section>;
 }

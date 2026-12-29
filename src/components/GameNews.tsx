@@ -1,16 +1,17 @@
 import {useEffect,useRef,useState} from 'react';
-import {ArrowUpRight,Check,ChevronRight,EyeOff,Newspaper,RefreshCw} from 'lucide-react';
+import {ArrowUpRight,Check,ChevronDown,ChevronRight,EyeOff,Newspaper,RefreshCw} from 'lucide-react';
 import {useHub} from '../contexts/HubContext';
 import {useVisibleItem} from '../hooks/useCommunityStats';
-import {gameFor,gameTitle} from '../utils/games';
-import {useOrderedGames} from './GameCatalog';
+import {gameFor,games,gameTitle} from '../utils/games';
+import {useStripWheel} from '../hooks/useStripWheel';
 import {GameIcon} from './ui/portrait';
 import {Sheet,Spinner} from './Surface';
+import '../styles/news.css';
 
 type Article={title:string;url:string;published:number};
 type Channel={game:string;items:Article[];archived:boolean;refreshed:number};
 type Publisher={game:string;label:string;url:string;automatic:boolean;utcOffset?:number};
-type News={channels:Channel[];directory:Publisher[];personalized:boolean;updating?:boolean;nextCheckMs?:number};
+type News={channels:Channel[];directory:Publisher[];asOf?:number;personalized:boolean;updating?:boolean;nextCheckMs?:number};
 function publisherName(source:Publisher,language:string){
   const label=source.label;
   if(language==='zh-TW')return label.replace('网易游戏','網易遊戲').replace('官网','官網')
@@ -27,20 +28,28 @@ export function useNewsVisibility(owner:string){
   const key='wasd-hide-news/'+owner;
   const read=()=>{try{return localStorage.getItem(key)==='1';}catch{return false;}};
   const [state,set]=useState(()=>({key,hidden:read()}));
-  return {hidden:state.key===key?state.hidden:read(),toggle:(hidden:boolean)=>{
+  // Only remember opened articles in this mounted timeline. Never store
+  // article URLs in account signals or browser storage.
+  const [opened,save]=useState({owner,urls:new Set<string>()});
+  const seen=opened.owner===owner?opened.urls:new Set<string>();
+  const mark=(url:string)=>save(last=>({owner,urls:new Set(last.owner===owner?last.urls:[]).add(url)}));
+  return {seen,mark,hidden:state.key===key?state.hidden:read(),toggle:(hidden:boolean)=>{
     set({key,hidden});
     try{if(hidden)localStorage.setItem(key,'1');else localStorage.removeItem(key);}catch{/* This session only. */}
     if(hidden)notify(l('已隐藏资讯，可从顶部「游戏资讯」恢复','Hidden. Restore in Game news.','已隱藏資訊，可從頂部「遊戲資訊」恢復'));
   }};
 }
 
-function useNews(game=''){
+type Visibility=ReturnType<typeof useNewsVisibility>;
+
+export function useNews(target:string|null){
   const {user,api,interests}=useHub();
-  const scope=[user?.id||'',interests.profile?.revision,game].join('/');
+  const scope=[user?.id||'',interests.profile?.revision,target].join('/');
   const [result,set]=useState<{scope:string;data?:News}>(),[reload,retry]=useState(0);
   useEffect(()=>{
+    if(target===null)return;
     let live=true,timer=0,waiting=false;
-    const query=game?'?game='+encodeURIComponent(game):'';
+    const query=target==='shelf'?'':target==='all'?'?view=all':'?game='+encodeURIComponent(target);
     // A cold read returns the archived links immediately. Recheck the
     // shared cache a bounded number of times, only while the tab is visible.
     const delays=[1800,3200,5500,10000];
@@ -74,86 +83,165 @@ function useNews(game=''){
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange',resume);
     };
-  },[scope,api,reload,game]);
+  },[scope,api,reload,target]);
   return {ready:result?.scope===scope,data:result?.scope===scope?result.data:undefined,
     refresh:()=>{set(undefined);retry(n=>n+1);}};
 }
 
-function Story({source,article,archived,full=false}:{source:Publisher;article?:Article;archived:boolean;full?:boolean}){
+const day=86400000;
+type Entry={source:Publisher;article:Article;archived:boolean;age:number};
+
+function articles(data:News){
+  const sources=new Map(data.directory.map(s=>[s.game,s]));
+  const seen=new Set<string>(),entries:Entry[]=[];
+  const now=data.asOf??Date.now();
+  for(const channel of data.channels){
+    const source=sources.get(channel.game);
+    if(!source)continue;
+    for(const article of channel.items){
+      if(seen.has(article.url))continue;
+      seen.add(article.url);
+      entries.push({source,article,archived:channel.archived,age:now-article.published});
+    }
+  }
+  return entries;
+}
+
+function Story({entry,mode,visibility}:{entry:Entry;mode:'lead'|'brief'|'full';visibility:Visibility}){
   const {l,language,interests}=useHub();
+  const {source,article,age,archived}=entry;
   const ref=useRef<HTMLAnchorElement>(null);
-  const record=useVisibleItem(ref,'news',source.game,full);
+  const record=useVisibleItem(ref,'news',source.game,mode==='full');
   const game=gameFor(source.game);
   if(!game)return null;
-  const date=article&&new Date(article.published+(source.utcOffset||0)*3600000).toISOString().slice(0,10);
-  return <a className="news-row" key={article?.url||source.url} ref={ref} {...external} href={article?.url||source.url}
-    onClick={()=>{record?.('readNews',source.game);interests.note(source.game,'read');}}>
-    <GameIcon game={game}/>
-    <span>
-      <small><b>{gameTitle(game,language)}</b><span>{publisherName(source,language)}</span>
-        {date&&<time dateTime={date}>{date}</time>}</small>
-      <strong>{article?.title||l('前往官网查看公告','Visit the official site','前往官網查看公告')}</strong>
-      {full&&article&&archived&&<em>{l('上次收录','Archived link','上次收錄')}</em>}
-    </span>
-    <ArrowUpRight size={16}/>
+  const title=gameTitle(game,language),publisher=publisherName(source,language);
+  const date=new Date(article.published+(source.utcOffset||0)*3600000).toISOString().slice(0,10);
+  const stamp=<time dateTime={date}>{mode==='full'?date:
+    new Intl.DateTimeFormat(language,{timeZone:'UTC',month:'short',day:'numeric'}).format(new Date(date))}</time>;
+  const recap=age>=7*day?l('更新回顾','Recap','更新回顧'):'';
+  const opened=visibility.seen.has(article.url);
+  return <a className={'news-row news-'+mode} data-opened={opened} ref={ref} {...external} href={article.url}
+    onClick={()=>{
+      visibility.mark(article.url);
+      record?.('readNews',source.game);
+      interests.note(source.game,'read');
+    }}>
+    {mode==='lead'?<>
+      <span className="lead-line"><GameIcon game={game}/><b>{title}</b>
+        <span className="lead-tag">{recap||(age<day?l('24 小时内','Last 24 hours','24 小時內'):l('近期更新','This week','近期更新'))}</span>
+      </span>
+      <strong>{article.title}</strong>
+      <span className="lead-foot"><span>{publisher}</span>{stamp}
+        <b>{l('官方原文','Read original','官方原文')}<ArrowUpRight size={16}/></b></span>
+    </>:<>
+      <GameIcon game={game}/>
+      <span className="news-copy">
+        <small><b>{title}</b>{mode==='brief'&&recap?<span className="news-recap">{recap}</span>:<span>{publisher}</span>}{stamp}</small>
+        <strong>{article.title}</strong>
+        {mode==='full'&&(recap||archived||opened)&&<em>{[recap,archived&&l('上次收录','Archived link','上次收錄'),
+          opened&&l('已浏览','Opened','已瀏覽')].filter(Boolean).join(' · ')}</em>}
+      </span>
+      <ArrowUpRight size={16}/>
+    </>}
   </a>;
 }
 
-function Bulletin({data,full=false}:{data:News;full?:boolean}){
+export function NewsShelf({browse,visibility,news}:{browse:()=>void;visibility:Visibility;news:ReturnType<typeof useNews>}){
   const {l}=useHub();
-  if(!data.channels.length)return null;
-  return <div className="news-items">
-    {data.channels.map(channel=>{
-      const source=data.directory.find(s=>s.game===channel.game);
-      if(!source)return null;
-      return channel.items.length?channel.items.map(article=>
-        <Story key={article.url} source={source} article={article} archived={channel.archived} full={full}/>):
-        <Story key={channel.game} source={source} archived={false} full={full}/>;
-    })}
-    {!full&&data.channels.some(row=>row.archived&&row.items.length>0)&&<small className="news-note">
-      {l('含上次收录的公告，日期以原文为准','Includes archived links. Dates reflect the source.','含上次收錄的公告，日期以原文為準')}</small>}
-  </div>;
-}
-
-export function NewsShelf({browse,hide}:{browse:()=>void;hide:()=>void}){
-  const {l}=useHub();
-  const {data,ready}=useNews();
-  if(ready&&!data?.channels.length)return null;
+  const {data,ready,refresh}=news;
+  const entries=data?articles(data).slice(0,3):[];
+  if(ready&&data&&!entries.length)return null;
   return <section className="stream-news" aria-label={l('官方游戏资讯','Publisher news','官方遊戲資訊')}>
     <div className="news-heading"><Newspaper size={18}/><h2>{l('游戏快讯','Game updates','遊戲快訊')}</h2>
       {data?.personalized&&<small>{l('根据你的兴趣','Your interests','根據你的興趣')}</small>}
       <button className="news-more" type="button" onClick={browse}>{l('全部资讯','All news','全部資訊')}<ChevronRight size={15}/></button>
-      <button className="tool" aria-label={l('隐藏资讯','Hide news','隱藏資訊')} type="button" onClick={hide}><EyeOff size={15}/></button>
+      <button className="tool" aria-label={l('隐藏资讯','Hide news','隱藏資訊')} type="button" onClick={()=>visibility.toggle(true)}><EyeOff size={16}/></button>
     </div>
-    {data?<Bulletin data={data}/>:<div className="news-loading"><Spinner/></div>}
+    {!ready?<div className="news-loading"><Spinner/></div>:!data?
+      <div className="news-retry" role="status">{l('快讯暂时无法加载','Couldn’t load news','快訊暫時無法載入')}
+        <button type="button" className="text-link" onClick={refresh}>{l('重试','Retry','重試')}</button></div>:
+      <div className="news-items">
+        {entries.map((entry,i)=><Story key={entry.article.url} entry={entry} mode={i?'brief':'lead'} visibility={visibility}/>)}
+        {entries.some(row=>row.archived)&&<small className="news-note">
+          {l('含上次收录的公告，日期以原文为准','Includes archived links. Dates reflect the source.','含上次收錄的公告，日期以原文為準')}</small>}
+      </div>}
   </section>;
 }
 
-export function NewsBrowser({close,initial='',visibility}:{close:()=>void;initial?:string;visibility:ReturnType<typeof useNewsVisibility>}){
-  const {l,language,errorText,go}=useHub();
-  const games=useOrderedGames();
-  const [game,select]=useState(initial);
-  const {data,ready,refresh}=useNews(game);
-  const source=data?.directory.find(s=>s.game===game);
-  return <Sheet title={l('游戏资讯','Game news','遊戲資訊')} onClose={close} className="news-sheet">
-    <div className="news-selection">
-      <select className="field" aria-label={l('资讯游戏','Game news filter','資訊遊戲')} value={game} onChange={e=>select(e.target.value)}>
-        <option value="">{l('推荐资讯','Suggested news','推薦資訊')}</option>
-        {games.map(g=><option key={g.id} value={g.id}>{gameTitle(g,language)}</option>)}
-      </select>
-      <button type="button" className="tool" disabled={!ready} aria-label={l('刷新资讯','Refresh news','重新整理資訊')} onClick={refresh}><RefreshCw size={18}/></button>
-    </div>
-    <p className="news-about" role="status">{data?.updating?
+function Timeline({data,visibility,game,unread,showAll,close}:{
+  data:News;visibility:Visibility;game:string;unread:boolean;showAll:()=>void;close:()=>void;
+}){
+  const {l,go,language}=useHub();
+  const [limit,extend]=useState(12);
+  const source=data.directory.find(s=>s.game===game);
+  const items=articles(data).sort((a,b)=>b.article.published-a.article.published);
+  const visible=unread?items.filter(item=>!visibility.seen.has(item.article.url)):items;
+  const sections=[l('24 小时内','Last 24 hours','24 小時內'),l('近 7 天','Past 7 days','近 7 天'),l('更早','Earlier','更早')];
+  const period=(entry:Entry)=>entry.age<day?0:entry.age<7*day?1:2;
+  return <>
+    <p className="news-about" role="status">{data.updating?
       l('正在检查官网更新，现有公告仍可阅读。','Checking for updates. You can still read these articles.','正在檢查官網更新，現有公告仍可閱讀。'):
       game==='fortnite'?l('收录 Epic 官方版本说明，点标题查看英文原文。','Open the original Fortnite release notes from Epic Games.','收錄 Epic 官方版本說明，點標題查看英文原文。'):
-      l('点标题前往官方原文。部分公告保留原文语言。','Open headlines on the publisher’s site in their original language.','點標題前往官方原文。部分公告保留原文語言。')}</p>
-    {!ready?<Spinner/>:!data?<p role="alert">{errorText} <button className="text-link" onClick={refresh}>{l('重试','Retry','重試')}</button></p>:
-      data.channels.length?<Bulletin key={game} data={data} full/>:<p>{l('请选择一款游戏查看公告。','Choose a game for updates.','請選擇一款遊戲查看公告。')}</p>}
+      l('按发布时间排序，点标题查看官方原文。','Newest first. Headlines open the publisher’s site.','按發布時間排序，點標題查看官方原文。')}</p>
+    {!visible.length?<div className="news-retry">
+      {items.length?<>{l('这些快讯都看过了','You’re all caught up','這些快訊都看過了')}
+        <button type="button" className="text-link" onClick={showAll}>{l('显示已读','Show read','顯示已讀')}</button></>:
+        l('暂未收录公告','No announcements yet','暫未收錄公告')}
+    </div>:<div className="news-items">
+      {visible.slice(0,limit).map((entry,i)=><div className="news-entry" key={entry.article.url}>
+        {!game&&(!i||period(visible[i-1])!==period(entry))&&<h3>{sections[period(entry)]}</h3>}
+        <Story entry={entry} mode="full" visibility={visibility}/>
+      </div>)}
+      {visible.length>limit&&<button type="button" className="btn soft" onClick={()=>extend(n=>n+12)}>
+        {l('查看更多快讯','Show more news','檢視更多快訊')}<ChevronDown size={16}/></button>}
+    </div>}
     {source&&<div className="news-source">
-      {source.automatic&&!!data?.channels[0]?.items.length?<a className="text-link" {...external} href={source.url}>
-        {publisherName(source,language)}<ArrowUpRight size={15}/></a>:<small>{l('暂仅提供官网入口','Official site link only','暫僅提供官網入口')}</small>}
+      <a className="text-link" {...external} href={source.url}>{publisherName(source,language)}<ArrowUpRight size={15}/></a>
       <button type="button" className="text-link" onClick={()=>{close();go('game',game);}}>{l('进入游戏分区','Game hub','進入遊戲分區')}<ChevronRight size={14}/></button>
     </div>}
+  </>;
+}
+
+export function NewsBrowser({close,initial='',visibility}:{close:()=>void;initial?:string;visibility:Visibility}){
+  const {l,language,errorText,interests}=useHub();
+  const [game,select]=useState(initial),[unread,filter]=useState(false);
+  const {data,ready,refresh}=useNews(game||'all');
+  // Keep shortcuts in place while switching between single-game views.
+  const [recent,remember]=useState<string[]>([]);
+  const strip=useRef<HTMLDivElement>(null);
+  useStripWheel(strip);
+  useEffect(()=>{
+    if(!game&&data&&!recent.length)remember(data.channels.filter(c=>c.items.length).map(c=>c.game));
+  },[game,data,recent.length]);
+  const profile=interests.profile;
+  const favorites=profile?.enabled?profile.interests.map(i=>i.game):[];
+  const shortcuts=[...new Set([...favorites,...recent,...games.map(g=>g.id)])]
+    .filter(id=>profile?.choices[id]!==-1).slice(0,5);
+  return <Sheet title={l('游戏资讯','Game news','遊戲資訊')} onClose={close} className="news-sheet">
+    <div className="news-selection">
+      <div className="news-picker">
+        <select className="field" aria-label={l('资讯游戏','Game news filter','資訊遊戲')} value={game} onChange={e=>select(e.target.value)}>
+          <option value="">{l('全部游戏','All games','全部遊戲')} · {games.length}</option>
+          {games.map(g=><option key={g.id} value={g.id}>{gameTitle(g,language)}</option>)}
+        </select>
+        <ChevronDown size={16} aria-hidden/>
+      </div>
+      <button className="news-unread" type="button" aria-pressed={unread} onClick={()=>filter(!unread)}>
+        <span>{unread&&<Check size={13}/>}</span>{l('只看未读','Unread','只看未讀')}</button>
+      <button type="button" className="tool" disabled={!ready} aria-label={l('刷新资讯','Refresh news','重新整理資訊')} onClick={refresh}><RefreshCw size={18}/></button>
+    </div>
+    <div ref={strip} className="news-quick" role="group" aria-label={l('快捷切换游戏','Quick filters','快速切換遊戲')}>
+      <button type="button" aria-pressed={!game} onClick={()=>select('')}>{l('全部','All','全部')}</button>
+      {shortcuts.map(id=>{
+        const item=gameFor(id);
+        return item&&<button type="button" aria-pressed={id===game} key={id} onClick={()=>select(game===id?'':id)}>
+          <GameIcon game={item}/>{gameTitle(item,language)}</button>;
+      })}
+    </div>
+    <div className="news-scroll" key={game+'/'+unread}>
+      {!ready?<Spinner/>:!data?<p className="news-retry" role="alert">{errorText} <button type="button" className="text-link" onClick={refresh}>{l('重试','Retry','重試')}</button></p>:
+        <Timeline data={data} close={close} game={game} unread={unread} showAll={()=>filter(false)} visibility={visibility}/>}
+    </div>
     <button type="button" className="news-toggle" aria-pressed={!visibility.hidden} onClick={()=>visibility.toggle(!visibility.hidden)}>
       <span>{!visibility.hidden&&<Check size={15}/>}</span>{l('在本设备的推荐流显示游戏快讯','Show game news in For you on this device','在本裝置的推薦動態顯示遊戲快訊')}
     </button>

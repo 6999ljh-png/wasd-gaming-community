@@ -155,10 +155,16 @@ try {
   publisherRequests.clear();
   await measure('community',players,async(p,i)=>{
     const game=games[i%games.length];
-    const data=await request(p,i%3?'/forum/news?game='+game:'/forum/news');
+    const path=i%3===0?'/forum/news':i%3===1?'/forum/news?view=all':'/forum/news?game='+game;
+    const data=await request(p,path);
     assert.equal(data.directory.length,games.length);
-    assert.ok(data.channels.length>=1&&data.channels.length<=3);
-    if(i%3)assert.equal(data.channels[0].game,game);
+    if(i%3===0){
+      assert.ok(data.channels.length<=3);
+      assert.ok(data.channels.every(c=>c.items.length===1&&data.asOf-c.items[0].published<=90*86400000));
+    }else if(i%3===1){
+      assert.deepEqual(new Set(data.channels.map(c=>c.game)),new Set(games));
+      assert.ok(data.channels.every(c=>c.items.length>=1&&c.items.length<=5));
+    }else assert.deepEqual(data.channels.map(c=>c.game),[game]);
     const events=[['recommended',game,'shown'],['recommended',game,'shown'],['latest',game,'open']];
     await request(p,'/forum/counts',{owner:p.id,revision:0,events});
   });
