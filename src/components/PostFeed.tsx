@@ -318,7 +318,7 @@ export function PostFeed({ scope = '', filters = true, start = 'all', sortable =
         </button>
         <button className="text-link" onClick={clear}><X size={14}/>{l('清空筛选','Reset filters','清除篩選')}</button>
       </div>}
-      <MomentComposer key={owner} showStories={!!user&&!explore&&!count} game={options.game} published={()=>{clear();expand(false);switchTo('all');}}/>
+      {user&&<MomentComposer key={owner} showStories={!explore&&!count} game={options.game} published={()=>{clear();expand(false);switchTo('all');}}/>}
       {list}
     </div>
     <StreamRail manage={adjust} people={discover}>{railGame&&<NewsRail initial={railGame}/>}</StreamRail>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Bell, Bookmark, ChevronDown, CircleUserRound, UsersRound, Gamepad2, Globe2, Library, LogOut,
-  Medal, Menu, MessageSquareText, Moon, Plus, Search, Sun, Trophy, Users, Zap, CalendarDays, ShieldCheck, SquarePen } from 'lucide-react';
+  Medal, Menu, MessagesSquare, Moon, Plus, Search, Sun, Trophy, Users, Zap, CalendarDays, ShieldCheck, SquarePen } from 'lucide-react';
 import { useCommunity } from '../contexts/CommunityContext';
 import { useUser } from '../contexts/UserContext';
 import { useTheme } from '../contexts/ThemeContext';
@@ -47,7 +47,7 @@ export function Navigation() {
   const pages:{key:Page;title:string;icon:typeof Zap}[]=[
     {key:'home',title:l('匹配','Match','配對'),icon:Zap},
     {key:'lobby',title:l('组队','Teams','組隊'),icon:UsersRound},
-    {key:'forum',title:l('社区','Community','社群'),icon:MessageSquareText},
+    {key:'forum',title:l('社区','Community','社群'),icon:MessagesSquare},
     {key:'friends',title:t('nav.friends'),icon:Users},
     {key:'personal',title:l('我的','Me','我的'),icon:CircleUserRound},
   ];
@@ -77,8 +77,8 @@ export function Navigation() {
         <button className="global-search" aria-label={search} onClick={() => open('search')}>
           <Search size={17}/><span>{l('搜索全站','Search WASD','搜尋全站')}</span><kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd>
         </button>
-        {page!=='home'&&<button className="btn solid publish" aria-label={publish} onClick={() => open('submit')}>
-          <Plus size={18} strokeWidth={2.5}/><span>{publish}</span>
+        {page!=='home'&&<button className={page==='forum'?'btn publish forum-post':'btn solid publish'} aria-label={publish} onClick={() => open('submit')}>
+          {page==='forum'?<SquarePen size={16}/>:<Plus size={18} strokeWidth={2.5}/>}<span>{publish}</span>
         </button>}
         {user && <button className="tool bell" aria-label={l('通知','Notifications','通知')} onClick={() => open('notifications')}>
           <Bell size={20}/>{alerts > 0 && <i title={String(alerts)} aria-hidden="true"/>}

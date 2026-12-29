@@ -9,7 +9,7 @@ const community=p=>btn(p.locator('.top-inner nav'),'社区').click();
 const source=(p,label)=>btn(p.locator('.stream-bar'),label);
 const talk=p=>p.locator('.news-thread');
 const lead=p=>p.locator('.news-card-lead');
-const enter=p=>btn(lead(p),'聊聊这版').click();
+const enter=p=>btn(lead(p),'投票与讨论').click();
 const latest=async db=>{
   const now=Date.now(),games=['cs2','lol','valorant'];
   await db.batch(games.map((game,i)=>db.prepare('INSERT INTO news_cache(game,items,refreshed,retry) VALUES(?,?,?,?)')
@@ -23,7 +23,7 @@ test('two players can vote, change, withdraw, reply, report and remove a message
     await fits(a);await shot(a,'lead-mobile');
     await enter(a);
     const first=talk(a),second=talk(b),box=first.getByLabel('快讯留言');
-    await expect(first).toContainText('投下第一票');
+    await expect(first).toContainText('投票不会自动加入匹配');
     await box.fill('先练荒漠迷城，一起吗？');
     await first.locator('.news-choices button').first().click();
     await expect(first.locator('.news-ballot')).toContainText('1 人参与');
@@ -144,12 +144,16 @@ test('desktop rail only surfaces a joinable same-game squad, confirms before joi
     await guest.ask('/squads/enter',{game:'cs2',mode:'casual',region:'asia',mic:true,capacity:3,action:'create'});
     const p=await visit(host,'forum',{isMobile:false,hasTouch:false,viewport:{width:1366,height:950}});
     const rail=p.locator('.news-rail');
+    // The feed selects its lead game before the rail can request the matching rooms.
+    await expect(rail.locator('select')).toHaveValue('cs2',{timeout:10000});
     await expect(rail.locator('.news-offer')).toContainText('1/3');
     await shot(p,'desktop-local');
-    await btn(p,'发布新帖').click();
+    await btn(p.locator('.topbar'),'发帖').click();
     await p.locator('.write-sheet textarea').first().fill('原来的草稿');
     await p.keyboard.press('Escape');
+    await expect(lead(p).locator('.news-match')).toBeHidden();
     await rail.locator('select').selectOption('lol');
+    await expect(lead(p).locator('.news-match')).toBeVisible();
     await expect(rail.locator('.news-offer')).toHaveCount(0);
     await btn(rail,'约个时间').click();
     const studio=p.locator('.write-sheet');
@@ -158,7 +162,7 @@ test('desktop rail only surfaces a joinable same-game squad, confirms before joi
     await expect(studio.locator('textarea').first()).toHaveValue('');
     await studio.locator('textarea').first().fill('预约草稿');
     await p.keyboard.press('Escape');
-    await btn(p,'发布新帖').click();
+    await btn(p.locator('.topbar'),'发帖').click();
     await expect(studio.locator('textarea').first()).toHaveValue('原来的草稿');
     await p.keyboard.press('Escape');
     await rail.locator('select').selectOption('cs2');
@@ -225,8 +229,8 @@ test('long labels and titles fit narrow screens, and a reader can return to the 
     await a.reload();
     await expect(lead(a)).toContainText('For players');
     await fits(a);
-    await btn(lead(a),'View poll').click();
-    await expect(talk(a)).toContainText('Cast the first vote');
+    await btn(lead(a),'Vote & discuss').click();
+    await expect(talk(a)).toContainText('Voting won’t start matchmaking');
     await fits(a);await shot(a,'thread-light');
     await a.keyboard.press('Escape');
     await btn(a,'All news').click();
@@ -243,14 +247,14 @@ test('long labels and titles fit narrow screens, and a reader can return to the 
     const before=await scroll.evaluate(el=>el.scrollTop);
     expect(before).toBeGreaterThan(0);
     await sheet.locator('.news-discuss').nth(7).click();
-    await expect(talk(a)).toContainText('Cast the first vote');
+    await expect(talk(a)).toContainText('Voting won’t start matchmaking');
     await a.keyboard.press('Escape');await expect(talk(a)).toHaveCount(0);
     expect(Math.abs(await scroll.evaluate(el=>el.scrollTop)-before)).toBeLessThan(3);
     await shot(a,'directory-light');
     await a.keyboard.press('Escape');
     await a.evaluate(()=>{localStorage.setItem('language','zh-TW');});
     await a.reload();await expect(lead(a)).toContainText('玩家話題');
-    await btn(lead(a),'聊聊這版').click();
+    await btn(lead(a),'投票與討論').click();
     await expect(talk(a)).toContainText('玩家討論');await fits(a);
   });
 });
@@ -300,5 +304,64 @@ test('desktop recruitment falls back to an eligible booking while mobile avoids 
     await expect(btn(p.locator('.rally-panel'),'申请加入')).toBeVisible();
     expect((await db.prepare('SELECT count(*) n FROM rally_seats').first()).n).toBe(0);
     expect((await db.prepare('SELECT count(*) n FROM seats').first()).n).toBe(0);
+  });
+});
+
+test('brief news actions keep the right game, open one sheet at a time and preserve the scroll position',async({browser})=>{
+  await localParty(browser,async({a,db,host})=>{
+    await latest(db);
+    await community(a);
+    const brief=a.locator('.news-card-brief').first(),options=brief.locator('.news-options');
+    const actions=a.locator('.news-options-sheet');
+    await options.click();
+    await expect(actions).toBeVisible();
+    await expect(actions.locator('.news-match')).toContainText('英雄联盟');
+    await expect(btn(actions,'分享')).toBeVisible();
+    const y=await a.evaluate(()=>scrollY);
+    await btn(actions,'讨论与投票').click();
+    await expect(actions).toHaveCount(0);
+    await expect(talk(a).locator('.news-context')).toContainText('英雄联盟');
+    await expect(talk(a).locator('.news-choices button')).toHaveCount(3);
+    await a.keyboard.press('Escape');
+    await expect(talk(a)).toHaveCount(0);
+    await expect(options).toBeFocused();
+    expect(Math.abs(await a.evaluate(()=>scrollY)-y)).toBeLessThan(4);
+    await options.click();
+    await actions.locator('.news-match').click();
+    await expect(actions).toHaveCount(0);
+    await expect(a.locator('.duo-setup')).toContainText('英雄联盟');
+    expect((await host.ask('/updates')).party.current).toBeNull();
+  });
+});
+
+
+test('manual link copying selects the entire link and restores focus to each layer',async({browser})=>{
+  await localParty(browser,async({a,db})=>{
+    await latest(db);
+    await a.evaluate(()=>{Object.defineProperty(navigator,'clipboard',{value:{
+      writeText:async()=>{throw new DOMException('No clipboard permission','NotAllowedError');}
+    }});});
+    await community(a);
+    async function manual(trigger,game){
+      await trigger.click();
+      const sheet=a.getByRole('dialog',{name:'复制链接',exact:true}),field=sheet.getByRole('textbox');
+      await expect(field).toHaveValue(new RegExp('#/forum/news/'+game+'/[a-f0-9]{64}$'));
+      await expect(field).toBeFocused();
+      expect(await field.evaluate(el=>el.readOnly&&el.selectionStart===0&&el.selectionEnd===el.value.length)).toBe(true);
+      await a.keyboard.press('Escape');
+      await expect(sheet).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+    }
+    const more=a.locator('.news-options').first();
+    await more.click();
+    await manual(btn(a.locator('.news-options-sheet'),'分享'),'lol');
+    await a.keyboard.press('Escape');
+    await expect(more).toBeFocused();
+    await enter(a);
+    await manual(btn(talk(a),'复制讨论链接'),'cs2');
+    await a.keyboard.press('Escape');
+    await expect(btn(lead(a),'投票与讨论')).toBeFocused();
+    await a.setViewportSize({width:1366,height:875});
+    await manual(btn(lead(a),'分享'),'cs2');
   });
 });

@@ -1,19 +1,22 @@
 /* The community reads as a single timeline. Keep the matching dock and the
    existing global navigation outside its sticky source switcher. */
-.stream-page,.topbar:has(+.stream-page) .top-inner {--page-width:1136px}
-.stream-page {--bar-top:73px;--row-pad:23px}
+.stream-page,.topbar:has(+.stream-page) .top-inner {--page-width:1088px}
+.stream-page {--bar-top:73px;--row-pad:24px}
 .stream-column {position:relative;gap:0;border:1px solid var(--line);border-radius:18px;background:var(--canvas);min-width:0}
 .stream-title {position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
 .stream-bar {position:sticky;top:var(--bar-top);z-index:15;width:100%;min-width:0;gap:12px;
   padding-inline:var(--row-pad) 12px;background:var(--header);border-radius:17px 17px 0 0;backdrop-filter:blur(18px)}
-.stream-bar .stream-tabs {gap:clamp(21px,4.5vw,60px);min-width:0}
+.stream-bar .stream-tabs {gap:25px;min-width:0}
 .stream-bar .stream-tabs button {display:flex;align-items:center;justify-content:center;
-  min-height:58px;white-space:nowrap;font-size:16px;font-weight:600;line-height:1.35;padding:0 3px}
-.stream-tabs [aria-pressed=true]::after {width:32px;left:calc(50% - 16px);background:var(--purple);height:3px}
+  min-height:59px;white-space:nowrap;font-size:15px;font-weight:600;line-height:1.35;padding:0}
+.stream-tabs [aria-pressed=true]::after {width:min(39px,80%);left:50%;translate:-50%;background:var(--primary);height:3px}
+.stream-bar .stream-tabs button[aria-pressed=true] {font-weight:700}
+html:not(:lang(en)) .stream-bar .stream-tabs button[aria-pressed=true] {font-size:16px}
+.stream-extra span {display:none}
 .stream-tabs button:hover,.stream-bar .stream-tabs [aria-pressed=true] {color:var(--ink)}
 .stream-bar .stream-extra {gap:3px;flex:none}
 .stream-bar .stream-extra button {display:inline-flex;align-items:center;justify-content:center;
-  padding:0 10px;gap:6px;min-height:40px;border-radius:10px;font-size:14px;font-weight:550;line-height:1.3}
+  padding:0 8px;gap:6px;min-width:40px;min-height:44px;border-radius:10px;font-size:14px;font-weight:550;line-height:1.3}
 .stream-extra svg {width:19px;height:19px;stroke-width:1.9}
 .stream-bar .stream-extra button:is(:hover,[aria-expanded=true],[data-filter=yes]){background:var(--tint);color:var(--primary)}
 .stream-extra button[data-filter=yes]::after {content:'';position:absolute;right:4px;top:5px;width:6px;height:6px;background:var(--purple);border-radius:50%}
@@ -72,9 +75,20 @@
 .explore-links svg:last-child,.rail-titles svg {margin-left:auto;width:15px;height:15px}
 .explore-links button:hover,.rail-titles button:hover,.explore-links button:hover svg {color:var(--primary)}
 .stream-rail {gap:16px}
-.stream-rail .pane {background:color-mix(in srgb,var(--surface) 60%,var(--canvas));padding:20px}
+.stream-rail .pane {background:var(--surface);padding:19px}
+.stream-rail .pane.night-card {padding:0;overflow:hidden}
+.stream-rail .explore-links button {font-size:15px}
+@media(min-width:961px){
+  .stream-page {padding-top:26px}
+  .stream-page .stream-layout {grid-template-columns:minmax(0,1fr) clamp(292px,29vw,334px);gap:24px}
+  .stream-column {background:color-mix(in srgb,var(--surface) 36%,var(--canvas))}
+  .stream-rail h2 {min-height:32px}
+  .stream-rail .news-rail h2 {margin-bottom:17px}
+  .topbar:has(+.stream-page) .sign-up-word {display:none}
+  .feed-welcome .welcome-hubs {max-width:480px;gap:30px}
+}
 .stream-rail .pane>p {font-size:14px;line-height:1.65;color:var(--muted)}
-.stream-rail h2 {margin-bottom:12px;font-size:17px}
+.stream-rail h2 {margin-bottom:16px;font-size:18px}
 .stream-rail .pane>.btn {width:100%;margin-top:14px}
 .rail-titles .art {width:29px;height:29px;border-radius:8px;flex:none}
 @media (min-width:641px){
@@ -97,11 +111,11 @@
   .stream-page {--bar-top:57px;--row-pad:16px;width:100%}
   .stream-column {border:0}
   .stream-bar {padding:0 8px 0 var(--row-pad);gap:6px}
-  .stream-bar .stream-tabs {gap:clamp(14px,6vw,34px);flex:1}
-  .stream-bar .stream-tabs button {min-height:48px;font-size:15px;padding:0}
+  .stream-bar .stream-tabs {gap:clamp(12px,4.6vw,25px);flex:1}
+  .stream-bar .stream-tabs button {min-height:51px;font-size:15px;padding:0}
   .stream-bar .stream-extra {gap:0}
-  .stream-bar .stream-extra button {width:39px;padding:0}
-  .stream-extra span {display:none}
+  .stream-bar .stream-extra button {width:37px;min-width:0;padding:0}
+
   .stream-compose {gap:11px;font-size:14px;padding-block:12px}
   .stream-post {padding-block:16px 6px}
   .stream-user {gap:10px}
@@ -191,14 +205,15 @@
 .welcome-heading {justify-content:space-between;gap:6px}
 .welcome-heading h2 {font-weight:670;font-size:16px;gap:9px}
 .welcome-heading h2 svg {width:19px;height:19px}
-.welcome-heading button {gap:4px;min-height:44px;color:var(--primary);font-size:13px}
+.welcome-heading button:hover {color:var(--primary)}
+.welcome-heading button {gap:4px;min-height:44px;color:var(--muted);font-size:13px}
 .feed-welcome p {font-size:13px;line-height:1.6;color:var(--muted)}
 .welcome-games {display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:16px 6px;margin-top:15px}
-.welcome-games.welcome-hubs {grid-template-columns:repeat(5,minmax(0,1fr));margin-top:7px}
+.welcome-games.welcome-hubs {grid-template-columns:repeat(5,minmax(0,1fr));margin-top:10px}
 .welcome-games button {min-width:0;display:flex;align-items:center;flex-direction:column;gap:7px}
 .welcome-games button>span {position:relative;display:block}
-.welcome-games .art {width:50px;height:50px;border-radius:13px}
-.welcome-games strong {color:var(--body);font-weight:550;font-size:13px;line-height:1.4;overflow-wrap:anywhere}
+.welcome-games .art {width:48px;height:48px;border-radius:13px}
+.welcome-games strong {color:var(--body);font-weight:500;font-size:13px;line-height:1.4;overflow-wrap:anywhere}
 .welcome-games button:hover strong,.welcome-games [aria-pressed=true] strong {color:var(--primary)}
 .welcome-games [aria-pressed=true] .art {outline:2px solid var(--purple);outline-offset:2px}
 .welcome-games i {position:absolute;bottom:-5px;right:-5px;border-radius:50%;display:grid;place-items:center;
@@ -208,6 +223,7 @@
 .welcome-switch button:hover {color:var(--primary)}
 @media(max-width:720px){
   .welcome-games {grid-template-columns:repeat(4,minmax(0,1fr))}
-  .welcome-games .art {width:clamp(40px,11.5vw,50px);height:auto;aspect-ratio:1;border-radius:12px}
-  .welcome-games strong {font-size:12px}
+  .welcome-games .art {width:clamp(40px,12.3vw,48px);height:auto;aspect-ratio:1;border-radius:12px}
+  .welcome-games strong {font-size:clamp(12px,3.35vw,13px)}
+  .feed-welcome {padding-top:6px}
 }

@@ -1,6 +1,6 @@
 import {useContext,useLayoutEffect,useRef,useState} from 'react';
 import {flushSync} from 'react-dom';
-import {ChevronDown,Gamepad2,Hash,ImagePlus,Send,SquarePen,X} from 'lucide-react';
+import {ChevronDown,Gamepad2,Hash,ImagePlus,Send,X} from 'lucide-react';
 import {useHub} from '../contexts/HubContext';
 import {TimelineStats} from '../hooks/useCommunityStats';
 import {CommunityError} from '../utils/communityApi';
@@ -33,7 +33,7 @@ function loadMoment(base:string,defaults:EditorDraft):MomentDraft{
 }
 
 export function MomentComposer({game,published,showStories}:{game?:string;published:()=>void;showStories?:boolean}){
-  const {user,open,l,language,api,errorText,notify,refresh}=useHub();
+  const {user,l,language,api,errorText,notify,refresh}=useHub();
   const games=useOrderedGames();
   const active=useMountedRef(),root=useRef<HTMLDivElement>(null);
   const record=useContext(TimelineStats);
@@ -53,7 +53,6 @@ export function MomentComposer({game,published,showStories}:{game?:string;publis
   const bot=useBotCheck(expanded?'post':null);
   const busy=posting||uploading,changed=hasContent(draft);
   const title=l('分享游戏里的新鲜事…','Share a moment from your game…','分享遊戲裡的新鮮事…');
-  const full=l('发布新帖','New post','發表新貼文');
   const current=gameFor(draft.game);
   useLayoutEffect(()=>{
     if(!user||!expanded)return;
@@ -68,7 +67,7 @@ export function MomentComposer({game,published,showStories}:{game?:string;publis
     warn('');set(d=>({...d,...update}));
   }
   function begin(photos=false){
-    if(!user){open('auth');return;}
+    if(!user)return;
     if(!changed)patch({game:gameFor(game)?.id||''});
     flushSync(()=>expand(true));
     if(photos&&draft.images.length<9)root.current?.querySelector<HTMLInputElement>('input[type=file]')?.click();
@@ -121,14 +120,13 @@ export function MomentComposer({game,published,showStories}:{game?:string;publis
     }finally{sending.delete(key);if(active.current)post(false);}
   }
   const stories=showStories&&<StoryBar create={()=>expanded?root.current?.querySelector('textarea')?.focus():begin()}/>;
-  if(!user||!expanded)return <>{stories}<div className="stream-compose">
+  if(!user)return null;
+  if(!expanded)return <>{stories}<div className="stream-compose">
     <button type="button" className="moment-start" aria-label={l('快速发动态','Write a moment','快速發動態')} onClick={()=>begin()}>
-      {user?<Portrait name={user.name} avatar={user.avatar} size={36}/>:<i><SquarePen size={18}/></i>}
+      <Portrait name={user.name} avatar={user.avatar} size={36}/>
       <span>{changed?l('继续编辑草稿','Resume draft','繼續編輯草稿')+' · '+(draft.content.trim()||(draft.videoUrl?l('短视频','Short video','短片'):l('图片','Photos','圖片'))):title}</span>
     </button>
     {!draft.videoUrl&&<button type="button" className="tool moment-photo" onClick={()=>begin(true)} aria-label={l('发图片动态','Share photos','發圖片動態')}><ImagePlus size={20}/></button>}
-    <button type="button" className="moment-full" aria-label={full} title={full} onClick={()=>open('submit')}>
-      <SquarePen size={16}/>{l('发帖','Post','發文')}</button>
   </div></>;
   const chooseGame=l('选择游戏','Select game','選擇遊戲');
   return <>{stories}<div className="moment-editor" data-defer-notifications ref={root}>

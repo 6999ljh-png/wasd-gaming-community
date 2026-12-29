@@ -36,7 +36,7 @@ export function MatchOptions({value,onChange,advanced=false,board=false}:{value:
       {l('仅同段位','Same rank only','僅同段位')}
       <small>{!grade?l('请先填写段位','Add a rank first','請先填寫段位'):l('等待时也不放宽','Never widens','等候時也不放寬')}</small>
     </label>}
-    {!advanced&&<div className={board?'duo-choices':'duo-choices single'}>
+    <div className={board?'duo-choices':'duo-choices single'}>
       <label><span><Globe2 size={15}/>{l('游戏区服','Server','遊戲區服')}</span>
         <select value={value.region} aria-label={l('游戏区服','Server','遊戲區服')} onChange={e=>onChange({region:e.target.value as Region})}>
           {regions.map(k=><option key={k} value={k}>{names[k]}</option>)}
@@ -47,7 +47,7 @@ export function MatchOptions({value,onChange,advanced=false,board=false}:{value:
           {skills.map((s,i)=><option key={s} value={i}>{s}</option>)}
         </select><ChevronDown size={15}/>
       </label>}
-    </div>}
+    </div>
     <RuleFields omitRank game={value.game} rules={value.rules} change={rules=>onChange({rules})}/>
     <details className="duo-extra" open={advanced||undefined}>
       <summary>{l('玩法与语言偏好','Play style & language','玩法與語言偏好')}

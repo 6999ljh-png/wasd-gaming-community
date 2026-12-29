@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {Check,Search,Shuffle} from 'lucide-react';
+import {Check,ChevronRight,Search,Shuffle} from 'lucide-react';
 import {useTeam} from '../contexts/DuoContext';
 import {useLanguage} from '../contexts/LanguageContext';
 import {useHub} from '../contexts/HubContext';
@@ -10,14 +10,15 @@ import {GameIcon} from './ui/portrait';
 import {useOrderedGames} from './GameCatalog';
 import {Sheet} from './Surface';
 
-export function FlexibleGames({options,apply}:{options:Options;apply:(v:Options)=>void}){
+export function FlexibleGames({options,apply,wide=false}:{wide?:boolean;options:Options;apply:(v:Options)=>void}){
   const {l}=useHub();
   const [opened,setOpen]=useState(false);
   const n=options.extraGames?.length||0;
   return <>
     <button type="button" className="flex-picker" onClick={()=>setOpen(true)}
       aria-haspopup="dialog" aria-label={l('随缘匹配','Flexible match','隨緣配對')} data-on={n>0}>
-      <Shuffle size={15}/>{l('随缘匹配','Flexible match','隨緣配對')}{n>0&&<b>{n+1}</b>}
+      <Shuffle size={wide?18:15}/>{l('随缘匹配','Flexible match','隨緣配對')}{n>0&&<b>{n+1}</b>}
+      {wide&&<span>{n?l('编辑游戏','Edit games','編輯遊戲'):l('可同时选多款游戏','Pick multiple games','可同時選多款遊戲')}<ChevronRight size={15}/></span>}
     </button>
     {opened&&<Choices options={options} close={()=>setOpen(false)} apply={v=>{apply(v);setOpen(false);}}/>}
   </>;

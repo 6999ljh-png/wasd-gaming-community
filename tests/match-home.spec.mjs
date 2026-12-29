@@ -11,6 +11,19 @@ const pick=(p,id)=>p.locator('.game-strip [data-game="'+id+'"]').click();
 const waiting=p=>p.locator('.inline-queue');
 const seat=async actor=>(await actor.ask('/updates')).party.current;
 const selected=p=>p.locator('.quick-match [aria-pressed=true] .game-icon');
+async function preferences(p,mode,region){
+  await btn(p,'更多筛选').click();
+  const form=p.locator('.match-prefs');
+  if(mode)await btn(form,mode).click();
+  if(region)await form.getByLabel('游戏区服',{exact:true}).selectOption(region);
+  await btn(form,'应用筛选').click();
+  await expect(form).toHaveCount(0);
+}
+async function inspectServer(p,value){
+  await btn(p,'更多筛选').click();
+  await expect(p.locator('.match-prefs').getByLabel('游戏区服',{exact:true})).toHaveValue(value);
+  await p.keyboard.press('Escape');
+}
 async function home(p){
   await nav(p,'匹配').click();
   await expect(launch(p)).toBeVisible();
@@ -31,8 +44,7 @@ test('guest choices survive sign-in, require a separate start and remain private
     await expect(picker.locator('.game-icon')).toHaveCount(24);
     await picker.getByRole('searchbox').fill('cs2');
     await btn(picker,'CS2').click();
-    await btn(p,'竞技排位').click();
-    await p.getByLabel('游戏区服',{exact:true}).selectOption('asia');
+    await preferences(p,'竞技排位','asia');
     await p.getByLabel('我的游戏语音').click();
     await p.getByLabel('我的评分').selectOption('cs10');
     await host.ask('/users/'+host.id+'/duo-ranks/cs2',{rank:'cs15'},'PUT');
@@ -47,18 +59,18 @@ test('guest choices survive sign-in, require a separate start and remain private
     await p.reload();
     await expect(launch(p)).toHaveText('开始随机匹配');
     await expect(selected(p)).toHaveAttribute('data-game','cs2');
-    await expect(p.locator('.quick-modes [aria-pressed=true]')).toHaveText('竞技排位');
+    await expect(btn(p,'更多筛选')).toHaveText('排位 · 亚服');
     expect(await seat(host)).toBeNull();
     await expect(p.getByLabel('我的评分')).toHaveValue('cs10');
     await expect(btn(p,'保存到游戏资料')).toBeVisible();
     expect((await host.ask('/users/'+host.id+'/duo-ranks')).ranks.cs2).toBe('cs15');
     expect(await p.evaluate(()=>sessionStorage.getItem('wasd-guest-selection'))).toBeNull();
     await pick(p,'lol');
-    await expect(p.getByLabel('游戏区服',{exact:true})).toHaveValue('any');
+    await inspectServer(p,'any');
     await expect(p.locator('.quick-tags')).toHaveCount(0);
     await pick(p,'cs2');
     await p.reload();
-    await expect(p.getByLabel('游戏区服',{exact:true})).toHaveValue('asia');
+    await inspectServer(p,'asia');
     await expect(p.getByLabel('我的游戏语音')).toHaveAttribute('aria-pressed','false');
     await expect(p.getByLabel('我的评分')).toHaveValue('cs15');
     await btn(p,'更多筛选').click();
@@ -117,7 +129,7 @@ test('queueing keeps a community draft intact, hides IDs until both ready and of
   await localParty(browser,async({a,b,host,guest})=>{
     await Promise.all([home(a),home(b)]);
     await pick(a,'lol');
-    await a.getByLabel('游戏区服',{exact:true}).selectOption('cn');
+    await preferences(a,undefined,'cn');
     await launch(a).click();
     await btn(a,'去社区逛逛').click();
     await expect(dock(a)).toContainText('正在寻找队友');
@@ -125,7 +137,7 @@ test('queueing keeps a community draft intact, hides IDs until both ready and of
     await nav(a,'好友').click();
     await expect(dock(a)).toContainText('英雄联盟');
     await nav(a,'社区').click();
-    await btn(a,'发布新帖').click();
+    await btn(a.locator('.topbar'),'发帖').click();
     const editor=a.locator('.studio'), text=editor.locator('textarea');
     await text.fill('今晚一起排位？');
     await begin(b);
@@ -171,7 +183,7 @@ test('queueing keeps a community draft intact, hides IDs until both ready and of
     expect(await seat(guest)).toBeNull();
     await btn(a,'取消匹配').click();
     await nav(a,'社区').click();
-    await btn(a,'发布新帖').click();
+    await btn(a.locator('.topbar'),'发帖').click();
     await expect(text).toHaveValue('今晚一起排位？');
     expect((await host.ask('/posts')).posts).toHaveLength(0);
   },{alreadyFriends:false});
@@ -330,7 +342,7 @@ test('optional ranks follow the account across devices, never affect casual play
     await expect(a.getByLabel('段位',{exact:true})).toHaveCount(0);
     await expect(a.getByText('仅同段位')).toHaveCount(0);
     await a.keyboard.press('Escape');
-    await btn(a,'竞技排位').click();
+    await preferences(a,'竞技排位');
     await a.getByLabel('我的段位').selectOption('gold');
     await expect(a.getByLabel('我的段位')).toHaveValue('gold');
     await pick(a,'genshin');
@@ -342,9 +354,9 @@ test('optional ranks follow the account across devices, never affect casual play
     expect((await host.ask(profile)).ranks).toEqual({lol:'gold',cs2:'cs10'});
     const other=await visit(host,'home',{},false);
     await pick(other,'lol');
-    await btn(other,'竞技排位').click();
+    await preferences(other,'竞技排位');
     await expect(other.getByLabel('我的段位')).toHaveValue('gold');
-    await home(b);await pick(b,'lol');await btn(b,'竞技排位').click();
+    await home(b);await pick(b,'lol');await preferences(b,'竞技排位');
     await expect(b.getByLabel('我的段位')).toHaveValue('');
     expect((await guest.ask('/users/'+guest.id+'/duo-ranks')).ranks).toEqual({});
     await nav(a,'我的').click();
@@ -358,7 +370,7 @@ test('optional ranks follow the account across devices, never affect casual play
     await expect(selected(a)).toHaveAttribute('data-game','cs2');
     await pick(a,'lol');
     await expect(a.getByLabel('我的段位')).toHaveValue('diamond');
-    await btn(a,'休闲娱乐').click();
+    await preferences(a,'休闲娱乐');
     await launch(a).click();
     await expect(waiting(a)).toBeVisible();
     const status=await host.ask('/match/status?ticketId='+(await seat(host)).ticketId);
@@ -366,7 +378,7 @@ test('optional ranks follow the account across devices, never affect casual play
     expect(status.rank).toBeUndefined();
     expect(status.skill).toBe(0);
     await btn(a,'取消匹配').click();
-    await btn(a,'竞技排位').click();
+    await preferences(a,'竞技排位');
     await expect(a.getByLabel('我的段位')).toHaveValue('diamond');
     await a.getByLabel('我的段位').selectOption('');
     await expect(a.getByLabel('我的段位')).toHaveValue('');
@@ -377,9 +389,8 @@ test('optional ranks follow the account across devices, never affect casual play
 test('one tap clears only extra filters and the next one-click ranked search keeps voice, region and rank',async({browser})=>{
   await localParty(browser,async({a,host,guest})=>{
     await home(a);await pick(a,'lol');
-    await btn(a,'竞技排位').click();
+    await preferences(a,'竞技排位','asia');
     await a.getByLabel('我的游戏语音').click();
-    await a.getByLabel('游戏区服',{exact:true}).selectOption('asia');
     await a.getByLabel('我的段位').selectOption('gold');
     await expect(a.getByLabel('我的段位')).toHaveValue('gold');
     await btn(a,'更多筛选').click();
@@ -400,7 +411,7 @@ test('one tap clears only extra filters and the next one-click ranked search kee
     await a.reload();
     await expect(a.getByLabel('我的段位')).toHaveValue('gold');
     await expect(a.getByLabel('我的游戏语音')).toHaveAttribute('aria-pressed','false');
-    await expect(a.getByLabel('游戏区服',{exact:true})).toHaveValue('asia');
+    await inspectServer(a,'asia');
     expect(await seat(host)).toBeNull();
     await launch(a).click();
     await expect(waiting(a)).toContainText('优先匹配同段位或相邻段位');
@@ -433,7 +444,7 @@ test('legacy fixed rank and skill are not sent in casual mode and a rank save fa
     expect(status.rules?.rank).toBeUndefined();
     expect(status.skill).toBe(0);
     await btn(a,'取消匹配').click();
-    await btn(a,'竞技排位').click();
+    await preferences(a,'竞技排位');
     await expect(a.getByLabel('我的段位')).toHaveValue('gold');
     await expect(a.locator('.quick-tags')).toContainText('仅同段位');
     await btn(a,'保存到游戏资料').click();
@@ -454,7 +465,7 @@ test('legacy fixed rank and skill are not sent in casual mode and a rank save fa
 test('a slow profile read does not stall one-tap matching or discard the saved rank',async({browser})=>{
   await localParty(browser,async({a,host})=>{
     await home(a);await pick(a,'lol');
-    await btn(a,'竞技排位').click();
+    await preferences(a,'竞技排位');
     await host.ask('/users/'+host.id+'/duo-ranks/lol',{rank:'gold'},'PUT');
     const gate=Promise.withResolvers();
     await a.route('**/duo-ranks',async route=>{await gate.promise;await route.fallback();});
@@ -467,5 +478,28 @@ test('a slow profile read does not stall one-tap matching or discard the saved r
     }finally{gate.resolve();}
     await btn(a,'取消匹配').click();
     await expect(a.getByLabel('我的段位')).toHaveValue('gold');
+  });
+});
+
+test('preferences work before game choice and closing a draft does not change the active search',async({browser})=>{
+  await localParty(browser,async({a,host})=>{
+    await home(a);
+    await expect(btn(a,'更多筛选')).toHaveText('休闲 · 区服不限');
+    await preferences(a,'竞技排位','asia');
+    await pick(a,'lol');
+    await expect(btn(a,'更多筛选')).toHaveText('排位 · 亚服');
+    await expect(a.getByLabel('我的段位')).toBeVisible();
+    const filters=btn(a,'更多筛选');
+    await filters.focus();
+    await a.keyboard.press('Enter');
+    await btn(a,'休闲娱乐').click();
+    await a.getByLabel('游戏区服',{exact:true}).selectOption('eu');
+    await a.keyboard.press('Escape');
+    await expect(filters).toBeFocused();
+    await expect(filters).toHaveText('排位 · 亚服');
+    await expect(a.locator('.quick-voice')).toHaveAttribute('aria-pressed','true');
+    await a.locator('.quick-voice').click();
+    await expect(a.locator('.quick-voice')).toHaveAttribute('aria-pressed','false');
+    expect(await seat(host)).toBeNull();
   });
 });

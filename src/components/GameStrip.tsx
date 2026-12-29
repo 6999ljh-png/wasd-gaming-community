@@ -43,7 +43,7 @@ export function GameStrip({picker}:{picker?:Picker}) {
       <h2>{!picker&&<Gamepad2/>}<span>{label}</span>
         {selectedGame&&<small title={gameTitle(selectedGame,language)}>{gameTitle(selectedGame,language)}</small>}
       </h2>
-      <button className="more" onClick={picker?picker.showAll:()=>go('games')}>{l('全部游戏','All games','所有遊戲')} · {games.length}<ChevronRight/></button>
+      <button className="more" aria-haspopup={picker?'dialog':undefined} onClick={picker?picker.showAll:()=>go('games')}>{picker?l('全部 '+games.length+' 款','All '+games.length+' games','全部 '+games.length+' 款'):l('全部游戏','All games','所有遊戲')}<ChevronRight/></button>
     </div>
     <div className="game-strip" ref={stripRef} role="group" aria-label={label}>{games.map(game =>
       <button className="hub-tile" key={game.id} aria-pressed={picker?picker.selected===game.id||!!picker.extra?.includes(game.id):undefined}

@@ -2,6 +2,7 @@ import {useEffect,useRef,useState,type TouchEvent,type MouseEvent,type ReactNode
 import {CalendarDays,Check,ChevronRight,Compass,RefreshCw,Gamepad2,Newspaper,SlidersHorizontal,Sparkles,SquarePen,Trophy,UserRoundPlus,X} from 'lucide-react';
 import {useHub} from '../contexts/HubContext';
 import {gameFor,games,gameTitle} from '../utils/games';
+import {NightEntry} from './Evening';
 import {GameIcon} from './ui/portrait';
 
 const sources=['recommended','following','all'] as const;
@@ -107,13 +108,14 @@ export function StreamBar({source,select,expanded,toggle,manage,news,filtered}:{
   </div>;
 }
 
-export function ExploreLinks({people}:{people:()=>void}){
+export function ExploreLinks({people,manage}:{people:()=>void;manage?:()=>void}){
   const {l,go}=useHub();
   return <div className="explore-links">
-    <button onClick={()=>go('games')}><Gamepad2/>{l('游戏分区','Game hubs','遊戲分區')}<ChevronRight/></button>
+    {!manage&&<button onClick={()=>go('games')}><Gamepad2/>{l('游戏分区','Game hubs','遊戲分區')}<ChevronRight/></button>}
     <button onClick={people}><UserRoundPlus/>{l('发现玩家','Players','發現玩家')}<ChevronRight/></button>
     <button onClick={()=>go('events')}><CalendarDays/>{l('社区活动','Events','社群活動')}<ChevronRight/></button>
     <button onClick={()=>go('leaderboard')}><Trophy/>{l('排行榜','Leaderboard','排行榜')}<ChevronRight/></button>
+    {manage&&<button onClick={manage}><SlidersHorizontal/>{l('我的兴趣','Your interests','我的興趣')}<ChevronRight/></button>}
   </div>;
 }
 
@@ -122,11 +124,12 @@ export function StreamRail({manage,people,children}:Actions&{children?:ReactNode
   const picks=interests.profile?.interests.slice(0,5)||[];
   return <aside className="rail stream-rail">
     {children}
+    {children&&<NightEntry/>}
     <section className="pane">
       <h2><Compass/>{l('探索社区','Explore','探索社群')}</h2>
-      <ExploreLinks people={people}/>
+      <ExploreLinks people={people} manage={user?undefined:()=>open('auth')}/>
     </section>
-    <section className="pane">
+    {user&&<section className="pane">
       <h2><Sparkles/>{l('我的兴趣','Your interests','我的興趣')}</h2>
       {picks.length?<div className="rail-titles">{picks.map(({game})=>{
         const item=gameFor(game);
@@ -137,7 +140,7 @@ export function StreamRail({manage,people,children}:Actions&{children?:ReactNode
       <button className="btn soft" onClick={user?manage:()=>open('auth')}><SlidersHorizontal size={16}/>
         {user?l('调整偏好','Edit interests','調整偏好'):l('登录后管理兴趣','Sign in to customize','登入後管理興趣')}
       </button>
-    </section>
+    </section>}
   </aside>;
 }
 
@@ -155,7 +158,7 @@ export function FeedWelcome({manage,latest,featured=[]}:{manage:()=>void;latest:
   const choices=custom?games.slice(batch*8,batch*8+8):games.filter(g=>!featured.includes(g.id)).slice(0,5);
   return <section className="feed-welcome">
     <div className="welcome-heading">
-      <h2><Gamepad2/>{custom?l('常玩的游戏','Your games','常玩的遊戲'):l('更多游戏分区','Explore games','更多遊戲分區')}</h2>
+      <h2><Gamepad2/>{custom?l('常玩的游戏','Your games','常玩的遊戲'):l('游戏分区','Game hubs','遊戲分區')}</h2>
       {custom?<button onClick={manage}>{l('全部兴趣','All interests','全部興趣')}<ChevronRight size={15}/></button>:
         <button onClick={()=>go('games')}>{l('全部游戏','All games','全部遊戲')}<ChevronRight size={15}/></button>}
     </div>

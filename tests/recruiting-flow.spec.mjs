@@ -58,7 +58,7 @@ test('a public captain links an existing post, retains a private draft across na
     await btn(b,'只看招募中').click();
     await expect(btn(b,'前往组队大厅')).toBeVisible();
     await expect(b.locator('.post-link')).toHaveCount(0);
-    await btn(b.locator('main'),'发布新帖').click();
+    await btn(b.locator('.topbar'),'发帖').click();
     await expect(btn(b.locator('.studio-types'),'找搭子')).toHaveAttribute('aria-pressed','true');
   });
 });
@@ -66,7 +66,7 @@ test('a public captain links an existing post, retains a private draft across na
 test('a squad post uses a separate draft. A revoked confirmation never switches to a new offer',async({browser})=>{
   await localParty(browser,async({a,b,host,guest})=>{
     await jump(a,'forum');
-    await btn(a.locator('main'),'发布新帖').click();
+    await btn(a.locator('.topbar'),'发帖').click();
     await a.getByPlaceholder('给帖子起个标题').fill('暂存的游玩心得');
     await a.keyboard.press('Escape');
     await launch(a);
@@ -98,7 +98,7 @@ test('a squad post uses a separate draft. A revoked confirmation never switches 
     await expect(btn(b,'确认加入')).toBeDisabled();
     await b.keyboard.press('Escape');
     await jump(a,'forum');
-    await btn(a.locator('main'),'发布新帖').click();
+    await btn(a.locator('.topbar'),'发帖').click();
     await expect(a.getByPlaceholder('给帖子起个标题')).toHaveValue('暂存的游玩心得');
     expect((await host.ask('/updates')).squad.members).toBe(1);
     await expect(dock(b)).toHaveCount(0);
@@ -108,7 +108,7 @@ test('a squad post uses a separate draft. A revoked confirmation never switches 
 test('signing out discards squad and post drafts for the current player and closes the squad',async({browser})=>{
   await localParty(browser,async({a,host,guest})=>{
     await jump(a,'forum');
-    await btn(a.locator('main'),'发布新帖').click();
+    await btn(a.locator('.topbar'),'发帖').click();
     await a.getByPlaceholder('给帖子起个标题').fill('本地草稿');
     await a.keyboard.press('Escape');
     await launch(a);

@@ -1,5 +1,5 @@
 import {useContext,useEffect,useRef,useState,type FormEvent} from 'react';
-import {ArrowUpRight,ChartNoAxesColumn,Check,ChevronDown,RefreshCw,Reply,Send,Trash2,X} from 'lucide-react';
+import {ArrowUpRight,ChartNoAxesColumn,Check,ChevronDown,MessagesSquare,RefreshCw,Reply,Send,Trash2,X} from 'lucide-react';
 import {useHub,type Author} from '../contexts/HubContext';
 import {TimelineStats} from '../hooks/useCommunityStats';
 import {CommunityError} from '../utils/communityApi';
@@ -30,14 +30,14 @@ function Vote({poll,choose,disabled}:{poll:Ballot;choose:(choice:number|null)=>v
         const percent=total?Math.round(100*amount/total):0;
         return <button key={i} type="button" disabled={disabled||muted} aria-pressed={selected} onClick={()=>choose(selected?null:i)}>
           <span>{selected&&<Check size={14}/>}{label}</span>
-          {total>0&&<><small>{amount} {l('票','votes','票')} · {percent}%</small>
+          {total>0&&<><small>{amount} {l('票',amount===1?'vote':'votes','票')} · {percent}%</small>
             <progress max={total} value={amount} aria-label={label}/></>}
         </button>;
       })}
     </div>
     <footer aria-live="polite">
-      <span>{total?total+l(' 人参与',' voters',' 人參與'):l('投下第一票','Cast the first vote','投下第一票')}
-        {' · '}{l('不公开投票人','Private ballots','不公開投票人')}</span>
+      <span>{total?total+l(' 人参与 · ',total===1?' voter · ':' voters · ',' 人參與 · '):''}{l('不公开投票人','Private ballots','不公開投票人')}
+        {' · '}{l('投票不会自动加入匹配','Voting won’t start matchmaking','投票不會自動加入配對')}</span>
       {poll.mine!==null&&<button type="button" className="text-link" disabled={disabled} onClick={()=>choose(null)}>
         {l('撤回投票','Withdraw vote','撤回投票')}</button>}
     </footer>
@@ -124,31 +124,28 @@ export function NewsDiscussion({thread,visibility}:{thread:NonNullable<Visibilit
       if(draft.parent?.id===id)update({...draft,parent:undefined});
     });
   }
-  return <Sheet title={l('快讯讨论','News discussion','快訊討論')} className="news-thread"
+  return <Sheet title={l('投票与讨论','Vote & discuss','投票與討論')} className="news-thread"
+    headerAction={<Copy compact icon="link" text={url} label={l('复制讨论链接','Copy discussion link','複製討論連結')}/>}
     onClose={()=>{if(!writing)visibility.close(changed.current);}}>
     <div className="news-thread-scroll">
       {article&&<div className="news-context">
         <div><GameIcon game={game}/><b>{gameTitle(game,language)}</b>
           <NewsMatch game={game} layout={layout} leave={()=>visibility.leave(changed.current)} disabled={writing}/>
         </div>
-        <a href={article.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" onClick={()=>{
+        <a href={article.url} title={l('官方原文','Official source','官方原文')+' · '+
+          new Intl.DateTimeFormat(language,{timeZone:'UTC',dateStyle:'medium'}).format(article.published+(data?.utcOffset??thread.utcOffset??0)*3600000)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" onClick={()=>{
           visibility.mark(article.url);record?.('readNews',game.id,undefined,layout);interests.note(game.id,'read');
         }}>{article.title} <ArrowUpRight size={15}/></a>
-        <small>{l('官方原文','Official source','官方原文')} · <time dateTime={new Date(article.published).toISOString()}>
-          {new Intl.DateTimeFormat(language,{timeZone:'UTC',dateStyle:'medium'}).format(article.published+(data?.utcOffset??thread.utcOffset??0)*3600000)}
-        </time></small>
-        <p><b>{l('玩家话题','For players','玩家話題')}</b>{question}</p>
       </div>}
       {!data&&busy&&<Spinner/>}
       {data&&<>
         <Vote poll={data.poll} choose={vote} disabled={!!busy}/>
         <div className="news-responses">
-          <h3>{l('玩家讨论','Discussion','玩家討論')} {!!data.total&&<span>{data.total}</span>}</h3>
-          <Copy compact text={url} label={l('复制讨论链接','Copy discussion link','複製討論連結')}/>
+          <h3><MessagesSquare size={17}/>{l('玩家讨论','Discussion','玩家討論')} {!!data.total&&<span>{data.total}</span>}</h3>
           <button className="tool" type="button" disabled={!!busy} aria-label={l('刷新讨论','Refresh discussion','重新整理討論')} onClick={refresh}>
             <RefreshCw size={16} className={busy==='load'?'animate-spin':''}/></button>
         </div>
-        {!data.total&&<p className="news-first">{l('说说你的看法，或约个队友一起试试。','Share your take or invite a teammate.','說說你的想法，或約個隊友一起試試。')}</p>}
+        <p className="news-first">{question}</p>
         {data.replies.map(row=><article className="news-response" key={row.id}>
           <Portrait {...row.author} size={32}/>
           <div>

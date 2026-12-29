@@ -21,7 +21,7 @@ export function usePlayerTopic(game:string){
       return l('下一局，你们准备跳哪里？','Where would your squad drop next?','下一局，你們準備跳哪裡？');
     case 'delta':return l('下一把想和队友带什么装备？','What gear would you bring next run?','下一把想和隊友帶什麼裝備？');
     case 'siege':return l('最想和队友练哪套进攻路线？','Which push would you practice with a duo?','最想和隊友練哪套進攻路線？');
-    case 'naraka':return l('双排时你喜欢哪种武器组合？','Which weapons work well for a duo?','雙排時你喜歡哪種武器組合？');
+    case 'naraka':return l('双排时，你喜欢哪种武器组合？','Which weapons work well for a duo?','雙排時，你喜歡哪種武器組合？');
     case 'genshin':return l('联机时，你最想一起刷哪个副本？','Which domain would you tackle in co-op?','連線時，你最想一起刷哪個副本？');
     case 'minecraft':return l('一起开新档，第一座建筑造什么？','What would you build first in a new world?','一起開新檔，第一座建築蓋什麼？');
     case 'pal':return l('想和队友一起抓哪只帕鲁？','Which Pal would you catch together?','想和隊友一起抓哪隻帕魯？');
@@ -109,7 +109,7 @@ export function NewsRail({initial}:{initial:string}){
     if(room)setTarget({page:'squads',id:room.id,game:game.id});
     go('squads',game.id);
   }
-  return <section className="pane news-rail">
+  return <section className="pane news-rail" data-lead={game.id===initial}>
     <h2><UsersRound/>{l('同款组队','Find teammates','同款組隊')}</h2>
     <div className="news-rail-game"><GameIcon game={game}/>
       <select value={game.id} onChange={e=>select(e.target.value)} aria-label={l('组队游戏','Team game','組隊遊戲')}>
@@ -122,7 +122,7 @@ export function NewsRail({initial}:{initial:string}){
       <b>{card.members}/{card.capacity}</b><ChevronRight size={15}/>
     </button>}
     <div className="news-rail-actions">
-      <NewsMatch game={game} layout="rail"/>
+      <NewsMatch game={game} layout="rail" display="named"/>
       {free&&<button className="news-plan" type="button" onClick={()=>{
         record?.('newsPlan',game.id,undefined,'rail');
         open('submit',game.id,'rail');

@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { ArrowLeft, Check, Clipboard, LoaderCircle, SearchX, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { ArrowLeft, Check, Clipboard, Link2, LoaderCircle, Share2, SearchX, X } from 'lucide-react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useLanguage } from '../contexts/LanguageContext';
 
@@ -36,16 +36,33 @@ export function Back({ fallback }: {fallback: () => void}) {
   return <button className="back-link" onClick={fallback}><ArrowLeft size={17}/>{l('返回','Back','返回')}</button>;
 }
 
-export function Sheet({ title, subtitle, children, onClose, className = '' }: {
-  title: string; subtitle?: string; children: ReactNode; onClose: () => void; className?: string;
+export function Sheet({ title, subtitle, headerAction, children, onClose, initialFocus, returnFocus, className = '' }: {
+  title: string; subtitle?: string; headerAction?: ReactNode; children: ReactNode; onClose: () => void; className?: string;
+  initialFocus?: RefObject<HTMLElement | null>; returnFocus?: RefObject<HTMLElement | null>;
 }) {
   const { l } = useLanguage();
-  return <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
+  const opener=useRef<HTMLElement | null>(null);
+  return <Dialog.Root open onOpenChange={open=>{if(!open)onClose();}}>
     <Dialog.Portal>
       <Dialog.Overlay className="hub-dim" />
-      <Dialog.Content className={'hub-sheet ' + className} aria-describedby={undefined}>
+      <Dialog.Content className={'hub-sheet ' + className} aria-describedby={undefined}
+        onOpenAutoFocus={event=>{
+          const active=document.activeElement;
+          if (active instanceof HTMLElement && active.getAttribute('aria-haspopup')==='dialog') opener.current=active;
+          if (!initialFocus?.current) return;
+          event.preventDefault();
+          initialFocus.current.focus({preventScroll:true});
+        }}
+        onCloseAutoFocus={event=>{
+          // A handoff to another dialog hides the first trigger. Keep focus in the new dialog.
+          const target=returnFocus?.current??opener.current;
+          if (!target?.isConnected || target.closest('[aria-hidden="true"],[inert]')) return;
+          event.preventDefault();
+          target.focus({preventScroll:true});
+        }}>
         <header><div><Dialog.Title>{title}</Dialog.Title>
           {subtitle && <Dialog.Description>{subtitle}</Dialog.Description>}</div>
+          {headerAction}
           <Dialog.Close aria-label={l('关闭','Close','關閉')} className="tool"><X size={19} aria-hidden/></Dialog.Close>
         </header>
         {children}
@@ -54,7 +71,9 @@ export function Sheet({ title, subtitle, children, onClose, className = '' }: {
   </Dialog.Root>;
 }
 
-export function Copy({ text, label, compact = false }: { text:string; label:string; compact?: boolean }) {
+export function Copy({ text, label, compact = false, icon='clipboard' }: { text:string; label:string; compact?: boolean; icon?:'clipboard'|'link'|'share' }) {
+  const Icon=icon==='share'?Share2:icon==='link'?Link2:Clipboard;
+  const trigger=useRef<HTMLButtonElement>(null),field=useRef<HTMLInputElement>(null);
   const { l } = useLanguage();
   const [state,setState] = useState<'idle'|'copied'|'manual'>('idle');
   useEffect(() => {
@@ -63,12 +82,16 @@ export function Copy({ text, label, compact = false }: { text:string; label:stri
     return () => clearTimeout(id);
   },[state]);
   return <>
-    <button type="button" className={compact ? 'tool' : 'btn soft'} title={label} aria-label={label} onClick={async () => {
+    <button type="button" ref={trigger} className={compact ? 'tool' : 'btn soft'} title={label} aria-label={label} onClick={async () => {
       try { await navigator.clipboard.writeText(text); setState('copied'); } catch { setState('manual'); }
     }}>
-      {state === 'copied' ? <Check size={16}/> : <Clipboard size={16}/>}
+      {state === 'copied' ? <Check size={16}/> : <Icon size={16}/>}
       {!compact && (state === 'copied' ? l('已复制','Copied','已複製') : label)}
     </button>
-    {state === 'manual' && <input className="field" readOnly value={text} onFocus={e => e.target.select()} autoFocus />}
+    {state === 'manual' && (icon==='clipboard'?
+      <input className="field" readOnly value={text} onFocus={e => e.target.select()} autoFocus />:
+      <Sheet title={l('复制链接','Copy link','複製連結')} initialFocus={field} returnFocus={trigger} onClose={()=>setState('idle')}>
+        <input ref={field} className="field" aria-label={label} readOnly value={text} onFocus={e=>e.target.select()}/>
+      </Sheet>)}
   </>;
 }

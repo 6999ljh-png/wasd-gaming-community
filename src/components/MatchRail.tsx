@@ -1,4 +1,4 @@
-import { ChevronRight,Gamepad2,History,LockKeyhole,Radio,UserRoundPlus,UsersRound } from 'lucide-react';
+import { ChevronRight,Gamepad2,History,Radio,UserRoundPlus,UsersRound } from 'lucide-react';
 import { useHub } from '../contexts/HubContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useTeam } from '../contexts/DuoContext';
@@ -37,22 +37,20 @@ export function TeammateRow({item}:{item:Teammate}){
 }
 
 function RecentPanel({recent}:{recent:Recents}){
-  const {user,member,go,l,open}=useHub();
+  const {user,member,go,l}=useHub();
   const {loading,loadFailed,refresh}=useCommunity();
   const {selection,active,invite,squad,outgoing}=useTeam();
   const {data,enabled,failed,load}=recent;
   const rows=data?.items.slice(0,3)||[];
+  if(!user)return null;
   return <section className="pane home-recent">
     <div className="section-line">
       <h2><History/>{l('最近队友','Recent teammates','最近隊友')}</h2>
-      {user&&<button className="more" onClick={()=>member(()=>go('friends','recent'))}>
+      <button className="more" onClick={()=>member(()=>go('friends','recent'))}>
         {l('查看全部','All','查看全部')}<ChevronRight/>
-      </button>}
+      </button>
     </div>
-    {!user?<div className="side-empty">
-      <p>{l('登录后，可以约上次一起玩的队友再来一局。','Sign in to play again with recent teammates.','登入後，可以再約上次一起玩的隊友。')}</p>
-      <button className="btn soft" onClick={()=>open('auth')}><LockKeyhole size={15}/>{l('登录查看','Sign in','登入查看')}</button>
-    </div>:loading?<Spinner/>:loadFailed||enabled&&failed?
+    {loading?<Spinner/>:loadFailed||enabled&&failed?
       <button className="text-link" onClick={loadFailed?refresh:load}>{l('加载失败，点此重试','Retry loading','載入失敗，點此重試')}</button>:
       enabled&&!data?<Spinner/>:!enabled?<div className="side-empty">
         <p>{l('你已关闭最近队友记录。','Recent teammate history is off.','你已關閉最近隊友紀錄。')}</p>
@@ -60,13 +58,13 @@ function RecentPanel({recent}:{recent:Recents}){
       </div>:rows.length?rows.map(item=><TeammateRow key={item.peer} item={item}/>):<div className="side-empty">
         <p>{l('双方同意后，组过队的玩家会在这里保留 7 天。','When both agree, teammates appear here for 7 days.','雙方同意後，組過隊的玩家會在此保留 7 天。')}</p>
       </div>}
-    {user&&!active&&!squad&&!outgoing&&<button className="btn soft side-invite"
+    {!active&&!squad&&!outgoing&&<button className="btn soft side-invite"
       onClick={()=>invite('',selection.game?selection:undefined)}><UserRoundPlus size={16}/>{l('邀请好友','Invite a friend','邀請好友')}</button>}
   </section>;
 }
 
 function LobbyPanel(){
-  const {l,go,language,front}=useHub();
+  const {l,go,language,front,user}=useHub();
   const {selection,duo}=useTeam();
   const game=duo.match.status==='idle'?selection.game:duo.match.game;
   const activity=useGameActivity();
@@ -76,6 +74,14 @@ function LobbyPanel(){
   const posts=(front?.posts||[]).filter(p=>p.type==='team'&&(!p.rally||p.rally.active&&p.rally.members<p.rally.capacity)
     &&(!p.recruitment||p.recruitment.members<p.recruitment.capacity)&&gameFor(p.gameName))
     .sort((a,b)=>Number(gameFor(b.gameName)?.id===game)-Number(gameFor(a.gameName)?.id===game)).slice(0,2-groups.length);
+  if(!user&&!groups.length&&!posts.length)return <section className="pane home-lobby lobby-shortcut">
+    <button className="team-link" aria-label={l('组队大厅','Team lobby','組隊大廳')} onClick={()=>go('lobby',game)}>
+      <i><UsersRound size={20}/></i>
+      <span><strong>{l('组队大厅','Team lobby','組隊大廳')}</strong>
+        <small>{l('按游戏、区服和开麦偏好找人','Filter by game, server and voice','按遊戲、區服和開麥偏好找人')}</small></span>
+      <ChevronRight/>
+    </button>
+  </section>;
   return <section className="pane home-lobby">
     <div className="section-line">
       <h2><UsersRound/>{l('组队大厅','Team lobby','組隊大廳')}</h2>

@@ -15,7 +15,7 @@ const count=async(db,action)=>(await db.prepare('SELECT coalesce(sum(amount),0) 
 test('short posts, full editor drafts, 9-photo lightbox, explicit send and replayed responses remain independent',async({browser})=>{
   await localParty(browser,async({a,host,db})=>{
     await community(a);
-    await btn(a,'发布新帖').click();
+    await btn(a.locator('.topbar'),'发帖').click();
     await a.locator('.write-sheet textarea').first().fill('长帖草稿先留着');
     await a.keyboard.press('Escape');
     await btn(a,'快速发动态').click();
@@ -30,7 +30,7 @@ test('short posts, full editor drafts, 9-photo lightbox, explicit send and repla
     await expect(editor.locator('.photo-tile')).toHaveCount(9,{timeout:25000});
     await fits(a);
     await btn(a,'收起草稿').click();
-    await btn(a,'发布新帖').click();
+    await btn(a.locator('.topbar'),'发帖').click();
     await expect(a.locator('.write-sheet textarea').first()).toHaveValue('长帖草稿先留着');
     await a.keyboard.press('Escape');
     await a.reload();
@@ -185,7 +185,9 @@ test('news is sourced, account-specific, dismissible and never injected into fol
     await expect(stranger.locator('.welcome-sky')).toHaveCount(0);
     await expect(stranger.locator('.welcome-hubs button')).toHaveCount(5);
     await expect(stranger.locator('.welcome-hubs [data-game=ow2]')).toHaveCount(0);
-    await btn(stranger,'快速发动态').click();
+    await expect(stranger.locator('.stream-compose')).toHaveCount(0);
+    await btn(stranger.locator('.topbar'),'发帖').click();
+    await expect(stranger.locator('.auth-sheet')).toBeVisible();
     await expect(stranger.locator('[role=dialog]')).toBeVisible();
     await expect(stranger.locator('.moment-editor')).toHaveCount(0);
   });
@@ -279,7 +281,7 @@ test('the next user selection wins over previous guide, emoji and poll edits bef
   await localParty(browser,async({a})=>{
     await jump(a,'forum/guide');
     await expect(a.locator('.forum-tools')).toBeVisible();
-    await btn(a,'发布新帖').click();
+    await btn(a.locator('.topbar'),'发帖').click();
     const sheet=a.locator('.write-sheet');
     await expect(btn(sheet,'使用攻略模板')).toBeVisible();
     const result=await sheet.evaluate(async root=>{

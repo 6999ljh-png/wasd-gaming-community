@@ -4,7 +4,14 @@
   font-size:13px;font-weight:620;min-height:38px;
 }
 .duo-section button.flex-picker { display:flex;margin-inline:auto }
-.flex-picker[data-on=true] { text-decoration:underline;text-underline-offset:4px }
+.quick-filters button.flex-picker { width:100%; min-height:48px; font-size:15px; gap:8px }
+.quick-filters button.flex-picker span { margin-left:auto; display:flex; align-items:center; color:var(--muted); gap:3px; font-size:13px; font-weight:450 }
+.quick-filters button.flex-picker:hover span { color:var(--primary) }
+@media(max-width:380px){
+  html:lang(en) .quick-filters button.flex-picker { font-size:14px;gap:5px;text-align:left }
+  html:lang(en) .quick-filters button.flex-picker span { max-width:46%;font-size:12px;text-align:right }
+}
+.duo-section .flex-picker[data-on=true] { text-decoration:underline;text-underline-offset:4px }
 .flex-picker b { color:white;background:var(--purple);padding:0 4px;border-radius:5px }
 .flex-pickline,.flex-save,.metric-head,.metric-head>div { display:flex;align-items:center;gap:10px;flex-wrap:wrap }
 .flex-pickline { font-size:13px;margin-block:8px 0 }
@@ -36,15 +43,14 @@
 .metric-scroll th:first-child { text-align:left }
 
 /* Live demand and time slots have separate labels and counts. */
-.match-rail .pane.night-card { padding:0;overflow:hidden }
-.night-invite { display:flex;align-items:center;gap:12px;text-align:left;width:100%;padding:18px;
-  background:linear-gradient(110deg,color-mix(in srgb,var(--purple) 14%,transparent),transparent);
-}
+.match-rail .pane.night-card,.stream-rail .pane.night-card { padding:0;overflow:hidden }
+.night-invite { display:flex;align-items:center;gap:11px;text-align:left;width:100%;padding:13px 15px;min-height:74px }
+.night-invite>svg { padding:9px; width:40px; height:40px; border-radius:12px; background:var(--tint) }
 .night-invite>svg,.night-mine svg,.night-invite b { color:var(--primary);flex:none }
 .night-invite span,.night-times button { display:grid;gap:4px;min-width:0 }
 .night-invite span { flex:1 }
-.night-invite strong { font-size:16px;color:var(--ink);font-weight:680 }
-.night-invite small { font-size:12px;color:var(--muted);overflow-wrap:anywhere }
+.night-invite strong { font-size:15px;color:var(--ink);font-weight:680 }
+.night-invite small { font-size:13px;color:var(--muted);overflow-wrap:anywhere }
 .night-invite b { display:inline-flex;align-items:center;font-size:13px;font-weight:600 }
 .night-invite:hover strong { color:var(--primary) }
 .night-mine,.night-times strong,.now-waiting,.now-waiting span,.now-waiting>div,.now-waiting button,.night-others {
@@ -66,7 +72,7 @@
 .now-waiting .game-icon { width:23px;height:23px;border-radius:6px }
 @media(max-width:1000px){.match-rail .night-card { grid-column:1/-1 }}
 @media(max-width:380px){
-  .night-invite { padding:14px 11px;gap:8px }
+  .night-invite { padding:13px 15px;gap:11px }
   .night-times strong svg { display:none }
 }
 

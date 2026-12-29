@@ -1,12 +1,12 @@
 import {useEffect,useRef,useState} from 'react';
-import {ArrowUpRight,ChartNoAxesColumn,Check,ChevronDown,ChevronRight,ChevronUp,EyeOff,MessagesSquare,Newspaper,RefreshCw,SquarePen} from 'lucide-react';
+import {ArrowUpRight,Ellipsis,Check,ChevronDown,ChevronRight,ChevronUp,EyeOff,MessagesSquare,Newspaper,RefreshCw,SquarePen} from 'lucide-react';
 import {useHub} from '../contexts/HubContext';
 import {useVisibleItem,type NewsLayout} from '../hooks/useCommunityStats';
 import {NewsMatch,usePlayerTopic} from './NewsActions';
 import {gameFor,games,gameTitle} from '../utils/games';
 import {useStripWheel} from '../hooks/useStripWheel';
 import {GameIcon} from './ui/portrait';
-import {Sheet,Spinner} from './Surface';
+import {Copy,Sheet,Spinner} from './Surface';
 import '../styles/news.css';
 
 export type Article={title:string;url:string;published:number;topic?:string;replies?:number;voters?:number};
@@ -131,6 +131,8 @@ function Story({entry,mode,layout,visibility}:{entry:Entry;mode:'lead'|'brief'|'
   const {source,article,age,archived}=entry;
   const ref=useRef<HTMLAnchorElement>(null);
   const record=useVisibleItem(ref,'news',source.game,layout);
+  const [actions,showActions]=useState(false);
+  const more=useRef<HTMLButtonElement>(null);
   const question=usePlayerTopic(source.game);
   const game=gameFor(source.game);
   if(!game)return null;
@@ -147,47 +149,59 @@ function Story({entry,mode,layout,visibility}:{entry:Entry;mode:'lead'|'brief'|'
       interests.note(source.game,'read');
     }}>
     {mode==='lead'?<>
-      <span className="lead-line"><GameIcon game={game}/><b>{title}</b>
-        <span className="lead-tag">{recap||(age<day?l('24 小时内','Last 24 hours','24 小時內'):l('近期更新','This week','近期更新'))}</span>
+      <span className="lead-line"><GameIcon game={game}/>
+        <span className="lead-source"><b>{title}</b><small>{publisher} · {stamp}{recap&&' · '+recap}</small></span>
+        <span className="lead-original">{l('官方原文','Original','官方原文')}<ArrowUpRight size={15}/></span>
       </span>
-      <strong>{article.title}</strong>
-      <span className="lead-foot"><span>{publisher}</span>{stamp}
-        <b>{l('官方原文','Read original','官方原文')}<ArrowUpRight size={16}/></b></span>
+      <strong className={article.title.startsWith('《')?'news-quoted':undefined}>{article.title}</strong>
     </>:<>
       <GameIcon game={game}/>
       <span className="news-copy">
-        <small><b>{title}</b>{mode==='brief'&&recap?<span className="news-recap">{recap}</span>:<span>{publisher}</span>}{stamp}</small>
-        <strong>{article.title}</strong>
+        <small><b>{title}</b>{mode==='brief'?(recap&&<span className="news-recap">{recap}</span>):<span>{publisher}</span>}{stamp}</small>
+        <strong>{article.title}{mode==='brief'&&<> <ArrowUpRight size={15}/></>}</strong>
         {mode==='full'&&(recap||archived||opened)&&<em>{[recap,archived&&l('上次收录','Archived link','上次收錄'),
           opened&&l('已浏览','Opened','已瀏覽')].filter(Boolean).join(' · ')}</em>}
       </span>
-      <ArrowUpRight size={16}/>
+      {mode!=='brief'&&<ArrowUpRight size={16}/>}
     </>}
   </a>;
   const count=article.replies||0,votes=article.voters||0;
-  const chat=mode==='lead'?l('聊聊这版','Discuss','聊聊這版'):l('讨论与投票','Discuss & vote','討論與投票');
-  const short=mode==='brief';
+  const lead=mode==='lead',short=mode==='brief';
+  const chat=lead?l('投票与讨论','Vote & discuss','投票與討論'):l('讨论与投票','Discuss & vote','討論與投票');
+  const share=article.topic&&<Copy icon="share" label={l('分享','Share','分享')}
+    text={location.origin+location.pathname+'#/forum/news/'+source.game+'/'+article.topic}/>;
   function discuss(trigger:HTMLElement){
+    showActions(false);
     record?.('newsDiscuss',source.game,undefined,layout);
     visibility.discuss(entry,layout,trigger);
   }
+  const controls=<div className="news-actions">
+    <NewsMatch game={game} layout={layout} leave={()=>{showActions(false);visibility.leave();}} display={lead||short?'named':'short'}/>
+    <button className="news-discuss" type="button" title={chat} aria-label={chat} onClick={e=>discuss(more.current||e.currentTarget)}>
+      <MessagesSquare size={16} aria-hidden/><span>{chat}</span>
+      {!!count&&<b>{count>99?'99+':count}</b>}
+      {lead&&<ChevronRight size={15}/>}
+    </button>
+    {!lead&&!short&&!!votes&&<small>{votes} {l('票',votes===1?'vote':'votes','票')}</small>}
+    {(lead||short)&&share}
+  </div>;
   return <div className={'news-card news-card-'+mode}>
     {link}
-    {article.topic&&<>
-      {mode==='lead'&&<div className="news-invite">
-        <p className="news-question"><b>{l('玩家话题','For players','玩家話題')}</b>{question}</p>
-        <button type="button" onClick={e=>discuss(e.currentTarget)} aria-label={l('查看投票','View poll','檢視投票')}>
-          <ChartNoAxesColumn size={16}/>{votes?votes+' '+l('票','votes','票'):l('投票','Vote','投票')}</button>
-      </div>}
-      <div className="news-actions">
-        <NewsMatch game={game} layout={layout} leave={()=>visibility.leave()} display={short?'icon':mode==='lead'?'named':'short'}/>
-        <button className="news-discuss" type="button" title={chat} aria-label={short?chat+' · '+title:chat} onClick={e=>discuss(e.currentTarget)}>
-          <MessagesSquare size={17} aria-hidden/>{!short&&<span>{chat}</span>}
-          {!!count&&<b>{count>99?'99+':count}</b>}
-        </button>
-        {!short&&mode!=='lead'&&!!votes&&<small>{votes} {l('票','votes','票')}</small>}
-      </div>
-    </>}
+    {article.topic&&(short?<>
+      <button type="button" className="news-options tool" ref={more} aria-haspopup="dialog" aria-expanded={actions}
+        aria-label={l('更多操作 · ','More actions · ','更多操作 · ')+title} onClick={()=>showActions(true)}>
+        <Ellipsis size={20}/>
+      </button>
+      {actions&&<Sheet className="news-options-sheet" returnFocus={more} title={title} subtitle={article.title} onClose={()=>showActions(false)}>
+        {controls}
+      </Sheet>}
+    </>:<>
+      {lead&&<p className="news-question">
+        <b><MessagesSquare size={15}/>{l('玩家话题','For players','玩家話題')}</b>
+        <span>{question}</span>{!!votes&&<small>{votes} {l('票',votes===1?'vote':'votes','票')}</small>}
+      </p>}
+      {controls}
+    </>)}
   </div>;
 }
 
@@ -221,7 +235,7 @@ function PlayerQuestion({now}:{now:number}){
 }
 
 export function NewsShelf({browse,visibility,news,mode}:{browse:()=>void;visibility:Visibility;news:ReturnType<typeof useNews>;mode:'lead'|'compact'|'summary'}){
-  const {l}=useHub();
+  const {l,user}=useHub();
   const [expanded,toggle]=useState(false);
   const box=useRef<HTMLElement>(null);
   const {data,ready,refresh}=news;
@@ -239,7 +253,7 @@ export function NewsShelf({browse,visibility,news,mode}:{browse:()=>void;visibil
         }}><ChevronUp size={18}/></button>}
       {data?.personalized&&<small>{l('根据你的兴趣','Your interests','根據你的興趣')}</small>}
       <button className="news-more" type="button" onClick={browse}>{l('全部资讯','All news','全部資訊')}<ChevronRight size={15}/></button>
-      <button className="tool" aria-label={l('隐藏资讯','Hide news','隱藏資訊')} type="button" onClick={()=>visibility.toggle(true)}><EyeOff size={16}/></button>
+      {user&&<button className="tool" aria-label={l('隐藏资讯','Hide news','隱藏資訊')} type="button" onClick={()=>visibility.toggle(true)}><EyeOff size={16}/></button>}
     </div>
     {!ready?<div className="news-loading"><Spinner/></div>:!data?
       <div className="news-retry" role="status">{l('快讯暂时无法加载','Couldn’t load news','快訊暫時無法載入')}

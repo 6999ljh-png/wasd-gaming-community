@@ -1,12 +1,12 @@
 import {NowWaiting} from './Evening';
 import {FlexibleGames,FlexibleHint} from './FlexibleGames';
 import { useState } from 'react';
-import { ArrowRight,Check,ChevronDown,Coffee,Gamepad2,Globe2,Mic,MicOff,Search,ShieldCheck,SlidersHorizontal,Swords,Zap } from 'lucide-react';
+import { ArrowRight,Check,ChevronDown,Coffee,Mic,MicOff,Search,ShieldCheck,SlidersHorizontal,Swords,Zap } from 'lucide-react';
 import { useTeam } from '../contexts/DuoContext';
 import { useHub } from '../contexts/HubContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import type { Options } from '../hooks/useDuo';
-import { readPrefs,regions,type Region } from '../utils/duoPrefs';
+import { readPrefs } from '../utils/duoPrefs';
 import { gameFor,gameMatches,gameTitle } from '../utils/games';
 import { useOrderedGames } from './GameCatalog';
 import { clearFilters,searchOptions } from '../utils/duoRank';
@@ -42,11 +42,18 @@ function GamePicker({selected,pick,close}:{selected:string;pick:(id:string)=>voi
 function MorePreferences({value,listed,canList,close,apply}:{
   value:Options;listed:boolean;canList:boolean;close:()=>void;apply:(options:Options,listed:boolean)=>void;
 }){
-  const {l,language}=useLanguage();
+  const {l,t,language}=useLanguage();
+  const game=gameFor(value.game);
   const [draft,update]=useState(value);
   const [publish,toggle]=useState(listed);
   return <Sheet className="match-prefs" title={l('更多筛选','More filters','更多篩選')}
-    subtitle={gameTitle(gameFor(value.game)!,language)} onClose={close}>
+    subtitle={game?gameTitle(game,language):l('选择游戏后可设置专属玩法','Choose a game for game-specific options','選擇遊戲後可設定專屬玩法')} onClose={close}>
+    <div className="quick-modes" role="group" aria-label={t('duo.mode')}>
+      {(['casual','competitive'] as const).map(item=><button type="button" key={item}
+        aria-pressed={draft.mode===item} onClick={()=>update({...draft,mode:item})}>
+        {item==='casual'?<Coffee size={18}/>:<Swords size={18}/>}{t('duo.'+item)}
+      </button>)}
+    </div>
     <MatchOptions value={draft} advanced onChange={changes=>update({...draft,...changes})}/>
     {canList&&<BoardOption listed={publish} change={toggle}/>}
     <div className="pref-actions">
@@ -65,7 +72,7 @@ export function QuickMatch(){
   const {l,user,open,go,language}=useHub();
   const {t}=useLanguage();
   const {duo,selection,choose,ranks,outgoing,showInvites,squad}=useTeam();
-  const [sheet,setSheet]=useState<'games'|'preferences'|'pick-first'>();
+  const [sheet,setSheet]=useState<'games'|'preferences'>();
   const [listing,setListing]=useState(false);
   const {names,focus,speech}=useDuoLabels();
   const {game,mode,region,mic,sameMic,style,language:voice,rules,legacyRank,sameRank}=selection;
@@ -73,6 +80,8 @@ export function QuickMatch(){
   const canList=!!user&&!((user.mutedUntil||0)>Date.now())&&!outgoing&&!squad;
   const listed=canList&&listing;
   const more=l('更多筛选','More filters','更多篩選');
+  const summary=(mode==='casual'?l('休闲','Casual','休閒'):l('排位','Ranked','排位'))+' · '+
+    (region==='any'?l('区服不限','Any server','不限區服'):names[region]);
   const tags=[
     sameMic&&(mic?l('只找能开麦的队友','Voice only','只找能開麥的隊友'):l('只找不开麦的队友','No voice','只找不開麥的隊友')),
     ranked&&sameRank&&l('仅同段位','Same rank only','僅同段位'),
@@ -86,7 +95,7 @@ export function QuickMatch(){
       choose({...selection,...(game&&game!==id?readPrefs(user?.id||'',id):{}),game:id,extraGames:undefined});
       setListing(false);
     }
-    setSheet(sheet==='pick-first'?'preferences':undefined);
+    setSheet(undefined);
   }
   function start(){
     if(squad)return go('squads');
@@ -103,40 +112,30 @@ export function QuickMatch(){
     listed?l('匿名招募并匹配','List & match','匿名招募並配對'):l('开始随机匹配','Start random duo','開始隨機配對');
   return <div className="quick-match">
     <GameStrip picker={{selected:game,extra:selection.extraGames,pick,showAll:()=>setSheet('games')}}/>
-    <div className="quick-modes" role="group" aria-label={t('duo.mode')}>
-      {(['casual','competitive'] as const).map(item=><button type="button" key={item}
-        aria-pressed={mode===item} onClick={()=>choose({...selection,mode:item})}>
-        {item==='casual'?<Coffee size={18}/>:<Swords size={18}/>}{t('duo.'+item)}
-      </button>)}
-    </div>
-    <div className={'quick-fields'+(ranked?' has-rank':'')}>
-      <label>
-        <Globe2 size={17}/><span>{region==='any'?l('区服不限','Any server','不限區服'):names[region]}</span><ChevronDown size={14}/>
-        <select aria-label={l('游戏区服','Server','遊戲區服')} value={region}
-          onChange={e=>choose({...selection,region:e.target.value as Region})}>
-          {regions.map(r=><option key={r} value={r}>{names[r]}</option>)}
-        </select>
-      </label>
+    <div className="quick-settings">
+      <button type="button" className="quick-summary" title={more} aria-label={more} aria-description={summary} aria-haspopup="dialog"
+        onClick={()=>setSheet('preferences')}>
+        <SlidersHorizontal size={16}/><span>{summary}</span><ChevronDown size={14}/>
+      </button>
       <button type="button" className="quick-voice" aria-pressed={mic}
         aria-label={l('我的游戏语音','My in-game voice','我的遊戲語音')} onClick={()=>choose({...selection,mic:!mic})}>
         {mic?<Mic className="mic-on" size={17}/>:<MicOff size={17}/>}
-        <span>{mic?l('我能开麦','Mic on','我能開麥'):l('我不开麦','Mic off','我不開麥')}</span>
+        <span>{mic?l('能开麦','Mic on','能開麥'):l('不开麦','Mic off','不開麥')}</span>
       </button>
-      {ranked&&<RankPicker game={game} fallback={legacyRank}/>}
     </div>
+    {ranked&&<div className="quick-rank"><RankPicker game={game} fallback={legacyRank}/></div>}
     {ranked&&<RankHint game={game} fallback={legacyRank} strict={sameRank}/>}
     <FlexibleHint options={selection}/>
     <button type="button" className="btn solid match-launch" onClick={start}
+      aria-haspopup={!squad&&!outgoing&&(!game||!user)?'dialog':undefined}
       disabled={!!duo.pending||!!user&&!squad&&!outgoing&&blocked}>
-      {squad||outgoing?<ArrowRight size={20}/>:game?<Zap size={21} fill="currentColor"/>:<Gamepad2 size={22}/>}{title}
+      {squad||outgoing?<ArrowRight size={20}/>:<Zap size={20} fill="currentColor"/>}{title}
     </button>
+    <div className="match-privacy"><ShieldCheck size={15}/>{t('duo.privacy')}</div>
     <div className="quick-filters">
-      <button type="button" aria-label={more} onClick={()=>setSheet(game?'preferences':'pick-first')}>
-        <SlidersHorizontal size={15}/>{more}{!!tags.length&&<b>{tags.length}</b>}
-      </button>
-      <FlexibleGames options={selection} apply={v=>{choose(v);if(v.game!==game)setListing(false);}}/>
+      <FlexibleGames wide options={selection} apply={v=>{choose(v);if(v.game!==game)setListing(false);}}/>
       {!!tags.length&&<>
-        <button type="button" className="quick-tags" aria-label={tags.join(' · ')} onClick={()=>setSheet('preferences')}>
+        <button type="button" className="quick-tags" aria-haspopup="dialog" aria-label={tags.join(' · ')} onClick={()=>setSheet('preferences')}>
           {tags.map((tag,index)=><span key={index}>{tag}</span>)}
         </button>
         <button type="button" className="quick-reset" onClick={()=>{choose(clearFilters(selection));setListing(false);}}>
@@ -144,11 +143,10 @@ export function QuickMatch(){
         </button>
       </>}
     </div>
-    <div className="match-privacy"><ShieldCheck size={15}/>{t('duo.privacy')}</div>
     <NowWaiting pick={id=>{pick(id);document.querySelector('.quick-match')?.scrollIntoView({block:'nearest'});}}/>
-    {(sheet==='games'||sheet==='pick-first')&&<GamePicker selected={game} pick={pick} close={()=>setSheet(undefined)}/>}
-    {sheet==='preferences'&&game&&<MorePreferences key={game} value={selection}
-      listed={listed} canList={canList} close={()=>setSheet(undefined)}
+    {sheet==='games'&&<GamePicker selected={game} pick={pick} close={()=>setSheet(undefined)}/>}
+    {sheet==='preferences'&&<MorePreferences key={game} value={selection}
+      listed={listed} canList={canList&&!!game} close={()=>setSheet(undefined)}
       apply={(options,show)=>{choose(options);setListing(show);setSheet(undefined);}}/>}
   </div>;
 }
