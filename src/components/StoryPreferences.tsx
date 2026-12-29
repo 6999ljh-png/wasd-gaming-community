@@ -1,10 +1,11 @@
 import {useState} from 'react';
-import {Bell,BellOff,Check,ChevronRight,EyeOff,LockKeyhole,Search,Star,UsersRound} from 'lucide-react';
+import {Bell,BellOff,Check,ChevronRight,EyeOff,LockKeyhole,Search,Smartphone,Star,UsersRound} from 'lucide-react';
 import {useHub} from '../contexts/HubContext';
 import {useCommunity,type Friend} from '../contexts/CommunityContext';
 import type {ContactOption,StoryMode,StoryOptions} from '../hooks/useFriendStories';
 import {CommunityError} from '../utils/communityApi';
 import {Panel,Sheet,Spinner,useMountedRef} from './Surface';
+import {StoryPushSheet} from './StoryPushSheet';
 import {MyStories} from './StoryInfo';
 import {Portrait} from './ui/portrait';
 import '../styles/story-privacy.css';
@@ -44,7 +45,8 @@ function useModes(){
 }
 
 export function StoryPreferences(){
-  const {l,notify}=useHub();
+  const {l,notify,id,consumeEntry}=useHub();
+  const [push,setPush]=useState(false);
   const {friends,stories:{preferences,options}}=useCommunity();
   const {save,busy,error}=useSaveOptions();
   const [review,manage]=useState(false);
@@ -57,9 +59,9 @@ export function StoryPreferences(){
       'Updates are grouped into one notice, except for muted friends.','多則更新合併為一則提醒。已設為勿擾的好友除外。'),
     stars:l('只提醒特别关注的好友，其他好友的头像仍可查看。',
       'Only favorites trigger alerts. You can still browse other stories.','只提醒特別關注的好友，其他好友的頭像仍可查看。'),
-    off:l('关闭社区红点和站内动态通知，仍可主动查看。私信和匹配提醒不受影响。',
-      'Turn off story dots and notices. Stories, messages and matching remain available.',
-      '關閉社區紅點和站內動態通知，仍可主動查看。私訊和配對提醒不受影響。')};
+    off:l('关闭社区红点、站内动态通知和系统推送。私信和匹配提醒不受影响。',
+      'Turn off story badges, notices and push. Stories, messages and matching remain available.',
+      '關閉社區紅點、站內動態通知和系統推播。私訊和配對提醒不受影響。')};
   return <Panel className="security-panel story-settings">
     <h2><Bell size={18}/>{l('好友动态','Friend stories','好友動態')}</h2>
     <div role="group" className="story-delivery" aria-label={l('动态提醒','Story alerts','動態提醒')}>
@@ -70,6 +72,15 @@ export function StoryPreferences(){
     </div>
     <p className="privacy-note">{help[options.alerts]}</p>
     {error&&<p role="alert" className="form-error">{error}</p>}
+    <button type="button" className="story-manage" onClick={()=>setPush(true)} disabled={busy}>
+      <Smartphone size={17}/><span>{l('好友动态推送','Friend story push','好友動態推播')}</span>
+      <small aria-hidden="true">{l('设备与免打扰','Devices & quiet hours','裝置與勿擾')}</small><ChevronRight size={16}/>
+    </button>
+    {(push||id==='stories')&&<StoryPushSheet close={()=>{
+      setPush(false);
+      if(id==='stories')consumeEntry();
+      requestAnimationFrame(()=>document.querySelector('.story-settings')?.scrollIntoView({block:'center'}));
+    }}/>}
     <button type="button" className="story-manage" aria-expanded={expanded} disabled={busy||!friends.length}
       onClick={()=>show(!expanded)}>
       <UsersRound size={17}/><span>{l('按好友设置','Manage individual friends','依好友設定')}</span>

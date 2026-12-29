@@ -1,3 +1,4 @@
+import {alarmStories,scheduleStories} from './story-delivery.mjs';
 import { DurableObject } from 'cloudflare:workers';
 
 const topics=new Set(['friends','message','inbox','party','match','account','community','stories']);
@@ -22,6 +23,9 @@ export class PlayerSignals extends DurableObject {
     socket.send('ready:'+this.env.WASD_SLOT);
     return new Response(null,{status:101,webSocket:client});
   }
+
+  scheduleStories(bucket,at){return scheduleStories(this.ctx,this.env,bucket,at);}
+  alarm(){return alarmStories(this.ctx,this.env);}
 
   async notify(topic) {
     if(!topics.has(topic)) return;

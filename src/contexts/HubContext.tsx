@@ -179,6 +179,11 @@ function useHubState() {
     }
     setPath(route());
   }
+  // A notification is a one-time entry. Back / reload should not replay it.
+  function consumeEntry() {
+    history.replaceState(history.state,'','#/'+path.page);
+    setPath(route());
+  }
   function close() {
     setAuthResult('');
     afterLogin.current = null;
@@ -245,7 +250,7 @@ function useHubState() {
     });
   }
   const byId = useMemo(() => new Map(players.map(p => [p.id,p])),[players]);
-  return { ...path, interests, authResult, modal, open, close, go, notify, toast, api, member, busy, run, errorText, preferred,
+  return { ...path, interests, authResult, modal, open, close, go, consumeEntry, notify, toast, api, member, busy, run, errorText, preferred,
     loading, failed, refresh, front, posts, setPosts, players, byId, events, bookmarks, bookmark, vote, setGame,
     library, notes, setNotes, user:currentUser, setCurrentUser, language, l };
 }

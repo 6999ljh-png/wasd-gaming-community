@@ -2,8 +2,8 @@ import {base64url,CompactEncrypt,compactDecrypt,exportJWK,generateKeyPair,import
 import {bytes,first,member,rate,requireThat,run} from './db.mjs';
 import {site} from './release-format.mjs';
 
-// The endpoint is a capability. Send only empty Web Push messages to known
-// browser push services, never follow redirects and never log a URL or key.
+// The endpoint is a capability. Use only known browser push services,
+// never follow redirects and never log a URL or key. Match alerts stay empty.
 export function pushEndpoint(value){
   if(typeof value!=='string'||value.length>2048||!value.startsWith('https://'))return false;
   let u;
@@ -24,9 +24,9 @@ async function boxKey(env,label){
   return crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:bytes('wasd-webpush-v1'),info:bytes(label)},
     root,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
 }
-const seal=async(env,key,value)=>new CompactEncrypt(bytes(value)).setProtectedHeader({alg:'dir',enc:'A256GCM'})
+export const seal=async(env,key,value)=>new CompactEncrypt(bytes(value)).setProtectedHeader({alg:'dir',enc:'A256GCM'})
   .encrypt(await boxKey(env,key));
-async function unseal(env,key,box){
+export async function unseal(env,key,box){
   const {plaintext}=await compactDecrypt(box,await boxKey(env,key),{keyManagementAlgorithms:['dir'],contentEncryptionAlgorithms:['A256GCM']});
   return new TextDecoder().decode(plaintext);
 }
@@ -53,20 +53,27 @@ export async function subscription(env,ticket,push){
   return seal(env,'endpoint/'+ticket,push.endpoint);
 }
 
-async function deliver(env,{ticket,player,push_box}){
-  const endpoint=await unseal(env,'endpoint/'+ticket,push_box);
-  if(!pushEndpoint(endpoint))return;
+// Both notification types share one browser subscription and VAPID key.
+export async function pushAuthorization(env,endpoint){
+  requireThat(pushEndpoint(endpoint));
   const config=await first(env.DB,'SELECT public_key,sealed FROM duo_push_key WHERE id=1');
   const key=await importJWK(JSON.parse(await unseal(env,'vapid',config.sealed)),'ES256');
   const token=await new SignJWT({sub:site}).setProtectedHeader({typ:'JWT',alg:'ES256'})
     .setAudience(new URL(endpoint).origin).setExpirationTime('5m').sign(key);
+  return 'vapid t='+token+', k='+config.public_key;
+}
+
+async function deliver(env,{ticket,player,push_box}){
+  const endpoint=await unseal(env,'endpoint/'+ticket,push_box);
+  if(!pushEndpoint(endpoint))return;
+  const auth=await pushAuthorization(env,endpoint);
   const active=await first(env.DB,`SELECT watch_until FROM seats WHERE ticket=? AND player=? AND push_box=?
     AND watch_until>? AND room IS NULL`,ticket,player,push_box,Date.now());
   if(!active)return;
   const ttl=Math.max(0,Math.min(45,Math.floor((active.watch_until-Date.now())/1000)));
   if(!ttl)return;
-  const response=await fetch(endpoint,{method:'POST',redirect:'error',signal:AbortSignal.timeout(8500),
-    headers:{Authorization:'vapid t='+token+', k='+config.public_key,TTL:String(ttl),Urgency:'high'},body:new Uint8Array(0)});
+  const response=await fetch(endpoint,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(8500),
+    headers:{Authorization:auth,TTL:String(ttl),Urgency:'high'},body:new Uint8Array(0)});
   await response.body?.cancel();
   if([400,401,403,404,410].includes(response.status))await run(env.DB,
     'UPDATE seats SET push_box=NULL WHERE ticket=? AND push_box=?',ticket,push_box);

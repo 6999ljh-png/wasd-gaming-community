@@ -7,6 +7,7 @@ import { DuoProvider, useTeam } from './contexts/DuoContext';
 import { InviteDialog, PartyInbox, PartyDock } from './components/Party';
 import { CommunityProvider } from './contexts/CommunityContext';
 import { HubProvider, useHub } from './contexts/HubContext';
+import { useStoryEntry } from './hooks/useStoryEntry';
 import { registerServiceWorker } from './utils/registerServiceWorker';
 import { gameFor, gameTitle } from './utils/games';
 import { Navigation } from './components/Navigation';
@@ -62,7 +63,7 @@ class RouteBoundary extends Component<{children:ReactNode;fallback:ReactNode},{f
 
 function Content() {
   const { page, id, user, open, l } = useHub();
-  if (['personal','growth','security','privacy','admin','friends','library','bookmarks'].includes(page) && !user) {
+  if ((page==='forum'&&id==='unread'||['personal','growth','security','privacy','admin','friends','library','bookmarks'].includes(page)) && !user) {
     return <Blank action={<button className="btn solid" onClick={() => open('auth')}>{l('登录 / 注册','Sign in / join','登入 / 註冊')}</button>}>
       {l('登录后查看此页面。','Sign in to see this page.','登入後檢視此頁。')}</Blank>;
   }
@@ -118,6 +119,7 @@ function Dialogs() {
 }
 
 function Shell() {
+  useStoryEntry();
   const {needsReady}=useTeam();
   const { page, id, posts, byId, failed, refresh, l, language, toast, user } = useHub();
   useEffect(() => {

@@ -7,6 +7,7 @@ import {Panel,Spinner} from './Surface';
 
 type Totals=Record<'shown'|'open'|'like'|'save'|'share'|'comment'|'hide'|'less'|'match'|'news'|'readNews'|'quick'|'attempts'|'matched'|'ready',number>;
 type Report={days:number;start:number;now:number;actual:{posts:number;comments:number;authors:number};
+  push?:Record<'devices'|'accepted'|'failed'|'retired'|'skipped',number>;
   cache:{feeds:number;channels:{game:string;automatic:boolean;refreshed:number;status:string;retry:number}[]};total:Totals;bySource:Record<string,Totals>;games:(Totals&{game:string})[]};
 const rate=(count:number,total:number)=>total?+(100*count/total).toFixed(1)+'%':'—';
 
@@ -85,6 +86,19 @@ export function CommunityMetrics({updated,lock}:{updated:number;lock:()=>void}){
       <p className="metric-steps">{(['match','attempts','matched','ready'] as const).map(k=><span key={k}>{labels[k]} <strong>{s[k]}</strong></span>)}</p>
       <p>{l('全站发帖与评论按现存记录统计。曝光需可见满 1 秒。互动是开启个性化的会员端汇总，可能漏计。入队、配对、准备按服务器匹配票据计数。','Site totals count existing posts and replies. Impressions require one visible second. Member activity is sampled with personalization on and may be incomplete. Queue outcomes count server tickets.','全站發文與留言按現存記錄統計。曝光需可見滿 1 秒。互動是開啟個人化的會員端彙總，可能漏計。排隊、配對、準備按伺服器配對票據計數。')}</p>
       {breakdown(false)}{breakdown(true)}
+      {data.push&&<details>
+        <summary>{l('好友动态系统推送','Friend story push','好友動態系統推播')}</summary>
+        <p className="metric-steps">
+          <span>{l('当前登记设备','Registered now','目前登記裝置')} <strong>{data.push.devices}</strong></span>
+          <span>{l('服务已接收','Accepted','服務已接收')} <strong>{data.push.accepted}</strong></span>
+          <span>{l('已跳过','Skipped','已略過')} <strong>{data.push.skipped}</strong></span>
+          <span>{l('失败次数','Failed attempts','失敗次數')} <strong>{data.push.failed}</strong></span>
+          <span>{l('失效设备','Expired devices','失效裝置')} <strong>{data.push.retired}</strong></span>
+        </p>
+        <p>{l('接收次数由推送服务确认，无法判断设备是否显示或用户是否已读。失败含重试，测试提醒不计入。',
+          'Acceptance is confirmed by the push service. Display and reading are unknown. Failures include retries. Tests are excluded.',
+          '接收次數由推播服務確認，無法判斷裝置是否顯示或用戶是否已讀。失敗含重試，測試提醒不計入。')}</p>
+      </details>}
       <details>
         <summary>{l('游戏资讯来源','Game news sources','遊戲資訊來源')}</summary>
         <p>{l('近 24 小时更新的资讯源','News feeds refreshed in 24h','近 24 小時更新的資訊源')} {data.cache.feeds}

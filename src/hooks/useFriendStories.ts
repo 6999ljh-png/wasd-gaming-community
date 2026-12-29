@@ -15,12 +15,14 @@ const windowMs=72*3600000;
 
 export function useFriendStories(owner:string|undefined,token:string|undefined,friends:Friend[]){
   const [snapshot,update]=useState<{items:StoryStub[];offset:number}>({items:[],offset:0});
+  const [received,sync]=useState(0);
   const acknowledged=useRef(new Set<string>());
   const [options,apply]=useState<StoryOptions>(defaults);
   const setOptions=useCallback((next:StoryOptions)=>apply(old=>old.revision>next.revision?old:next),[]);
   const preferences=useMemo(()=>new Map(options.contacts.map(row=>[row.peer,row])),[options]);
   const accept=useCallback((data?:StoryIndex)=>{
     if(!owner||data?.owner!==owner){update({items:[],offset:0});apply(defaults);return;}
+    sync(n=>n+1);
     setOptions(data.options||defaults);
     // A friends refresh already in flight may predate our read receipt.
     const current=new Set(data.items.map(item=>item.id));
@@ -76,7 +78,7 @@ export function useFriendStories(owner:string|undefined,token:string|undefined,f
     // Quiet stories keep their rings, but make no notification entry.
     const fresh=groups.filter(g=>g.unread>0&&g.mode!=='quiet'&&
       (options.alerts==='all'||options.alerts==='stars'&&g.mode==='star'));
-    return {accept,mark,groups,mine,fresh,options,setOptions,preferences,
+    return {accept,mark,received,groups,mine,fresh,options,setOptions,preferences,
       unread:fresh.flatMap(g=>g.items.filter(i=>!i.seen).map(i=>i.id))};
-  },[accept,mark,owner,snapshot,friends,options,setOptions,preferences]);
+  },[accept,mark,received,owner,snapshot,friends,options,setOptions,preferences]);
 }

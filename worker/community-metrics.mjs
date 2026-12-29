@@ -38,7 +38,7 @@ export async function communityMetrics(c){
   const days=Number(c.req.query('days')??7);
   requireThat(days===1||days===7);
   const now=Date.now(),start=(Math.floor(now/hour)+1-days*24)*hour;
-  const [entries,actual,queue,updates]=await c.env.DB.batch([
+  const [entries,actual,queue,updates,push]=await c.env.DB.batch([
     stmt(c.env.DB,`SELECT source,game,action,sum(amount) AS n FROM community_counts
       WHERE hour>=? GROUP BY source,game,action`,start/hour),
     stmt(c.env.DB,`SELECT (SELECT count(*) FROM posts WHERE created>=?) AS posts,
@@ -46,7 +46,12 @@ export async function communityMetrics(c){
       (SELECT count(DISTINCT author) FROM posts WHERE created>=?) AS authors`,start,start,start),
     stmt(c.env.DB,`SELECT game,count(*) AS attempts,count(matched) AS matched,count(confirmed) AS ready
       FROM duo_samples WHERE started>=? AND community=1 GROUP BY game`,start),
-    stmt(c.env.DB,`SELECT game,refreshed,retry,outcome FROM news_cache`)
+    stmt(c.env.DB,`SELECT game,refreshed,retry,outcome FROM news_cache`),
+    stmt(c.env.DB,`SELECT (SELECT count(*) FROM story_push_devices d JOIN sessions s
+      ON s.token_hash=d.session AND s.player=d.player WHERE s.expires>?) AS devices,
+      coalesce(sum(accepted),0) AS accepted,coalesce(sum(failed),0) AS failed,
+      coalesce(sum(retired),0) AS retired,coalesce(sum(skipped),0) AS skipped
+      FROM story_push_counts WHERE hour>=?`,now,start/hour)
   ]);
   const blank=()=>Object.fromEntries([...actions,'attempts','matched','ready'].map(k=>[k,0]));
   const total=blank(),bySource=Object.fromEntries(sources.map(k=>[k,blank()]));
@@ -72,6 +77,6 @@ export async function communityMetrics(c){
       status:status||(refreshed?'ok':retry?'unknown':'')};
   });
   const feeds=channels.filter(row=>row.refreshed>=now-24*hour).length;
-  return c.json({days,now,start,total,actual:actual.results[0],cache:{feeds,channels},bySource,
+  return c.json({days,now,start,total,push:push.results[0],actual:actual.results[0],cache:{feeds,channels},bySource,
     games:[...byGame.values()].sort((a,b)=>(b.shown+b.news)-(a.shown+a.news)||b.attempts-a.attempts)});
 }

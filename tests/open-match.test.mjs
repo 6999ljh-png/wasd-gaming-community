@@ -219,7 +219,7 @@ test('Web Push capability is encrypted, restricted to known services, signed, em
   assert.equal(requests.length,1);
   const [endpoint,init]=requests[0];
   assert.equal(endpoint,url);
-  assert.equal(init.redirect,'error');
+  assert.equal(init.redirect,'manual');
   assert.equal(init.body.length,0);
   assert.ok(init.headers.Authorization.startsWith('vapid t='));
   assert.ok(init.headers.Authorization.endsWith(', k='+publicKey));

@@ -2,6 +2,7 @@ import {body,first,member,requireThat,rows,stmt} from './db.mjs';
 import {signal} from './live.mjs';
 import {eligible,lifetime,limited,postKey,privateKey} from './story-access.mjs';
 import {mountPrivateStories,privateDetail} from './private-stories.mjs';
+import {mountStoryPush} from './story-push.mjs';
 import {mountStoryOptions} from './story-options.mjs';
 
 const limit=240;
@@ -48,6 +49,7 @@ export function storyMessage(db,uid,peer,id,text,story,now){
 
 export function mountFriendStories(app,articles,post){
   mountStoryOptions(app);
+  mountStoryPush(app);
   mountPrivateStories(app);
   app.get('/forum/stories/:id',async c=>{
     const uid=member(c),id=c.req.param('id');

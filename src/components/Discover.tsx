@@ -1,6 +1,6 @@
 import {useGameSignal} from '../hooks/useFeedAttention';
 import { useEffect, useRef, useState } from 'react';
-import { BookOpen, CalendarDays, CheckCheck, ChevronRight, Search } from 'lucide-react';
+import { BellRing, BookOpen, CalendarDays, CheckCheck, ChevronRight, Search } from 'lucide-react';
 import {StoryNotice} from './FriendStories';
 import {useCommunity} from '../contexts/CommunityContext';
 import {useTeam} from '../contexts/DuoContext';
@@ -109,6 +109,9 @@ export function NotificationsDialog() {
     });
   }
   return <Sheet title={l('通知','Notifications','通知')} className="notifications" onClose={close}>
+    <button type="button" className="text-link story-push-link" onClick={()=>go('privacy','stories')}>
+      <BellRing size={16}/>{l('好友动态推送','Friend story push','好友動態推播')}<ChevronRight size={15}/>
+    </button>
     {search?.watchUntil&&<button type="button" className="match-notice" onClick={()=>showMatch(search.ticketId)}>
       <GameIcon game={alert||gameFor(search.game)!}/>
       <span>{alert?gameTitle(alert,language)+l(' · 有人找队友',' · Match alert',' · 有人找隊友'):

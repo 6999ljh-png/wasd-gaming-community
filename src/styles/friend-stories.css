@@ -24,6 +24,7 @@
 .story-presence {background:#2bd79c;width:14px;height:14px;bottom:4px;right:2px}
 .nav-item .story-dot {position:absolute;right:-8px;top:18px;width:8px;height:8px;border-radius:50%;
   background:#ff5675;box-shadow:0 0 0 2px var(--canvas)}
+.notifications .story-push-link {display:flex;min-height:36px;gap:7px;margin-bottom:10px;font-size:13px}
 .notes-list .story-notice>.story-stack {display:flex;align-items:center;flex:none}
 .story-stack .portrait+.portrait {margin-left:-19px;box-shadow:0 0 0 2px var(--raised)}
 .notes-list .story-notice>span:nth-child(2) {flex:1;min-width:0}

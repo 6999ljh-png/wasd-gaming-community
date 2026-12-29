@@ -131,7 +131,7 @@ export function MomentComposer({game,published,showStories}:{game?:string;publis
       <SquarePen size={16}/>{l('发帖','Post','發文')}</button>
   </div></>;
   const chooseGame=l('选择游戏','Select game','選擇遊戲');
-  return <>{stories}<div className="moment-editor" ref={root}>
+  return <>{stories}<div className="moment-editor" data-defer-notifications ref={root}>
     <div className="moment-copy">
       <Portrait name={user.name} avatar={user.avatar} size={36}/>
       <textarea autoFocus rows={3} maxLength={1000} value={draft.content} aria-label={l('动态内容','Moment','動態內容')}

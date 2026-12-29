@@ -209,6 +209,24 @@ test('the API ranks by the signed-in profile only, excludes reduced games and ke
   assert.deepEqual(newsPicks({enabled:true,interests:[],choices:Object.fromEntries(games.map(g=>[g,-1]))}),[]);
 });
 
+test('story push reporting exposes rolling aggregate attempts only to the owner',async()=>{
+  const {admin,a,db}=await site();
+  const hour=Math.floor(Date.now()/3600000);
+  await a.ask(report,null,403);
+  const add=db.prepare('INSERT INTO story_push_counts(hour,accepted,skipped,retired,failed) VALUES(?,?,?,?,?)');
+  add.run(hour,3,2,1,2);
+  add.run(hour-30,1,1,0,1);
+  add.run(hour-170,4,7,0,3);
+  const day=(await admin.ask(report+'?days=1')).push;
+  assert.deepEqual(day,{devices:0,accepted:3,skipped:2,retired:1,failed:2});
+  db.prepare(`INSERT INTO story_push_devices(id,player,session,endpoint_hash,sealed,bucket,locale,zone,added)
+    SELECT 'test-private',player,token_hash,'secret','sealed',1,'en','UTC',0 FROM sessions WHERE player=?`).run(a.id);
+  const week=(await admin.ask(report+'?days=7')).push;
+  assert.deepEqual(week,{devices:1,accepted:4,skipped:3,retired:1,failed:3});
+  await a.ask('/session/logout',{});
+  assert.equal((await admin.ask(report)).push.devices,0);
+});
+
 test('counters reject invalid actions, excessive batches and other accounts, and ignore opted-out or stale clients',async()=>{
   const {a,b,admin,guest,db}=await site();
   const event=['recommended','cs2','shown'],input={owner:a.id,revision:0,events:[event]};

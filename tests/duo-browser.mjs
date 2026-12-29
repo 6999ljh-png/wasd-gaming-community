@@ -25,14 +25,15 @@ const fits=async page=>{
 
 // Two independent browser contexts, an isolated D1 and actual Durable Object
 // upgrades. Every network request is terminated locally, including WebSockets.
-async function localParty(browser,run,{pollGuest=false,alreadyFriends=true,networkMedia=false}={}) {
+async function localParty(browser,run,{pollGuest=false,alreadyFriends=true,networkMedia=false,onPush}={}) {
   const {release}=JSON.parse(await readFile('dist/frontend.json','utf8'));
   const mf=new Miniflare(convertV4MiniflareOptions({cf:false,workers:[{
     name:'duo',modules:true,scriptPath:'dist/api.mjs',compatibilityDate:'2026-06-01',
     d1Databases:{DB:'00000000-0000-4000-8000-000000000001'},kvNamespaces:{IMAGES:'f'.repeat(32)},
     durableObjects:{SIGNALS:{className:'PlayerSignals',useSQLite:true}},
     bindings:{WASD_SLOT:'a',WASD_RELEASE:JSON.stringify(release),WASD_ARCHIVE_KEY:'fa'.repeat(32)},
-    outboundService:async()=>new Response(null,{status:503})
+    outboundService:async req=>onPush&&new URL(req.url).origin==='https://web.push.apple.com'?
+      onPush(req):new Response(null,{status:503})
   }]}));
   const connections=new Set(),contexts=[],loopbacks=[],problems=[],pending=new Set();
   // Closing a page can finish before its intercepted HTTP requests. Drain
@@ -46,7 +47,7 @@ async function localParty(browser,run,{pollGuest=false,alreadyFriends=true,netwo
     pending.add(request);
     try{return await request;}finally{pending.delete(request);}
   };
-  const player=async(name)=>{
+  const player=async(name,existing)=>{
     const headers={Origin:site,'Content-Type':'application/json'};
     const ask=async(path,input,method=input?'POST':'GET')=>{
       const res=await mf.dispatchFetch(site+'/api/1'+path,{headers,method,
@@ -55,8 +56,9 @@ async function localParty(browser,run,{pollGuest=false,alreadyFriends=true,netwo
       expect(res.status,path).toBe(200);
       return res.json();
     };
-    const {id}=await ask('/session/signup',{email:'local_'+crypto.randomUUID().replaceAll('-','').slice(0,16),name,password:crypto.randomUUID()});
-    return {id,ask,headers};
+    const credentials=existing||{email:'local_'+crypto.randomUUID().replaceAll('-','').slice(0,16),password:crypto.randomUUID()};
+    const {id}=existing?await ask('/session/login',credentials):await ask('/session/signup',{name,...credentials});
+    return {id,ask,headers,anotherSession:()=>player(name,credentials)};
   };
   // Playwright cannot recover the bytes of an XHR-sent File from the CDP
   // request event. Exercise real browser uploads and Range reads through a

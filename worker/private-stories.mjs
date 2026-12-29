@@ -2,6 +2,7 @@ import {body,clean,clipPath,first,hash,id,isId,iso,member,mediaPaths,ownMedia,ra
 import {classify} from './screen.mjs';
 import {verifyHuman} from './challenge.mjs';
 import {collectImages,referenced} from './images.mjs';
+import {announceStory} from './story-delivery.mjs';
 import {signal} from './live.mjs';
 import {lifetime,limited,privateKey} from './story-access.mjs';
 
@@ -73,6 +74,7 @@ async function create(c){
   });
   requireThat(results[0].results.length,409);
   signal(c,'stories',uid,...results.at(-1).results.map(p=>p.id));
+  if(scope!=='self')announceStory(c,uid,key);
   return c.json({id:key,expires:now+lifetime});
 }
 

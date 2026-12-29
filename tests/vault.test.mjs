@@ -76,7 +76,7 @@ test('a damaged or misbound archive, unknown application table or missing migrat
   assert.equal(store.size,1);
 });
 
-for(const count of [12,16,20,21,23,25,26,30,31])test(`a ${count}-migration database can be cloned and upgraded without changing its original history`,async()=>{
+for(const count of [12,16,20,21,23,25,26,30,31,32])test(`a ${count}-migration database can be cloned and upgraded without changing its original history`,async()=>{
   const {env}=await vaultFixture();
   env.DB=bindings({empty:true}).DB;
   await migrate(env.DB,plan.slice(0,count));
@@ -204,7 +204,12 @@ test('community restore keeps authorship, follows, comment replies, likes, progr
   const {publicKey}=await b.ask('/match/push-key',{});
   const {ticketId}=await b.ask('/match/join',{ticketId:crypto.randomUUID(),game:'lol',extraGames:['cs2'],mic:true,mode:'casual'});
   await b.ask('/match/watch',{ticketId,minutes:15,push:{publicKey,endpoint:'https://fcm.googleapis.com/fcm/send/LOCAL_TEST_ADDRESS'}});
-  for(const t of ['seats','duo_nights','duo_push_key','duo_samples']){
+  env.DB.db.exec(`INSERT INTO story_push_devices (id,player,session,endpoint_hash,sealed,bucket,locale,zone,added)
+      SELECT 'dummy',player,token_hash,'fingerprint','sealed',0,'en','UTC',1 FROM sessions LIMIT 1;
+    INSERT INTO story_push_jobs VALUES ('dummy','story',0,1,2);
+    INSERT INTO story_push_counts(hour,accepted) VALUES(1,1);`);
+  const ephemeral=['story_push_devices','story_push_jobs','story_push_counts'];
+  for(const t of ['seats','duo_nights','duo_push_key','duo_samples',...ephemeral]){
     assert.equal(env.DB.db.prepare('SELECT count(*) n FROM '+t).get().n,1);
   }
   const original=await archive(env,'manual','1'.repeat(40));
@@ -212,7 +217,7 @@ test('community restore keeps authorship, follows, comment replies, likes, progr
   const target=bindings({empty:true});
   await restoreEmpty(env,target.DB,(await latestArchive(env)).key,plan);
   const db=target.DB.db;
-  for(const t of ['squads','squad_members','match_pauses','recent_teammates','sessions','seats','duo_nights','duo_push_key','duo_samples']){
+  for(const t of ['squads','squad_members','match_pauses','recent_teammates','sessions','seats','duo_nights','duo_push_key','duo_samples',...ephemeral]){
     assert.equal(db.prepare('SELECT count(*) n FROM '+t).get().n,0);
   }
   assert.equal(db.prepare('SELECT author FROM follows WHERE player=?').get(friend.id).author,id);

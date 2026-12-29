@@ -74,7 +74,15 @@ test('phone admin view checks incidents, encrypted backup, isolated restore, and
   await expect(stream.locator('.ops-grid')).toContainText('动态曝光');
   await button(stream,'24 小时').click();
   await expect(button(stream,'24 小时')).toHaveAttribute('aria-pressed','true');
-  await expect(stream.locator('.metric-steps')).toContainText('双方准备');
+  await expect(stream.locator(':scope > .metric-steps')).toContainText('双方准备');
+  const push=stream.locator('details').filter({hasText:'好友动态系统推送'});
+  await push.locator('summary').click();
+  await expect(push.locator('.metric-steps')).toContainText('当前登记设备 0');
+  await expect(push.locator('.metric-steps')).toContainText('服务已接收 0');
+  await expect(push).toContainText('测试提醒不计入');
+  await push.scrollIntoViewIfNeeded();
+  await shot(page,'push-admin');
+  await push.locator('summary').click();
   await stream.locator('summary').first().click();
   await expect(stream.locator('table').first()).toContainText('为你推荐');
   await stream.locator('summary').filter({hasText:'游戏资讯来源'}).click();

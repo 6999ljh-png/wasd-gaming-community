@@ -1,7 +1,7 @@
 export function registerServiceWorker() {
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
-  // Registration may happen after window.load. Let updates take effect between
-  // sessions, without reloading a player in the middle of a match.
+  // The service worker only handles offline navigation and notifications.
+  // Updating it never reloads a player in the middle of a match.
   void navigator.serviceWorker.register('/service-worker.js')
     .catch(error => console.error('Service Worker registration failed:', error));
 }

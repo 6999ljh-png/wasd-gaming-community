@@ -9,7 +9,7 @@ const durable=[
   'moderation_owners','reports','moderation_actions','restrictions','restriction_appeals','content_checks','content_uses'
 ];
 const skipped=new Set([
-  'private_stories','story_grants','story_reply_links','story_reads','news_cache','community_counts','feed_signals','feed_hidden','duo_samples','duo_nights','duo_push_key','match_pauses','squads','squad_members','squad_messages','squad_removed','squad_invites',
+  'story_push_devices','story_push_jobs','story_push_counts','private_stories','story_grants','story_reply_links','story_reads','news_cache','community_counts','feed_signals','feed_hidden','duo_samples','duo_nights','duo_push_key','match_pauses','squads','squad_members','squad_messages','squad_removed','squad_invites',
   'post_search','post_search_idx','post_search_data','post_search_content','post_search_docsize','post_search_config',
   'wasd_publication','d1_migrations','sessions','auth_requests','auth_tickets','google_proofs','passkey_requests',
   'account_confirmations','factor_approvals','factor_setups','second_requests','known_browsers','appeal_access',

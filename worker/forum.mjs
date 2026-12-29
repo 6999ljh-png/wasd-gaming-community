@@ -1,3 +1,4 @@
+import {announceStory} from './story-delivery.mjs';
 import {mountFriendStories,signalStories} from './friend-stories.mjs';
 import {mountNews} from './news.mjs';
 import {mountCommunityCounts} from './community-metrics.mjs';
@@ -153,6 +154,7 @@ export function mountForum(app) {
     });
     if(peer&&work.at(-2).results.length)signal(c,'community',peer);
     signalStories(c,uid);
+    announceStory(c,uid,key);
     const item=post(work.at(-1).results[0],uid);
     if(data.rally)item.rally=(await rallyCards(db,uid,[key],true)).get(key);
     return c.json({post:item});

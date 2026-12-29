@@ -32,10 +32,11 @@ export default function FriendStoryViewer(){
   // Keep navigation fixed as read receipts reorder the tray. Still consult
   // the live index to withdraw lost friendships, removed or expired posts.
   const [queue]=useState(()=>{
-    const groups=stories.mine?.items.some(i=>i.id===preferred)?[stories.mine]:stories.groups;
-    return groups.map(g=>({id:g.id,start:g.start.id,ids:g.items.map(i=>i.id)}));
+    const unread=preferred==='unread';
+    const groups=unread?stories.fresh:stories.mine?.items.some(i=>i.id===preferred)?[stories.mine]:stories.groups;
+    return groups.map(g=>({id:g.id,start:g.start.id,ids:g.items.filter(i=>!unread||!i.seen).map(i=>i.id)}));
   });
-  const [focus,setFocus]=useState(preferred);
+  const [focus,setFocus]=useState(()=>preferred==='unread'?queue[0]?.start||'':preferred);
   const groups=stories.mine?[stories.mine,...stories.groups]:stories.groups;
   const available=new Map(groups.flatMap(g=>g.items.map(i=>[i.id,i] as const)));
   const lines=queue.map(g=>({...g,items:g.ids.flatMap(id=>available.get(id)||[])})).filter(g=>g.items.length);
