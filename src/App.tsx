@@ -3,7 +3,7 @@ import { BellOff, RefreshCw } from 'lucide-react';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { LanguageProvider } from './contexts/LanguageContext';
 import { UserProvider } from './contexts/UserContext';
-import { DuoProvider } from './contexts/DuoContext';
+import { DuoProvider, useTeam } from './contexts/DuoContext';
 import { InviteDialog, PartyInbox, PartyDock } from './components/Party';
 import { CommunityProvider } from './contexts/CommunityContext';
 import { HubProvider, useHub } from './contexts/HubContext';
@@ -33,6 +33,7 @@ import './styles/safety.css';
 import './styles/squads.css';
 import './styles/social.css';
 import './styles/growth.css';
+import './styles/match-home.css';
 
 const CreatePostDialog=lazy(()=>import('./components/CreatePostDialog').then(m=>({default:m.CreatePostDialog})));
 const GrowthPage=lazy(()=>import('./components/GrowthPage').then(m=>({default:m.GrowthPage})));
@@ -105,17 +106,19 @@ function Dialogs() {
 }
 
 function Shell() {
+  const {needsReady}=useTeam();
   const { page, id, posts, byId, failed, refresh, l, language, toast, user } = useHub();
   useEffect(() => {
     const game = gameFor(id);
     const name = page === 'post' ? posts.find(p => p.id === id)?.title : page === 'player' ? byId.get(id)?.name
       : page === 'game' && game ? gameTitle(game,language) : document.querySelector('main h1')?.textContent;
-    document.title = page === 'home' || !name ? 'WASD · ' + l('游戏社区','Gaming community','遊戲社群') : name + ' · WASD';
+    document.title = needsReady ? l('匹配成功，等待准备','Duo found · Ready up','配對成功，等待準備')+' · WASD' :
+      page === 'home' || !name ? 'WASD · ' + l('随机双排，找游戏队友','Random duos · Find a teammate','隨機雙排，找遊戲隊友') : name + ' · WASD';
     document.documentElement.lang = language;
-  },[page,id,language,posts,byId,l]);
+  },[page,id,language,posts,byId,l,needsReady]);
   return <>
     <Navigation/>
-    <main className="wrap site-main">
+    <main className={'wrap site-main'+(page==='home'?' match-page':'')}>
       <SecurityReminder/>
       {failed && <div className="load-error" role="alert">
         {l('部分内容加载失败，请检查连接。','Some data could not be loaded. Check your connection.','部分內容載入失敗，請檢查連線。')}

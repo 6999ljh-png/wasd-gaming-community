@@ -148,7 +148,10 @@ function useHubState() {
       afterLogin.current = null;
       next();
     } else if (['security','privacy','admin'].includes(path.page)) return;
-    else if (storedTicket(userId)) setModal('match');
+    else if (storedTicket(userId)) {
+      // The match page restores inline. Preserve the existing dialog on deep links.
+      if(path.page!=='home')setModal('match');
+    }
     else if (game) {
       setPreferred(game.id);
       setInviteMode(userId, query.get('mode'));

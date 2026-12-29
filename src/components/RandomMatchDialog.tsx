@@ -2,13 +2,13 @@ import {useOrderedGames} from './GameCatalog';
 import { Sheet } from './Surface';
 import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Check, Coffee, Headphones, Loader2, Mic, MicOff, Search, Swords, X, Zap, Minus, UsersRound, History, Radio, ChevronRight } from 'lucide-react';
+import { ArrowRight, Check, Clock3, Coffee, Headphones, Loader2, Mic, MicOff, Search, Swords, X, Zap, Minus, UsersRound, History, Radio, ChevronRight } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useUser } from '../contexts/UserContext';
 import { useTeam } from '../contexts/DuoContext';
 import { type Options } from '../hooks/useDuo';
 import { MatchingForumFeed } from './MatchingForumFeed';
-import { loadOptions,readPrefs,rememberPrefs } from '../utils/duoPrefs';
+import { loadOptions,readPrefs } from '../utils/duoPrefs';
 import { MatchOptions,SearchPreferences } from './MatchOptions';
 import { InviteNotice } from './Party';
 import { VirtualLobby } from './VirtualLobby';
@@ -21,7 +21,7 @@ import '../styles/duo.css';
 import '../styles/board.css';
 import '../styles/recent.css';
 
-function BoardOption({listed,change,disabled,waiting=false}:{
+export function BoardOption({listed,change,disabled,waiting=false}:{
   listed:boolean;change:(on:boolean)=>void;disabled?:boolean;waiting?:boolean;
 }){
   const {l,go}=useHub();
@@ -45,7 +45,7 @@ function BoardOption({listed,change,disabled,waiting=false}:{
 
 function Setup({ join, pending }: { join: (settings: Options,listed:boolean) => void; pending: boolean }) {
   const { t,l } = useLanguage();
-  const { invite,outgoing,showInvites,recruitment }=useTeam();
+  const { invite,outgoing,showInvites,recruitment,choose }=useTeam();
   const { preferred,user,go } = useHub();
   const uid=user?.id||'';
   const muted=!!user?.mutedUntil&&user.mutedUntil>Date.now();
@@ -60,7 +60,7 @@ function Setup({ join, pending }: { join: (settings: Options,listed:boolean) => 
 
   function select(changes: Partial<Options>) {
     const next = { ...options, ...(changes.game?readPrefs(uid,changes.game):{}), ...changes };
-    rememberPrefs(uid,next);
+    choose(next);
     setOptions(next);
   }
 
@@ -133,12 +133,14 @@ function Setup({ join, pending }: { join: (settings: Options,listed:boolean) => 
   );
 }
 
-function Waiting({ options, cancel, leaving }: {
+export function Waiting({ options, cancel, leaving, inline=false }: {
+  inline?:boolean;
   options: Options & { startedAt: string; listed:boolean };
   cancel: () => void;
   leaving: boolean;
 }) {
   const { currentUser } = useUser();
+  const { go } = useHub();
   const { duo }=useTeam();
   const { t,l } = useLanguage();
   const muted=!!currentUser?.mutedUntil&&currentUser.mutedUntil>Date.now();
@@ -148,6 +150,34 @@ function Waiting({ options, cancel, leaving }: {
     return () => clearInterval(clock);
   }, []);
   const elapsed = Math.max(0, Math.floor((now - Date.parse(options.startedAt)) / 1000));
+  const timer=<time role="timer">{[Math.floor(elapsed/60),elapsed%60].map(n=>String(n).padStart(2,'0')).join(':')}</time>;
+  const listing=(!muted||options.listed)&&<BoardOption listed={!!options.listed} change={duo.setListing} waiting disabled={!!duo.pending}/>;
+  const share=<Copy label={l('复制匹配链接','Copy queue link','複製配對連結')} text={queueLink(options.game,options.mode)}/>;
+  const browse=<button type="button" className="btn solid browse-while-waiting" onClick={()=>go('forum')} disabled={leaving}>
+    {l('去社区逛逛','Browse community','去社群逛逛')}<ArrowRight size={16}/>
+  </button>;
+  if(inline)return <div className="inline-queue">
+    <div className="queue-top">
+      <h2>{t('match.searching')}</h2>
+      <span><Clock3 size={17}/>{timer}</span>
+    </div>
+    <div className="queue-summary">
+      <GameIcon game={games.find(g=>g.id===options.game)!}/>
+      <div>
+        <strong>{t('duo.game.'+options.game)} · {t('duo.'+options.mode)}</strong>
+        <SearchPreferences value={options} elapsed={elapsed}/>
+        {!options.sameMic&&<small>{options.mic?l('我能开麦','Mic on','我能開麥'):l('我不开麦','Mic off','我不開麥')}</small>}
+      </div>
+    </div>
+    {listing}
+    <div className="queue-actions">
+      <button type="button" className="btn soft" disabled={leaving} onClick={cancel}>{l('取消匹配','Cancel search','取消配對')}</button>
+      {browse}
+    </div>
+    <div className="queue-share">
+      <span>{l('浏览其他页面时会继续匹配','Your search continues as you browse','瀏覽其他頁面時會繼續配對')}</span>{share}
+    </div>
+  </div>;
   return (
     <div className="duo-wait">
       <div className="duo-scan">
@@ -157,11 +187,12 @@ function Waiting({ options, cancel, leaving }: {
         <h3>{t('match.searching')}</h3>
         <p>{t('duo.game.' + options.game)} · {t('duo.' + options.mode)}</p>
         <SearchPreferences value={options} elapsed={elapsed}/>
-        <time>{[Math.floor(elapsed / 60), elapsed % 60].map(n => String(n).padStart(2, '0')).join(':')}</time>
+        {timer}
         <button type="button" className="duo-secondary" onClick={cancel} disabled={leaving}>{t('match.cancel')}</button>
-        {(!muted||options.listed)&&<BoardOption listed={!!options.listed} change={duo.setListing} waiting disabled={!!duo.pending}/>}
+        {browse}
+        {listing}
         <div className="queue-link">
-          <Copy label={l('复制匹配链接','Copy queue link','複製配對連結')} text={queueLink(options.game,options.mode)}/>
+          {share}
           <small>{l('朋友点开后可加入同一公开队列。','Friends can join the same public queue.','朋友點開後可加入同一公開佇列。')}</small>
         </div>
       </div>

@@ -1,3 +1,4 @@
+import { openDuoSetup } from './match-ui.mjs';
 import {test,expect,chromium} from '@playwright/test';
 import {btn,dock,lobby,shot,fits,localParty} from './duo-browser.mjs';
 
@@ -13,7 +14,7 @@ const recent=async p=>{
 
 async function pairUsers(a,b) {
   for(const p of [a,b]){
-    await p.locator('.match-hot').click();
+    await openDuoSetup(p);
     const setup=p.locator('.duo-setup');
     await setup.locator('.duo-games button').filter({hasText:'CS2'}).click();
     await btn(setup,'竞技排位').click();
@@ -292,7 +293,7 @@ test('exit stays under the same touch point while the other player confirms',asy
 test('play styles, a private endorsement and pausing a peer can be managed on the phone',async({browser})=>{
   await localParty(browser,async({a,b,host,guest})=>{
     for(const p of [a,b]){
-      await p.locator('.match-hot').click();
+      await openDuoSetup(p);
       const setup=p.locator('.duo-setup');
       await setup.locator('.duo-extra summary').click();
       await setup.getByLabel('我的玩法').selectOption(p===a?'learn':'guide');

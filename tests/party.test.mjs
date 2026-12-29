@@ -52,6 +52,7 @@ test('private invite needs two friends, explicit consent and independent tickets
   await enter(a,409);
   const stranger=await enter(c);
   assert.equal(stranger.status,'searching');
+  assert.equal((await summary(c)).current.startedAt,Date.parse(stranger.startedAt));
   const {ticketId}=await answer(b,id,'accept');
   const host=await ticket(a);
   assert.notEqual(host,ticketId);

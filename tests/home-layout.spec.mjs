@@ -12,6 +12,7 @@ test.beforeEach(async ({ page }) => {
     '/api/1/events': { events:[] },
     '/api/1/posts': { posts:[], next:null },
     '/api/1/forum/counts': { counts:[] },
+    '/api/1/forum/topics': { topics:[] },
   };
   await page.route('https://wasd.test/**', route => {
     const { pathname } = new URL(route.request().url());
@@ -30,16 +31,18 @@ test('the banner fits the home column without widening the viewport', async ({ p
     const layout = await page.evaluate(() => {
       const box = selector => document.querySelector(selector).getBoundingClientRect();
       const banner = box('.lobby-art');
-      const games = box('.game-section');
+      const games = box('.game-section'), action=box('.match-launch');
       return {
         pageWidth:document.documentElement.scrollWidth,
-        left:banner.left - games.left,
+        left:games.left - banner.left,
         right:banner.right - games.right,
+        action:Math.max(Math.abs(games.left-action.left),Math.abs(games.right-action.right)),
       };
     });
     expect.soft(layout.pageWidth, `page width at ${width}px`).toBe(width);
-    expect.soft(Math.abs(layout.left), `left edge at ${width}px`).toBeLessThan(1);
-    expect.soft(Math.abs(layout.right), `right edge at ${width}px`).toBeLessThan(1);
+    expect.soft(layout.left).toBeGreaterThanOrEqual(0);
+    expect.soft(Math.abs(layout.left-layout.right), `centered at ${width}px`).toBeLessThan(1);
+    expect.soft(layout.action, `controls aligned at ${width}px`).toBeLessThan(1);
   }
 });
 
@@ -48,11 +51,12 @@ test.describe('game strip wheel navigation', () => {
 
   test('a vertical wheel moves the games and hands scrolling back to the page at both ends', async ({page}) => {
     await page.setViewportSize({width:1366,height:640});
-    await page.goto('https://wasd.test/');
+    await page.goto('https://wasd.test/#/forum');
     const strip=page.locator('.game-strip');
     await expect(strip.locator('.hub-tile')).toHaveCount(24);
     await page.getByText('这里还没有帖子。').waitFor();
-    await page.evaluate(()=>window.scrollTo(0,80));
+    // Keep the shorter community heading clear of the sticky header.
+    await page.evaluate(()=>window.scrollTo(0,0));
     const left=()=>strip.evaluate(el=>el.scrollLeft);
     const top=()=>page.evaluate(()=>window.scrollY);
     await strip.locator('.hub-tile').nth(2).hover();
@@ -117,6 +121,7 @@ test('each game has its own local icon on the home page and in the catalog', asy
       if (url.origin !== location.origin) throw Error('External game icon ' + url);
       const frame = card.querySelector('.cover, .hub-tile > span').getBoundingClientRect();
       const rect = image.getBoundingClientRect();
+      if(Math.abs(rect.width-rect.height)>1)throw Error('Non-square game icon for '+card.innerText);
       if (rect.width > frame.width + 0.5 || rect.height > frame.height + 0.5) {
         throw Error('Clipped game icon for ' + card.innerText);
       }
@@ -125,6 +130,10 @@ test('each game has its own local icon on the home page and in the catalog', asy
   };
   const home = await iconsByTitle('.game-strip .hub-tile');
   expect(new Set(home.map(([, src]) => src)).size).toBe(24);
+  await page.locator('.game-section .more').click();
+  await expect(page.locator('.match-picker .game-icon img')).toHaveCount(24);
+  await page.keyboard.press('Escape');
+  await page.locator('nav').getByRole('button',{name:'社区',exact:true}).click();
   await page.locator('.game-section .more').click();
   const catalog = await iconsByTitle('.catalog .game-card');
   expect(Object.fromEntries(catalog)).toEqual(Object.fromEntries(home));

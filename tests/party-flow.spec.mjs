@@ -1,3 +1,4 @@
+import { openDuoSetup } from './match-ui.mjs';
 import {test,expect} from '@playwright/test';
 import {btn,dock,lobby,shot,fits,localParty} from './duo-browser.mjs';
 
@@ -52,7 +53,7 @@ test('friends create a private duo, minimize, keep drafts, share IDs on mutual r
     await btn(a,'准备').press('Enter');
     await expect(lobby(a)).toContainText('Summer#22');
     await expect(lobby(b)).toContainText('Winter#11',{timeout:2700});
-    const other=await visit(guest,'home',{isMobile:false,hasTouch:false,viewport:{width:1280,height:840}});
+    const other=await visit(guest,'forum',{isMobile:false,hasTouch:false,viewport:{width:1280,height:840}});
     await dock(other).getByRole('button').click();
     await expect(lobby(other)).toContainText('Winter#11');
     await shot(other,'desktop-room');
@@ -66,7 +67,7 @@ test('friends create a private duo, minimize, keep drafts, share IDs on mutual r
 
 test('invite picker keeps game choices, DM drafts survive a declined invitation, and privacy dismisses an invite',async({browser})=>{
   await localParty(browser,async({a,b,guest})=>{
-    await a.locator('.match-hot').click();
+    await openDuoSetup(a);
     const setup=a.locator('.duo-setup');
     await setup.locator('.duo-games button').filter({hasText:'CS2'}).click();
     await setup.getByLabel('游戏区服').selectOption('asia');
@@ -120,7 +121,7 @@ test('public queue can minimize before pairing, restore on reload and clear anot
   await localParty(browser,async({a,b,host,guest,visit})=>{
     const observer=await visit(host);
     for(const p of [a,b]){
-      await p.locator('.match-hot').click();
+      await openDuoSetup(p);
       const setup=p.locator('.duo-setup');
       await setup.locator('.duo-games button').filter({hasText:'CS2'}).click();
       await btn(setup,'开始匹配').click();
@@ -134,6 +135,10 @@ test('public queue can minimize before pairing, restore on reload and clear anot
     await expect(lobby(b)).toBeVisible();
     await expect(dock(a)).toContainText('夏日橘子汽水',{timeout:2700});
     await expect(dock(observer)).toContainText('匹配成功',{timeout:2700});
+    for(const device of [a,observer]){
+      // The countdown must start at most at 1:00, even between two search ticks.
+      expect(await dock(device).getByRole('timer').innerText()).toMatch(/^(1:00|0:[0-5]\d)$/);
+    }
     await dock(a).getByRole('button').click();
     await expect(a.locator('.duo-dialog h2')).toHaveText('匹配成功！');
     await a.reload();
@@ -191,7 +196,7 @@ test('a new invite appears inside a conversation and setup without stealing focu
     await btn(cards.first(),'婉拒').click();
     await expect(cards).toHaveCount(1);
     await b.keyboard.press('Escape');
-    await b.locator('.match-hot').click();
+    await openDuoSetup(b);
     await expect(b.locator('.duo-setup .party-inline')).toContainText('星星点点');
     await fits(b);await shot(b,'setup-arrival');
     await b.locator('.duo-setup .party-inline button').click();
@@ -222,7 +227,7 @@ test('small screens show English and Traditional Chinese invitation controls in 
     await shot(b,'tw-guest');
     await btn(b,'婉拒').click();
     await expect(dock(a)).toHaveCount(0);
-    await a.locator('.match-hot').click();
+    await openDuoSetup(a);
     await expect(btn(a,'Invite friend')).toBeVisible();
     await fits(a);
   });

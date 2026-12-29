@@ -17,6 +17,7 @@ import {contentProblem} from './ContentChecks';
 import {Sheet,Spinner,useMountedRef} from './Surface';
 import {GamePicker} from './GamePages';
 import {useOrderedGames} from './GameCatalog';
+import {DuoReminder} from './Party';
 import {DraftBox} from './DraftBox';
 import {PhotoEditor} from './PhotoEditor';
 import {PlanSummary,RallyPlan} from './RallyPlan';
@@ -267,6 +268,7 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
   const remaining=embedded?draft.images.filter(path=>!embedded.has(path)):draft.images;
   const info=initial?l('编辑帖子','Edit post','編輯貼文'):l('发布新帖','New post','發表新貼文');
   return <Sheet title={preview?l('发布预览','Preview','發佈預覽'):info} onClose={()=>{if(!busy){if(preview)switchPreview();else close();}}} className="write-sheet studio">
+    <DuoReminder/>
     {/* Only an explicit action can post or launch a squad, even on mobile keyboards. */}
     <form ref={root} onSubmit={e=>e.preventDefault()} onKeyDown={editorKeyDown}>
       {!initial&&!squadPost&&!preview&&<div className="studio-top">

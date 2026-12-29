@@ -44,6 +44,7 @@ export interface Room extends Options {
 }
 
 type Match = { status: 'idle' } | Waiting | Room;
+export type Round = { options:Options; peer?:string };
 type Pending = 'resume' | 'join' | 'ready' | 'leave' | 'listing' | null;
 
 export function useDuo(userId: string, token: string, onClose: () => void) {
@@ -57,6 +58,8 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
   const [notice, setNotice] = useState('');
   const [disconnected, setDisconnected] = useState(false);
   const closing = useRef(false);
+  const completed=useRef<Round>();
+  const [review,setReview]=useState<Round>();
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const syncQueued = useRef(false);
 
@@ -77,12 +80,21 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
     setPending(null);
     setDisconnected(false);
     setNotice(message);
+    setReview(completed.current);
+    completed.current=undefined;
   }, [userId,refreshParty]);
 
   const receive = useCallback((state: Match & {serverTime?: number}) => {
     if (closing.current) return;
     if (state.status === 'idle') return reset('duo.ended');
     if (!state.ticketId || state.ticketId !== ticket.current) throw new Error('Unexpected match ticket');
+    if(state.status==='found'&&state.ready&&state.opponent.ready){
+      // Only carry over the player's own options. Look up an opted-in teammate
+      // again through /match/recent, never retain chat, game IDs or a private listing.
+      const {game,mode,region,mic,sameMic,skill,rules,style,language}=state;
+      completed.current={options:{game,mode,region,mic,sameMic,skill,rules,style,language},
+        peer:state.remembered?state.opponent.id:undefined};
+    }
     // Use elapsed server time so a fast or slow device cannot skip the
     // ready countdown or widen its displayed search range prematurely.
     const offset=state.serverTime?Date.now()-state.serverTime:0;
@@ -146,6 +158,7 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
     if(!userId||!ticketId||ticket.current||closing.current||ended===ticketId)return;
     ticket.current=ticketId;
     storeTicket(userId,ticketId);
+    setReview(undefined);
     setPending('resume');
     setNotice('');
     sync();
@@ -156,6 +169,7 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
     const ticketId = crypto.randomUUID();
     ticket.current = ticketId;
     storeTicket(userId,ticketId);
+    setReview(undefined);
     setPending('join');
     setNotice('');
     void enqueue(async () => {
@@ -215,7 +229,12 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
         reset();
         if (close) onClose();
       } catch {
-        setPending(null);
+        // A quick cancel may have suppressed the original join response.
+        // Resume this ticket if leaving fails so the player can still retry.
+        if(match.status==='idle'){
+          setPending('resume');
+          setDisconnected(true);
+        }else setPending(null);
         setNotice('duo.leaveFailed');
       } finally {
         closing.current = false;
@@ -249,6 +268,7 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
 
   return {
     match, pending, notice, disconnected, join, leave, ready, setListing, resume, ended, refresh:sync,
+    review,dismissReview:()=>setReview(undefined),
     send: (message: OutgoingMessage) => update('message', message),
   };
 }

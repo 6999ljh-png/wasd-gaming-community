@@ -1,125 +1,105 @@
-import { useEffect, useRef } from 'react';
-import { ArrowRight, CalendarDays, ChevronRight, Flame, Gamepad2, Trophy, UsersRound, Zap } from 'lucide-react';
+import { useLayoutEffect } from 'react';
+import { Check,CheckCheck,RotateCcw,SlidersHorizontal,UserRound,Zap } from 'lucide-react';
+import { useTeam } from '../contexts/DuoContext';
 import { useHub } from '../contexts/HubContext';
 import { useLanguage } from '../contexts/LanguageContext';
-import {useOrderedGames} from './GameCatalog';
-import { gameTitle } from '../utils/games';
-import { GameIcon, Portrait, Sprite } from './ui/portrait';
-import { FriendsSidebar } from './FriendsSidebar';
-import { Panel } from './Surface';
-import { PostFeed } from './PostFeed';
+import { type Round } from '../hooks/useDuo';
+import { QuickMatch } from './QuickMatch';
+import { MatchRail,TeammateRow,type Recents } from './MatchRail';
+import { Waiting } from './RandomMatchDialog';
+import { VirtualLobby } from './VirtualLobby';
+import { useRecentTeammates } from './RecentTeammates';
+import { TeammateFeedback } from './TeammateFeedback';
+import { SearchPreferences } from './MatchOptions';
+import { Portrait } from './ui/portrait';
+import { Spinner } from './Surface';
 
-export function GameStrip() {
-  const games=useOrderedGames();
-  const { go,language,l } = useHub();
-  const sectionRef=useRef<HTMLElement>(null);
-  const stripRef=useRef<HTMLDivElement>(null);
-
-  useEffect(()=>{
-    const section=sectionRef.current, strip=stripRef.current;
-    if (!section || !strip) return;
-    const scrollGames=(event:WheelEvent)=>{
-      if (!event.cancelable || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      const {deltaMode,deltaY,deltaX}=event;
-      if (Math.abs(deltaY)<=Math.abs(deltaX)) return;
-      const end=strip.scrollWidth-strip.clientWidth;
-      // Layout rounds scrollWidth to whole pixels, but scrollLeft may be fractional.
-      const remaining=deltaY>0 ? end-strip.scrollLeft : strip.scrollLeft;
-      if (end<=1 || remaining<=1) return;
-
-      const unit=deltaMode===WheelEvent.DOM_DELTA_PAGE ? strip.clientWidth :
-        deltaMode===WheelEvent.DOM_DELTA_LINE ? 32 : 1;
-      event.preventDefault();
-      strip.scrollLeft+=deltaY*unit;
-    };
-    // React delegates wheel events passively. Only this section needs to cancel page scrolling.
-    section.addEventListener('wheel',scrollGames,{passive:false});
-    return ()=>section.removeEventListener('wheel',scrollGames);
-  },[]);
-
-  return <section className="game-section" ref={sectionRef}>
-    <div className="section-line">
-      <h2><Gamepad2/>{l('游戏分区','Game hubs','遊戲分區')}</h2>
-      <button className="more" onClick={() => go('games')}>{l('全部游戏','All games','所有遊戲')} · {games.length}<ChevronRight/></button>
+function MatchHero(){
+  const {user,language}=useHub();
+  const {duo,active}=useTeam();
+  const {match,review}=duo;
+  const peer=match.status==='found'?match.opponent:null;
+  const ready=match.status==='found'&&match.ready&&match.opponent.ready;
+  const stage=ready?'ready':peer?'paired':match.status==='searching'?'searching':!active&&review?'finished':'idle';
+  const title={
+    idle:['随机','双排','Random ','duo','隨機','雙排'],
+    searching:['正在','匹配','Searching','…','正在','配對'],
+    paired:['匹配','成功','Duo ','found','配對','成功'],
+    ready:['组队','成功','Both ','ready','組隊','成功'],
+    finished:['本局','结束','Duo ','complete','本局','結束'],
+  }[stage];
+  const i=language==='en'?2:language==='zh-TW'?4:0;
+  return <header className={'lobby-art match-hero '+stage}>
+    <div className="hero-copy">
+      <div className="eyebrow"><i/>WASD DUO</div>
+      <h1 aria-live="polite" aria-atomic="true">{title[i]}<em>{title[i+1]}</em></h1>
+      <div className="duo-pair" aria-hidden="true">
+        {user?<Portrait name={user.name} avatar={user.avatar} size={48}/>:<span className="open-slot"><UserRound size={22}/></span>}
+        <span className="pair-link">{peer?<Check strokeWidth={3} size={17}/>:<Zap size={18} fill="currentColor"/>}</span>
+        {peer?<span className="matched-face" key={peer.id}><Portrait name={peer.name} avatar={peer.avatar} size={48}/></span>:
+          <span className="open-slot mystery">{stage==='finished'?<CheckCheck size={21}/>:'?'}</span>}
+      </div>
     </div>
-    <div className="game-strip" ref={stripRef}>{games.map(game =>
-      <button className="hub-tile" key={game.id} onClick={() => go('game',game.id)}>
-        <span><GameIcon game={game}/></span>
-        <strong>{gameTitle(game,language)}</strong>
-      </button>)}
-    </div>
-  </section>;
+  </header>;
 }
 
-export function RankingCard() {
-  const { players, go,l } = useHub();
-  if (!players.length) return null;
-  return <Panel className="ranking-widget">
-    <div className="section-line">
-      <h2><Trophy className="gold"/>{l('玩家排行','Top players','玩家排行')}</h2>
-      <button className="more" onClick={() => go('leaderboard')}>{l('完整榜单','All ranks','完整榜單')}<ChevronRight/></button>
+function RoundReview({round,recent}:{round:Round;recent:Recents}){
+  const {duo,choose,outgoing,squad}=useTeam();
+  const {l,t}=useLanguage();
+  const {options,peer}=round;
+  const player=peer&&recent.data?.items.find(i=>i.peer===peer&&i.game===options.game);
+  function again(){
+    if(squad||outgoing||duo.pending)return;
+    choose(options);
+    // A new public ticket never opts into anonymous recruitment by itself.
+    duo.join(options);
+  }
+  return <div className="round-review">
+    <h2>{t('duo.game.'+options.game)} · {t('duo.'+options.mode)}</h2>
+    <SearchPreferences value={options} elapsed={0}/>
+    {player?<div className="review-player">
+      <TeammateRow item={player}/>
+      <TeammateFeedback item={player} reload={recent.load}/>
+    </div>:<p>{l('双方同意保存本局记录后，可以在最近队友里评价和再约。','With both players’ consent, you can review and reinvite recent teammates.','雙方同意保留本局紀錄後，可在最近隊友中評價和再約。')}</p>}
+    <div className="queue-actions">
+      <button className="btn soft" onClick={()=>{choose(options);duo.dismissReview();}}><SlidersHorizontal size={16}/>{l('调整条件','Edit','調整條件')}</button>
+      <button className="btn solid" disabled={!!outgoing||!!squad} onClick={again}>
+        <RotateCcw size={17}/>{l('继续随机匹配','Match again','繼續隨機配對')}
+      </button>
     </div>
-    {players.slice(0,5).map((player,i) =>
-      <button className="rank-line" key={player.id} onClick={() => go('player',player.id)}>
-        <span className={'place place-' + (i+1)}>{i+1}</span>
-        <Portrait name={player.name} avatar={player.avatar} size={33}/>
-        <strong>{player.name}</strong><small>{player.score.toLocaleString()}</small>
-      </button>)}
-  </Panel>;
+  </div>;
 }
 
-export function FeaturedEvent() {
-  const { go, events,l, language } = useHub();
-  const event = events.find(e => e.status === 'upcoming' && Date.parse(e.startDate) > Date.now());
-  if (!event) return <Panel className="new-activity">
-    <h2><CalendarDays/>{l('社区活动','Community events','社群活動')}</h2>
-    <button className="btn soft" onClick={() => go('events')}>{l('发起一场活动','Host a game night','發起活動')}<ArrowRight size={16}/></button>
-  </Panel>;
-  const date = new Intl.DateTimeFormat(language,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(event.startDate));
-  return <button className="event-highlight" onClick={() => go('events', event.id)}>
-    <Sprite sheet="stories" index={3}/>
-    <span className="tourney-tag"><CalendarDays size={15}/>{l('近期活动','Upcoming','近期活動')}</span>
-    <strong>{event.title}</strong><small>{date}</small>
-    <span className="tourney-action">{l('查看详情','Details','查看詳情')}<ArrowRight size={14}/></span>
-  </button>;
-}
-
-export function Rail() {
-  return <aside className="rail">
-    <FriendsSidebar />
-    <FeaturedEvent />
-    <RankingCard />
-  </aside>;
-}
-
-export function HomePage() {
-  const { open,go,language,l } = useHub();
-  const { t } = useLanguage();
-  return <div className="with-rail">
-    <div className="main-column">
-      <section className="lobby-art">
-        <div className="hero-copy">
-          <div className="eyebrow"><i/>WASD DUO</div>
-          <h1>{language === 'en' ? <>Find your <em>duo.</em></> : <>{l('今晚，','','今晚，')}<em>{l('一起开黑','', '一起組隊')}</em>？</>}</h1>
-          <p>{l('选好游戏，找个合拍的队友。','Pick your game and mode to meet a teammate.','選好遊戲，找個合拍的隊友。')}</p>
-          <div className="hero-actions">
-            <button className="btn solid" onClick={() => open('match')}><Zap size={18} fill="currentColor"/>{t('match.start')}</button>
-            <button className="btn glass" onClick={() => go('lobby')}><UsersRound size={18}/>{l('组队大厅','Find a group','組隊大廳')}</button>
-          </div>
-        </div>
-      </section>
-      <GameStrip />
-      <section className="mobile-shortcuts">
-        <button onClick={() => go('events')}><CalendarDays/>{l('社区活动','Events','社群活動')}<ChevronRight/></button>
-        <button onClick={() => go('leaderboard')}><Trophy/>{t('nav.leaderboard')}<ChevronRight/></button>
-      </section>
-      <section>
-        <div className="section-line feed-heading"><h2><Flame className="coral"/>{l('社区动态','Community feed','社群動態')}</h2>
-          <button className="more" onClick={() => go('forum')}>{l('进入社区','All posts','進入社群')}<ChevronRight/></button>
-        </div>
-        <PostFeed />
-      </section>
-    </div>
-    <Rail />
+export function HomePage(){
+  const {t,l}=useLanguage();
+  const {modal}=useHub();
+  const {duo,current,active,invitations}=useTeam();
+  const {match,pending,notice,disconnected,review,leave}=duo;
+  const recent=useRecentTeammates(duo.ended);
+  const leaving=pending==='leave';
+  // Keep the new stage visible without moving a background page or a dialog.
+  useLayoutEffect(()=>{
+    if(!modal&&(match.status!=='idle'||review))window.scrollTo({top:0,behavior:'instant'});
+  },[match.status,review]);
+  return <div className="match-layout">
+    <section className="match-console">
+      <MatchHero/>
+      {!active&&invitations.some(item=>!item.outgoing)&&<p className="invite-caution" role="status">
+        {l('开始随机匹配会清空收到的邀请。','Starting a search dismisses incoming invites.','開始隨機配對會清空收到的邀請。')}
+      </p>}
+      {(disconnected||notice&&!(review&&notice==='duo.ended'))&&<p className="match-error" role="alert">
+        {t(notice||'chat.reconnecting')}
+      </p>}
+      {modal==='match'&&active?null:match.status==='found'?
+        <VirtualLobby inline key={match.matchId} room={match} onSend={duo.send} onReady={duo.ready} onLeave={()=>leave(false)}
+          confirming={pending==='ready'} leaving={leaving}/>:
+        match.status==='searching'?<Waiting options={match} inline cancel={()=>leave(false)} leaving={leaving}/>:
+        pending||current?<div className="queue-progress">
+          <span role="status"><Spinner/>{leaving?l('正在退出…','Leaving…','正在離開…'):pending==='join'?
+            l('正在加入队列…','Joining the queue…','正在加入佇列…'):l('正在恢复匹配…','Restoring match…','正在恢復配對…')}</span>
+          {pending&&!leaving&&<button className="btn soft" onClick={()=>leave(false)}>{t('match.cancel')}</button>}
+        </div>:review?<RoundReview round={review} recent={recent}/>:<QuickMatch/>}
+    </section>
+    <MatchRail recent={recent}/>
   </div>;
 }

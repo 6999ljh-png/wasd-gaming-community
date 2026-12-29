@@ -12,7 +12,7 @@ const lifetime=120000;
 export function partyQueries(db,uid,now) {
   return [
     stmt(db,`SELECT s.ticket AS ticketId,s.game,s.mode,s.room IS NOT NULL AS paired,
-        s.invitation IS NOT NULL AS privateRoom,s.deadline AS readyUntil
+        s.invitation IS NOT NULL AS privateRoom,s.deadline AS readyUntil,s.joined AS startedAt
       FROM seats s WHERE s.player=? AND s.heartbeat>? AND (s.deadline IS NULL OR s.deadline>?)
         AND (s.room IS NULL OR EXISTS(SELECT 1 FROM seats o WHERE o.room=s.room AND o.player<>s.player AND o.heartbeat>?))`,
       uid,now-45000,now,now-45000),

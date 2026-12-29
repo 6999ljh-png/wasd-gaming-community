@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bell, Bookmark, ChevronDown, CircleUserRound, Compass, Gamepad2, Globe2, Library, LogOut,
+import { Bell, Bookmark, ChevronDown, CircleUserRound, UsersRound, Gamepad2, Globe2, Library, LogOut,
   Medal, Menu, MessageSquareText, Moon, Plus, Search, Sun, Trophy, Users, Zap, CalendarDays, ShieldCheck, SquarePen } from 'lucide-react';
 import { useCommunity } from '../contexts/CommunityContext';
 import { useUser } from '../contexts/UserContext';
@@ -42,18 +42,17 @@ export function Navigation() {
     document.addEventListener('keydown',key);
     return () => { document.removeEventListener('pointerdown',outside); document.removeEventListener('keydown',key); };
   }, [open]);
-  const pages: { key:Page|'duo'; title:string; icon:typeof Compass; extra?:string }[] = [
-    { key:'home', title:l('首页','Home','首頁'), icon: Compass },
-    { key:'forum', title:l('社区','Community','社群'), icon: MessageSquareText },
-    { key:'duo', title:t('match.randomDuo'), icon: Zap },
-    { key:'events', title:l('活动','Events','活動'), icon: CalendarDays, extra:'wide-nav' },
-    { key:'leaderboard', title:t('nav.leaderboard'), icon:Trophy, extra:'wide-nav' },
-    { key:'friends', title:t('nav.friends'), icon:Users },
-    { key:'personal', title:l('我的','Me','我的'), icon:CircleUserRound, extra:'phone-nav' },
+  const pages:{key:Page;title:string;icon:typeof Zap}[]=[
+    {key:'home',title:l('匹配','Match','配對'),icon:Zap},
+    {key:'lobby',title:l('组队','Teams','組隊'),icon:UsersRound},
+    {key:'forum',title:l('社区','Community','社群'),icon:MessageSquareText},
+    {key:'friends',title:t('nav.friends'),icon:Users},
+    {key:'personal',title:l('我的','Me','我的'),icon:CircleUserRound},
   ];
   const search = l('搜索','Search','搜尋');
   const publish = l('发帖','Post','發文');
-  const active = (page==='lobby'||page==='squads')?'duo':['security','privacy','admin','growth'].includes(page) ? 'personal' : ['game','games','post','tag'].includes(page) ? 'forum' : page;
+  const active=page==='squads'?'lobby':['security','privacy','admin','growth','library','bookmarks','player'].includes(page)?'personal':
+    ['game','games','post','tag','events','leaderboard'].includes(page)?'forum':page;
   const visit = (target:Page) => {
     if (['friends','personal','bookmarks','library'].includes(target)) member(() => go(target));
     else go(target);
@@ -62,11 +61,11 @@ export function Navigation() {
     <div className="wrap top-inner">
       <button className="brand" aria-label="WASD" onClick={() => go('home')}><Wordmark /></button>
       <nav>
-        {pages.map(({key,title,icon: Icon,extra}) =>
-          <button key={key} aria-label={title} className={'nav-item ' + (extra || '') + (key === 'duo' ? ' match-hot' : '')}
+        {pages.map(({key,title,icon: Icon}) =>
+          <button key={key} aria-label={title} className="nav-item"
             aria-current={active === key ? 'page' : undefined}
-            onClick={() => key === 'duo' ? open('match') : visit(key)}>
-            <Icon size={18} fill={key === 'duo' ? 'currentColor':'none'} />
+            onClick={() => visit(key)}>
+            <Icon size={18} fill={key === 'home' ? 'currentColor':'none'} />
             <span>{title}</span>
             {key === 'friends' && count > 0 && <b className="bubble">{Math.min(99,count)}</b>}
           </button>)}
@@ -75,9 +74,9 @@ export function Navigation() {
         <button className="global-search" aria-label={search} onClick={() => open('search')}>
           <Search size={17}/><span>{l('搜索全站','Search WASD','搜尋全站')}</span><kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd>
         </button>
-        <button className="btn solid publish" aria-label={publish} onClick={() => open('submit')}>
+        {page!=='home'&&<button className="btn solid publish" aria-label={publish} onClick={() => open('submit')}>
           <Plus size={18} strokeWidth={2.5}/><span>{publish}</span>
-        </button>
+        </button>}
         {user && <button className="tool bell" aria-label={l('通知','Notifications','通知')} onClick={() => open('notifications')}>
           <Bell size={20}/>{alerts > 0 && <i title={String(alerts)} aria-hidden="true"/>}
         </button>}
@@ -96,6 +95,8 @@ export function Navigation() {
             <button onClick={() => visit('bookmarks')}><Bookmark/>{l('我的收藏','Saved','我的收藏')}</button>
             <button onClick={() => visit('library')}><Library/>{l('我的游戏库','My games','我的遊戲庫')}</button>
             <hr/>
+            {user&&<button className="duo-settings" onClick={()=>open('match')}><Zap/>{l('双排设置','Duo settings','雙排設定')}</button>}
+            {page==='home'&&<button onClick={()=>open('submit')}><Plus/>{publish}</button>}
             <button onClick={() => visit('games')}><Gamepad2/>{l('游戏分区','Games','遊戲分區')}</button>
             <button onClick={() => visit('events')}><CalendarDays/>{l('社区活动','Events','社群活動')}</button>
             <button onClick={() => visit('leaderboard')}><Trophy/>{t('nav.leaderboard')}</button>

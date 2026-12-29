@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { InviteButton, InviteNotice } from './Party';
+import { DuoReminder, InviteButton, InviteNotice } from './Party';
 import { useMountedRef } from './Surface';
 import { BlockButton } from './SafetyActions';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from './ui/dialog';
@@ -95,6 +95,7 @@ function Conversation({ friend, token, drafts }: { friend: Friend; token: string
         <InviteButton friend={friend}/>
         <BlockButton compact peer={friend.id} name={friend.name}/>
       </header>
+      <DuoReminder/>
       <InviteNotice peer={friend.id}/>
       {failed && <p className="community-error" role="alert">{t('chat.reconnecting')}</p>}
       <MatchChat direct drafts={draft} messages={messages} send={send} loading={loading} />

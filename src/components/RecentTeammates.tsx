@@ -14,7 +14,7 @@ import {GameIcon,Portrait} from './ui/portrait';
 import {Blank,Sheet,Spinner} from './Surface';
 import '../styles/recent.css';
 
-type Teammate=Feedback&Pick<Options,'game'|'mode'|'region'>&{
+export type Teammate=Feedback&Pick<Options,'game'|'mode'|'region'>&{
   avatar:string;
 };
 type HistoryPage={now:number;teammates:Teammate[]};
@@ -61,19 +61,15 @@ function TeammateCard({item,offset,forget,reload}:{item:Teammate;offset:number;f
   </article>;
 }
 
-export function RecentTeammates(){
-  const {l,api,open,go,language,notify,errorText}=useHub();
-  const {duo}=useTeam();
-  const {friends,social,loading,refresh,loadFailed}=useCommunity();
+// Recent matches are private. Recheck against the server on foreground and
+// social changes, and explicitly when a round finishes before a live update.
+export function useRecentTeammates(ended?:string|null){
+  const {api,user}=useHub();
+  const {friends,social,loadFailed}=useCommunity();
   const [data,setData]=useState<{items:Teammate[];offset:number}>();
-  const [query,setQuery]=useState('');
-  const [filter,setFilter]=useState('');
   const [failed,setFailed]=useState(false);
-  const [selected,select]=useState<Teammate|'all'>();
-  const [busy,setBusy]=useState(false);
-  const [writeError,showError]=useState(false);
   const request=useRef(0);
-  const enabled=social.rememberTeammates;
+  const enabled=!!user&&social.rememberTeammates;
   const load=useCallback(async()=>{
     const sequence=++request.current;
     try{
@@ -85,14 +81,29 @@ export function RecentTeammates(){
       if(sequence===request.current){setFailed(true);setData(undefined);}
     }
   },[api]);
-  // Only load on this tab. Friends refreshes on live changes, on foreground
-  // and at a bounded interval, including when real-time delivery is down.
   useEffect(()=>{
     if(enabled&&!loadFailed)void load();
     else setData(undefined);
     return ()=>{request.current++;};
-  },[friends,enabled,loadFailed,load]);
+  },[friends,enabled,loadFailed,load,ended]);
 
+  function removed(peer?:string){
+    ++request.current;
+    setData(prior=>prior&&{...prior,items:peer?prior.items.filter(item=>item.peer!==peer):[]});
+  }
+  return {data:enabled&&!loadFailed?data:undefined,enabled,failed,load,removed};
+}
+
+export function RecentTeammates(){
+  const {l,api,open,go,language,notify,errorText}=useHub();
+  const {duo}=useTeam();
+  const {friends,loading,refresh,loadFailed}=useCommunity();
+  const {data,enabled,failed,load,removed}=useRecentTeammates();
+  const [query,setQuery]=useState('');
+  const [filter,setFilter]=useState('');
+  const [selected,select]=useState<Teammate|'all'>();
+  const [busy,setBusy]=useState(false);
+  const [writeError,showError]=useState(false);
   useEffect(()=>{
     if(!enabled||data?.items.length===0){
       select(undefined);setFilter('');setQuery('');
@@ -107,10 +118,9 @@ export function RecentTeammates(){
     try{
       const all=selected==='all';
       await api('/match/recent'+(all?'':'/'+selected.peer),undefined,'DELETE');
-      ++request.current;
+      removed(all?undefined:selected.peer);
       // Invalidate the saved shortcut even without a live connection.
       if(duo.match.status==='found')duo.refresh();
-      setData(prior=>prior&&{...prior,items:all?[]:prior.items.filter(item=>item.peer!==selected.peer)});
       select(undefined);
       if(all){setFilter('');setQuery('');}
       notify(all?l('已清空最近队友','History cleared','已清空最近隊友'):l('已移除记录','Entry removed','已移除記錄'));

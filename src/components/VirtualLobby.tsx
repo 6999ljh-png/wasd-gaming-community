@@ -15,6 +15,7 @@ import { explicitAction } from './Surface';
 
 interface VirtualLobbyProps {
   room: Room;
+  inline?: boolean;
   onReady: (gameTag: string, remember: boolean) => void;
   onLeave: () => void;
   onSend: (message: OutgoingMessage) => Promise<void>;
@@ -84,7 +85,7 @@ function SharedTag({ tag }: { tag?: string }) {
   );
 }
 
-export function VirtualLobby({ room, onReady, onSend, onLeave, confirming, leaving }: VirtualLobbyProps) {
+export function VirtualLobby({ room, inline, onReady, onSend, onLeave, confirming, leaving }: VirtualLobbyProps) {
   const { t, l } = useLanguage();
   const { currentUser } = useUser();
   const {social,loading,loadFailed}=useCommunity();
@@ -104,8 +105,8 @@ export function VirtualLobby({ room, onReady, onSend, onLeave, confirming, leavi
     <div className="duo-lobby">
       <section className="duo-team">
         <div className="duo-section-label">
-          <h3>{t('duo.team')}</h3>
-          {room.readyUntil && <Countdown deadline={room.readyUntil} />}
+          <h3>{inline?t('duo.game.'+room.game)+' · '+t('duo.'+room.mode):t('duo.team')}</h3>
+          {room.readyUntil && <span className="duo-deadline">{l('剩余准备时间','Time left','剩餘準備時間')}<Countdown deadline={room.readyUntil} /></span>}
           {bothReady&&room.remembered&&canRemember&&<button type="button" className="recent-saved"
             onClick={()=>go('friends','recent')} disabled={leaving}>
             <History size={14}/>{l('已加入最近队友','Saved to recent','已加入最近隊友')}<ChevronRight size={14}/>
@@ -138,8 +139,9 @@ export function VirtualLobby({ room, onReady, onSend, onLeave, confirming, leavi
         </div>
         <div className="duo-actions">
           <AddFriendButton userId={room.opponent.id} />
-          <button className="duo-secondary" onClick={onLeave} disabled={leaving}>
-            <LogOut size={16} />{t('duo.exit')}
+          <button type="button" className={'duo-secondary'+(inline&&bothReady?' round-done':'')} onClick={onLeave} disabled={leaving}>
+            {inline&&bothReady?<><CheckCircle2 size={16}/>{l('结束本局','Finish session','結束本局')}</>:
+              <><LogOut size={16} />{t('duo.exit')}</>}
           </button>
         </div>
         <div className="match-safety">

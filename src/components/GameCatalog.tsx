@@ -59,22 +59,10 @@ function Requests({close,initial}:{close:()=>void;initial:string}){
   </Sheet>;
 }
 
-export function GameDirectory(){
-  const {go,api,front,user,language,l,member,library}=useHub();
-  const [counts,setCounts]=useState<Counts>([]),[active,show]=useState<Activity>();
-  const saved=history.state?.catalog;
-  const [search,setSearch]=useState<string>(saved?.search||''),[platform,pick]=useState<string>(saved?.platform||'');
-  const [type,select]=useState<string>(saved?.type||''),[asking,ask]=useState(false);
-  function visit(page:'game'|'library',id=''){
-    history.replaceState({...history.state,catalog:{search,platform,type}},'');
-    go(page,id);
-  }
-  const ordered=useOrderedGames();
-  useEffect(()=>{
-    let live=true;
-    void api<{counts:Counts}>('/forum/counts').then(r=>{if(live)setCounts(r.counts);}).catch(()=>{});
-    return ()=>{live=false;};
-  },[api,front]);
+// Both surfaces count only opt-in, visible recruitment. No private seats.
+export function useGameActivity(){
+  const {user,api}=useHub();
+  const [active,show]=useState<Activity>();
   useEffect(()=>{
     show(undefined);
     if(!user)return;
@@ -91,6 +79,26 @@ export function GameDirectory(){
     document.addEventListener('visibilitychange',load);
     return ()=>{live=false;clearInterval(timer);document.removeEventListener('visibilitychange',load);};
   },[api,user?.id]);
+  return active;
+}
+
+export function GameDirectory(){
+  const {go,api,front,language,l,member,library}=useHub();
+  const [counts,setCounts]=useState<Counts>([]);
+  const active=useGameActivity();
+  const saved=history.state?.catalog;
+  const [search,setSearch]=useState<string>(saved?.search||''),[platform,pick]=useState<string>(saved?.platform||'');
+  const [type,select]=useState<string>(saved?.type||''),[asking,ask]=useState(false);
+  function visit(page:'game'|'library',id=''){
+    history.replaceState({...history.state,catalog:{search,platform,type}},'');
+    go(page,id);
+  }
+  const ordered=useOrderedGames();
+  useEffect(()=>{
+    let live=true;
+    void api<{counts:Counts}>('/forum/counts').then(r=>{if(live)setCounts(r.counts);}).catch(()=>{});
+    return ()=>{live=false;};
+  },[api,front]);
   const filters=[['',l('全部','All','全部')],['pc','PC'],['phone',l('手游','Mobile','手遊')],['console',l('主机','Console','主機')]];
   const styles=[['',l('所有玩法','All genres','所有玩法')],['射击',l('射击','Shooter','射擊')],['竞技',l('竞技','Competitive','競技')],
     ['合作',l('合作','Co-op','合作')],['生存',l('生存','Survival','生存')],['冒险',l('冒险','Adventure','冒險')],['动作',l('动作','Action','動作')],

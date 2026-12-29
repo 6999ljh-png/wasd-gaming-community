@@ -5,7 +5,7 @@ import { games, gameFor, gameTitle, genreLabel } from '../utils/games';
 import { GameIcon } from './ui/portrait';
 import { Back, Blank, Panel, Spinner } from './Surface';
 import { PostFeed } from './PostFeed';
-import { Rail } from './HomePage';
+import { Rail } from './CommunityRail';
 
 export function GamePicker({ game, onChange, optional = false }: {
   game:string; onChange: (value:string) => void; optional?:boolean;

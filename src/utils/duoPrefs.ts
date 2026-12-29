@@ -1,6 +1,7 @@
 import type {Rules} from '../components/GameRules';
 import type { Options } from '../hooks/useDuo';
 import { games } from './games';
+import fields from './fields.json';
 
 export const regions=['any','cn','asia','na','eu','oce'] as const;
 export type Region=typeof regions[number];
@@ -19,17 +20,34 @@ export function storeTicket(uid:string,ticket:string|null) {
   }catch{ /* The authenticated updates endpoint can also restore a seat. */ }
 }
 const prefKey=(uid:string,game:string)=>'wasd-duo-pref:'+uid+':'+game;
+// Persist only the caller's selection, never room data, a teammate or a public listing.
+function preferences(game:string,saved?:Partial<Options>|null):Preferences & {mic:boolean} {
+  const details=games.find(g=>g.id===game);
+  const rules:Rules={};
+  if(details){
+    const allowed=details.platform.length>1?['platform',...details.rules]:details.rules;
+    for(const k of allowed){
+      const code=saved?.rules?.[k];
+      const values=fields[k as keyof typeof fields]?.options;
+      if(typeof code==='string'&&values&&Object.hasOwn(values,code)&&
+        (k!=='platform'||details.platform.includes(code)))rules[k]=code;
+    }
+  }
+  const skill=saved?.skill??0;
+  return {rules,style:saved?.style&&styles.includes(saved.style)?saved.style:'any',
+    language:saved?.language&&languages.includes(saved.language)?saved.language:'any',
+    region:saved?.region&&regions.includes(saved.region)?saved.region:'any',
+    skill:[1,2,3,4].includes(skill)?skill:0,sameMic:saved?.sameMic===true,mic:saved?.mic!==false};
+}
 export function readPrefs(uid:string,game:string):Preferences & {mic:boolean} {
-  let mic=true;
   try{
-    mic=localStorage.getItem('randomMatch_micPref')!=='false';
-    const saved=JSON.parse(localStorage.getItem(prefKey(uid,game))||'null');
-    if(regions.includes(saved?.region)&&Number.isInteger(saved.skill)&&saved.skill>=0&&saved.skill<=4){
-      return {rules:saved.rules||{},style:styles.includes(saved.style)?saved.style:'any',language:languages.includes(saved.language)?saved.language:'any',
-        region:saved.region,skill:saved.skill,sameMic:saved.sameMic===true,mic:saved.mic!==false};
+    if(uid){
+      const saved=localStorage.getItem(prefKey(uid,game));
+      if(saved)return preferences(game,JSON.parse(saved));
+      return preferences(game,{mic:localStorage.getItem('randomMatch_micPref')!=='false'});
     }
   }catch{ /* Private mode may disable persistent storage. */ }
-  return {rules:{},region:'any',style:'any',language:'any',skill:0,sameMic:false,mic};
+  return preferences(game);
 }
 export function rememberPrefs(uid:string,{game,mode,region,skill,sameMic,mic,style,language,rules}:Options){
   try{
@@ -43,13 +61,39 @@ export function setInviteMode(uid:string,mode:string|null) {
   try{localStorage.setItem('wasd-duo-mode:'+uid,mode==='competitive'?'competitive':'casual');}catch{}
 }
 
-export function loadOptions(preferred:string,uid:string): Options {
-  let last:string|null=preferred,mode:Options['mode']='casual';
+export function lastSelection(uid:string):Options {
+  let last:string|null='',mode:Options['mode']='casual';
   try {
-    last=preferred||localStorage.getItem('wasd-duo-last:'+uid)||localStorage.getItem('randomMatch_lastGame');
+    if(uid)last=localStorage.getItem('wasd-duo-last:'+uid)||localStorage.getItem('randomMatch_lastGame');
     const stored=localStorage.getItem('wasd-duo-mode:'+uid)||localStorage.getItem('randomMatch_lastMode');
-    if(stored==='competitive')mode='competitive';
+    if(uid&&stored==='competitive')mode='competitive';
   } catch { /* Defaults also work in private browsing. */ }
-  const game=games.find(g=>g.id===last)?.id??'lol';
+  const game=games.find(g=>g.id===last)?.id??'';
   return {game,mode,...readPrefs(uid,game)};
+}
+export function loadOptions(preferred:string,uid:string):Options {
+  const last=lastSelection(uid);
+  const game=games.find(g=>g.id===preferred)?.id||last.game||'lol';
+  return game===last.game?last:{...last,...readPrefs(uid,game),game};
+}
+
+// This tab may navigate away for Steam or Google sign-in. Keep the unsubmitted
+// selection for that round trip, then consume it once without starting a queue.
+const guestKey='wasd-guest-selection';
+let guestDraft:string|null=null;
+export function saveGuest(value:Options|null){
+  guestDraft=value?JSON.stringify({expires:Date.now()+30*60_000,value}):null;
+  try{
+    if(guestDraft)sessionStorage.setItem(guestKey,guestDraft);
+    else sessionStorage.removeItem(guestKey);
+  }catch{ /* In-memory fallback for same-page login. */ }
+}
+export function guestSelection():Options|undefined{
+  try{
+    const draft=JSON.parse(guestDraft||sessionStorage.getItem(guestKey)||'null');
+    if(!draft||!Number.isFinite(draft.expires)||draft.expires<=Date.now())return;
+    const value=draft.value;
+    const game=games.find(g=>g.id===value?.game)?.id;
+    if(game)return {game,mode:value.mode==='competitive'?'competitive':'casual',...preferences(game,value)};
+  }catch{ /* Missing or corrupt session data is not a selection. */ }
 }

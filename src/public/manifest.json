@@ -1,7 +1,7 @@
 {
   "name": "WASD 游戏社区",
   "short_name": "WASD",
-  "description": "寻找双排队友，和好友聊天，分享游戏体验。",
+  "description": "随机匹配双排队友，组队开黑，和好友分享游戏体验。",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#101118",

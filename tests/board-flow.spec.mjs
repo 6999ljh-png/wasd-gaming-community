@@ -1,3 +1,4 @@
+import { openDuoSetup } from './match-ui.mjs';
 import {test,expect,chromium} from '@playwright/test';
 import {btn,dock,lobby,shot,fits,localParty} from './duo-browser.mjs';
 
@@ -90,7 +91,7 @@ test('players can publish and join anonymously from the home lobby, then ready, 
 
 test('changing a live listing preserves queue time and prevents an already open stale card from pairing',async({browser})=>{
   await localParty(browser,async({a,b,host,guest})=>{
-    await a.locator('.match-hot').click();
+    await openDuoSetup(a);
     await expect(toggle(a)).not.toBeChecked();
     await btn(a,'开始匹配').click();
     await expect(a.locator('.duo-wait')).toBeVisible();

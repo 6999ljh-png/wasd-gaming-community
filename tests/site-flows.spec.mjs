@@ -1,3 +1,4 @@
+import { openDuoSetup } from './match-ui.mjs';
 import {test,expect} from '@playwright/test';
 import {btn,localParty} from './duo-browser.mjs';
 
@@ -59,7 +60,7 @@ test('nickname Enter does not save unfinished profile edits',async({browser})=>{
 
 test('game search cannot carry a hidden selection from random duo into a squad',async({browser})=>{
   await localParty(browser,async({a})=>{
-    await a.locator('.match-hot').click();
+    await openDuoSetup(a);
     const s=a.locator('.duo-setup');
     await s.getByRole('searchbox').fill('双人成行');
     const result=s.locator('.duo-games button');

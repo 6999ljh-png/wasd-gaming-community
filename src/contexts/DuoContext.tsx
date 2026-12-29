@@ -1,14 +1,32 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ChatDraft } from '../hooks/useChatDraft';
 import { useDuo, type Options } from '../hooks/useDuo';
-import { loadOptions } from '../utils/duoPrefs';
+import { guestSelection,lastSelection,loadOptions,rememberPrefs,saveGuest } from '../utils/duoPrefs';
 import { useHub } from './HubContext';
 import { useCommunity } from './CommunityContext';
 
 function useDuoState() {
-  const { user, open, close, go, modal, preferred, l, notify, toast } = useHub();
+  const { page, user, open, close, go, modal, preferred, l, notify, toast } = useHub();
   const { party, squad, refreshParty, openChat, chatWith } = useCommunity();
-  const duo=useDuo(user?.id||'',user?.accessToken||'',close);
+  // AccountCommunity keys this provider by user. Queue state and unsubmitted
+  // selections can follow the player between pages, but not between accounts.
+  const uid=user?.id||'';
+  const [selection,setSelection]=useState(()=>guestSelection()||lastSelection(uid));
+  useEffect(()=>{
+    if(uid){
+      const saved=guestSelection();
+      if(saved)rememberPrefs(uid,saved);
+      saveGuest(null);
+    }
+  },[uid]);
+  function choose(options:Options){
+    setSelection(options);
+    if(uid&&options.game)rememberPrefs(uid,options);
+    else if(!uid&&options.game)saveGuest(options);
+  }
+  const modalRef=useRef(modal);
+  modalRef.current=modal;
+  const duo=useDuo(uid,user?.accessToken||'',()=>{if(modalRef.current==='match')close();});
   const [draft,setDraft]=useState<{peer:string; options:Options}>();
   type Preset=Partial<Pick<Options,'game'|'mode'|'region'>>;
   const [recruitment,setRecruitment]=useState<Preset>();
@@ -20,6 +38,8 @@ function useDuoState() {
   const current=party.current?.ticketId===ended?null:party.current;
   const active=match.status!=='idle'||!!current||!!pending;
   const roomId=match.status==='found'?match.matchId:null;
+  const readyBy=match.status==='found'?match.readyUntil&&Date.parse(match.readyUntil):current?.readyUntil;
+  const needsReady=!!readyBy&&!(match.status==='found'&&match.ready);
   // Drafts live only in this mounted account and room, never in localStorage.
   const drafts=useMemo(()=>({tag:'',message:'',remember:true}),[user?.id,roomId]);
   // Never carry unsent chat into another account, squad or lineup.
@@ -49,12 +69,12 @@ function useDuoState() {
     const accepted=sent&&!outgoing&&current?.privateRoom;
     if(modal==='match')setAcceptedTicket(undefined);
     else if(accepted)setAcceptedTicket(current.ticketId);
-    if(current&&(modal==='match'||accepted)&&match.status==='idle'&&!pending)resume(current.ticketId);
+    if(current&&(page==='home'||modal==='match'||accepted)&&match.status==='idle'&&!pending)resume(current.ticketId);
     if(sent&&!outgoing&&!active&&!modal&&!chatWith&&(!toast||toast===sentMessage)){
       notify(Date.now()>=sent.expires?l('双排邀请已过期','Duo invite expired','雙排邀請已過期'):
         l('邀请已结束，可以继续匹配','Invitation closed. You can match again.','邀請已結束，可以繼續配對'));
     }
-  },[current,modal,match.status,pending,resume,outgoing,active,chatWith,toast,notify,sentMessage,l]);
+  },[current,page,modal,match.status,pending,resume,outgoing,active,chatWith,toast,notify,sentMessage,l]);
 
   // A board choice applies only to the setup opened by that button.
   useEffect(()=>{
@@ -86,7 +106,7 @@ function useDuoState() {
     openChat(null);
     open('invite');
   }
-  return {duo,current,active,squad,recruit,recruitment,invitations,outgoing,invite,showInvites,showMatch,draft,drafts,squadDraft,sentMessage,acceptedTicket,priorityPeer};
+  return {duo,selection,choose,current,active,readyBy,needsReady,squad,recruit,recruitment,invitations,outgoing,invite,showInvites,showMatch,draft,drafts,squadDraft,sentMessage,acceptedTicket,priorityPeer};
 }
 const DuoContext=createContext<ReturnType<typeof useDuoState>|null>(null);
 

@@ -34,14 +34,25 @@ export function InviteButton({friend}:{friend:Friend}){
     onClick={()=>invite(friend.id)}>{pending?<Clock3 size={18}/>:<Gamepad2 size={20}/>}</button>;
 }
 
-function Clock({until}:{until:number}){
+export function Clock({until,since}:{until?:number;since?:number}){
   const [now,setNow]=useState(Date.now);
   useEffect(()=>{
     const timer=window.setInterval(()=>setNow(Date.now()),1000);
     return ()=>window.clearInterval(timer);
   },[]);
-  const n=Math.max(0,Math.ceil((until-now)/1000));
-  return <time className="party-clock"><Clock3 size={13}/>{Math.floor(n/60)}:{String(n%60).padStart(2,'0')}</time>;
+  const n=Math.max(0,since!==undefined?Math.floor((now-since)/1000):Math.ceil(((until??now)-now)/1000));
+  return <time className="party-clock" role="timer"><Clock3 size={13}/>{String(Math.floor(n/60)).padStart(since===undefined?1:2,'0')}:{String(n%60).padStart(2,'0')}</time>;
+}
+
+// Keep the current task and its focus intact while a match is waiting.
+export function DuoReminder(){
+  const {needsReady,readyBy}=useTeam();
+  const {l,t}=useLanguage();
+  if(!needsReady||!readyBy)return null;
+  return <div className="duo-reminder">
+    <span role="alert"><Zap size={15} fill="currentColor"/>{t('match.found')} {l('关闭后可进房','Close to join','關閉後可進房')}</span>
+    <Clock until={readyBy}/>
+  </div>;
 }
 
 export function Voice({mic,onChange}:{mic:boolean;onChange:(value:boolean)=>void}){
@@ -235,10 +246,10 @@ export function PartyInbox() {
 // An unobtrusive return path for ongoing rooms and waiting invitations.
 // Updates never replace another open sheet or expose a private message.
 export function PartyDock(){
-  const {modal,user,notify}=useHub();
+  const {modal,page,user,notify}=useHub();
   const {chatWith}=useCommunity();
   const {t,l}=useLanguage();
-  const {duo,current,invitations,acceptedTicket,showMatch,showInvites}=useTeam();
+  const {duo,current,invitations,acceptedTicket,showMatch,showInvites,readyBy}=useTeam();
   const {match,notice}=duo;
   const incoming=invitations.filter(i=>!i.outgoing);
   const first=incoming[0]||invitations[0];
@@ -248,32 +259,33 @@ export function PartyDock(){
   const seen=useRef<string>();
   const prior=useRef(notice);
   useEffect(()=>{
-    if(modal==='match')seen.current=last;
-    if(notice==='duo.ended'&&!modal&&prior.current!==notice)notify(t('duo.ended'));
+    if(modal==='match'||(page==='home'&&!modal&&!chatWith))seen.current=last;
+    if(notice==='duo.ended'&&!modal&&page!=='home'&&prior.current!==notice)notify(t('duo.ended'));
     prior.current=notice;
-  },[last,modal,notice,notify,t]);
-  if(modal||chatWith||!user||(!first&&!ongoing))return null;
+  },[last,modal,page,chatWith,notice,notify,t]);
+  if(modal||chatWith||!user||(!first&&!ongoing)||(page==='home'&&ongoing))return null;
   const hasMessage=!!last&&last!==seen.current;
-  const paired=room||current?.paired;
+  const paired=!!room||current?.paired;
   let title:string;
   if(!ongoing)title=first.outgoing?l('等待 ','Waiting for ','等待 ')+first.name:first.name+l(' 邀你双排',' invited you',' 邀你雙排');
   else if(hasMessage)title=l('队伍有新消息','New team message','隊伍有新訊息');
   else if(ongoing.ticketId===acceptedTicket)title=l('好友已接受邀请','Invite accepted','好友已接受邀請');
-  else if(room)title=room.opponent.name;
+  else if(room)title=room.privateRoom?room.opponent.name:t('match.found');
   else if(current?.privateRoom)title=l('好友房间已就绪','Room ready','好友房間已就緒');
   else title=t(paired?'match.found':'match.searching');
   const data=ongoing||first;
-  const deadline=room?(room.readyUntil?Date.parse(room.readyUntil):null):current?.readyUntil;
+  const started=match.status==='searching'?Date.parse(match.startedAt):current?.startedAt;
   const action=ongoing?(paired?l('进入房间','Join room','進入房間'):l('查看匹配','View search','查看配對')):
     first.outgoing?l('查看','View','查看'):l('查看邀请','Review','查看邀請');
-  return <aside className="party-dock" aria-label={l('双排动态','Duo updates','雙排動態')}>
+  return <aside className={'party-dock'+(paired?' is-paired':'')} aria-label={l('双排动态','Duo updates','雙排動態')}>
     <button type="button" onClick={()=>ongoing?showMatch(ongoing.ticketId):showInvites(first.peer)}>
       <GameIcon game={gameFor(data.game)!}/>
       <span className="party-brief">
         <strong role="status">{title}</strong>
-        <small>{t('duo.game.'+data.game)} · {t('duo.'+data.mode)}</small>
+        <small>{t('duo.game.'+data.game)} · {room&&!room.privateRoom?room.opponent.name:t('duo.'+data.mode)}</small>
       </span>
-      {ongoing?deadline&&<Clock until={deadline}/>:invitations.length>1?
+      {/* A new deadline starts from the current instant, not the previous search tick. */}
+      {ongoing?(readyBy?<Clock key="ready" until={readyBy}/>:!paired&&started!==undefined?<Clock key="search" since={started}/>:null):invitations.length>1?
         <b className="party-count">{invitations.length}</b>:<Clock until={first.expires}/>}
       <span className="party-open">{action}<ArrowRight size={15}/></span>
     </button>

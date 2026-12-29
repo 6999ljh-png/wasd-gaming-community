@@ -17,7 +17,7 @@ export function useDuoLabels(){
   return {l,skills,names,focus,speech};
 }
 
-export function MatchOptions({value,onChange}:{value:Options;onChange:(changes:Partial<Options>)=>void}){
+export function MatchOptions({value,onChange,advanced=false}:{value:Options;onChange:(changes:Partial<Options>)=>void;advanced?:boolean}){
   const {l,skills,names,focus,speech}=useDuoLabels();
   return <div className="duo-preferences">
     <label className="voice-check">
@@ -25,12 +25,12 @@ export function MatchOptions({value,onChange}:{value:Options;onChange:(changes:P
       {value.mic?l('只匹配能开麦的队友','Only match with voice chat','只配對能開麥的隊友'):
         l('只匹配不开麦的队友','Only match without voice chat','只配對不開麥的隊友')}
     </label>
-    <div className="duo-choices">
-      <label><span><Globe2 size={15}/>{l('游戏区服','Server','遊戲區服')}</span>
+    <div className={advanced?"duo-choices skill-only":"duo-choices"}>
+      {!advanced&&<label><span><Globe2 size={15}/>{l('游戏区服','Server','遊戲區服')}</span>
         <select value={value.region} aria-label={l('游戏区服','Server','遊戲區服')} onChange={e=>onChange({region:e.target.value as Region})}>
           {regions.map(k=><option key={k} value={k}>{names[k]}</option>)}
         </select><ChevronDown size={15}/>
-      </label>
+      </label>}
       <label><span><ChartNoAxesColumn size={15}/>{l('我的熟练度','My skill','我的熟練度')}</span>
         <select value={value.skill} aria-label={l('我的熟练度','My skill','我的熟練度')} onChange={e=>onChange({skill:+e.target.value})}>
           {skills.map((s,i)=><option key={s} value={i}>{s}</option>)}

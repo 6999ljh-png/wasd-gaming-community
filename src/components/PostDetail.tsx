@@ -16,7 +16,7 @@ import { Blank, Sheet, Spinner, Copy, Back } from './Surface';
 import { PostByline, PostActions, Mention } from './PostFeed';
 import { ReportButton } from './SafetyActions';
 import { QuickReactions } from './QuickReactions';
-import { Rail } from './HomePage';
+import { Rail } from './CommunityRail';
 
 function hostOf(url:string){
   try{return new URL(url).hostname;}catch{return '';}

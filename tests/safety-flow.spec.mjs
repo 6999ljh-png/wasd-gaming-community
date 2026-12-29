@@ -1,3 +1,4 @@
+import { openDuoSetup } from './match-ui.mjs';
 import { test, expect } from '@playwright/test';
 import { bindings } from './site-db.mjs';
 import { visitor, root, uuid } from './visitor.mjs';
@@ -229,7 +230,8 @@ test('a posting challenge preserves the draft and publishes exactly once after c
   const env=bindings(),a=await visitor(env).signup('北方');
   await attach(page,env,a,'home');
   await localWidget(page,env,async completed=>{
-    await page.locator('button.publish').click();
+    await page.locator('.menu-toggle').click();
+    await btn(page,'发帖').click();
     const form=page.locator('.write-sheet');
     await form.getByPlaceholder('给帖子起个标题').fill('挑战示例');
     await form.locator('textarea').fill('保留正在编写的内容');
@@ -250,7 +252,7 @@ test('a posting challenge preserves the draft and publishes exactly once after c
 test('the phone remembers preferences per game and matches a compatible partner',async({page})=>{
   const env=bindings(),a=await visitor(env).signup('冬青'),b=await visitor(env).signup('暮色');
   await attach(page,env,a,'home');
-  await page.locator('.match-hot').click();
+  await openDuoSetup(page);
   const dialog=page.getByRole('dialog');
   await buttonForGame('CS2');
   async function buttonForGame(name){await dialog.locator('.duo-games button').filter({hasText:name}).click();}
@@ -334,7 +336,7 @@ test('live refresh, service switch and polling after a lost connection',async({p
 test('a duo link carries only game and mode, preferences stay with their account on shared phones',async({page})=>{
   const env=bindings(),a=await visitor(env).signup('冬青'),b=await visitor(env).signup('暮色');
   await attach(page,env,a,'home');
-  await page.locator('.match-hot').click();
+  await openDuoSetup(page);
   const dialog=page.getByRole('dialog');
   await dialog.locator('.duo-games button').filter({hasText:'CS2'}).click();
   await dialog.getByLabel('游戏区服').selectOption('eu');
@@ -352,7 +354,7 @@ test('a duo link carries only game and mode, preferences stay with their account
   await page.goto('about:blank');
   await page.unrouteAll({behavior:'wait'});
   await attach(page,env,a,'home');
-  await page.locator('.match-hot').click();
+  await openDuoSetup(page);
   await expect(dialog.locator('.duo-games [aria-pressed=true]')).toContainText('CS2');
   await expect(dialog.locator('.duo-modes [aria-pressed=true]')).toHaveText('休闲娱乐');
   await expect(dialog.getByLabel('游戏区服')).toHaveValue('eu');
