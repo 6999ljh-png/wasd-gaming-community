@@ -1,0 +1,85 @@
+/* Discussions stay separate from the publisher link and the post editor. */
+
+.hub-sheet.news-thread {--pad:22px;padding:0;isolation:isolate;display:flex;flex-direction:column;
+  width:min(550px,100vw - 28px);height:min(84dvh,780px);overflow:hidden}
+.news-thread>header {padding:var(--pad) var(--pad) 15px;margin:0;flex:none}
+.news-thread>header .tool {width:44px;height:44px;margin-block:-6px}
+.news-thread-scroll {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0 var(--pad) 10px}
+.news-thread-scroll>.animate-spin {display:block;margin:60px auto}
+.news-context {border-radius:16px;background:linear-gradient(115deg,#292043,#493465);color:#faf9ff;padding:12px 16px 14px}
+.news-context>div,.news-ballot>div,.news-ballot footer,.news-choices span,.news-responses,.news-reply-actions,
+.news-compose form>div,.news-cancel,.news-who,.news-reply-actions button,.news-earlier {display:flex;align-items:center;gap:8px;min-width:0}
+.news-context .game-icon {width:30px;height:30px;flex:none;border-radius:8px}
+.news-context>div>b {font-size:15px;line-height:1.4;font-weight:650;min-width:0;overflow-wrap:anywhere}
+.news-context .news-match {margin-left:auto;color:white;font-size:13px;flex-shrink:0;max-width:55%}
+.news-context a {display:block;font-size:17px;font-weight:640;text-decoration:none;color:white;
+  overflow-wrap:anywhere;margin:9px 0;line-height:1.5}
+.news-context>small {display:block;color:#d8d2e9;margin:-3px 0 10px;font-size:12px}
+.news-context a svg {display:inline-block;color:#d3c7ff;vertical-align:middle}
+.news-context a:hover {text-decoration:underline}
+.news-thread .news-context p {border-top:1px solid #ffffff29;padding-top:10px;color:#e8e2ff;font-size:14px}
+.news-ballot {padding:18px 0 6px;border-bottom:1px solid var(--line)}
+.news-ballot>div>svg {color:var(--primary)}
+.news-thread h3 {font-size:15px;line-height:1.5;font-weight:630}
+.news-choices {margin-top:12px}
+.news-choices button {position:relative;flex:1;display:grid;align-content:center;min-width:0;gap:3px;
+  border:1px solid var(--edge);background:var(--raised);color:var(--ink);min-height:48px;padding:12px 4px;border-radius:12px}
+.news-choices button:hover:not(:disabled),.news-choices button[aria-pressed=true] {color:var(--primary);
+  border-color:var(--primary);background:var(--tint)}
+.news-choices span {font-size:14px;gap:3px;justify-content:center;font-weight:580}
+.news-choices small,.news-ballot footer,.news-who time {font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.news-choices progress {height:4px;border:0;width:85%;border-radius:4px;justify-self:center;appearance:none;
+  overflow:hidden;background:var(--edge);color:var(--primary);margin-top:5px}
+.news-choices progress::-webkit-progress-bar {background:var(--edge)}
+.news-choices progress::-webkit-progress-value {background:var(--primary)}
+.news-choices progress::-moz-progress-bar {background:var(--primary)}
+.news-ballot footer {justify-content:space-between;min-height:40px}
+.news-ballot footer button {font-size:13px;min-height:42px}
+.news-responses {justify-content:space-between;padding-top:6px}
+.news-responses h3 {margin-right:auto}
+.news-responses .field {flex:1;min-width:64px}
+.news-responses h3 span {color:var(--muted);font-weight:500;font-size:14px;margin-left:4px}
+.news-responses button {height:44px;width:44px}
+.news-thread .news-first {padding:6px 0 14px}
+.news-response {display:grid;grid-template-columns:32px minmax(0,1fr);gap:11px;padding-top:10px}
+.news-response+.news-response {border-top:1px solid var(--line)}
+.news-who b {font-size:14px;font-weight:620;overflow-wrap:anywhere}
+.news-who time {flex:none}
+.news-response blockquote {border-left:2px solid var(--primary);padding:6px 10px;margin-top:7px;
+  font-size:13px;line-height:1.5;white-space:pre-wrap;color:var(--muted);background:var(--raised);overflow-wrap:anywhere}
+.news-thread .news-response p {color:var(--body);white-space:pre-wrap;font-size:15px;margin-top:6px}
+.news-reply-actions button,.news-cancel,.news-earlier {min-height:42px;font-size:13px;gap:5px;color:var(--muted)}
+.news-reply-actions button {justify-content:center;min-width:42px}
+.news-reply-actions button:last-child {margin-left:auto}
+.news-reply-actions button:hover,.news-cancel,.news-earlier {color:var(--primary)}
+.news-reply-actions .danger-text {color:var(--red)}
+.news-earlier {width:100%;justify-content:center}
+.news-compose,.news-thread>.form-error {flex:none;padding:12px var(--pad);border-top:1px solid var(--line)}
+.news-thread>.form-error {margin:0;max-height:26vh;overflow:auto}
+.news-cancel {margin-top:-6px}
+.news-compose form>div {gap:10px}
+.news-compose textarea.field {flex:1;min-width:0;min-height:52px;max-height:16dvh;resize:vertical;padding:10px 12px;line-height:1.45;font-size:15px}
+.news-compose small {color:var(--muted);font-size:12px}
+.news-compose .btn {min-height:46px}
+.news-compose>.btn {width:100%}
+@media(max-width:640px){
+  .hub-sheet.news-thread {--pad:16px;width:100%;max-width:100%;top:auto;bottom:0;translate:-50% 0;
+    height:calc(100dvh - 26px - env(safe-area-inset-top));border-radius:22px 22px 0 0}
+  .news-compose {padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+  .news-compose textarea.field {font-size:16px}
+  .news-context {padding:10px 12px 12px}
+  .news-context a {font-size:16px}
+  .news-choices {gap:6px}
+  .news-choices span {font-size:13px}
+  .news-ballot footer {font-size:12px}
+}
+@media(max-width:360px){
+  .hub-sheet.news-thread {--pad:12px}
+  .news-choices small {font-size:11px}
+  .news-choices span {font-size:12px}
+}
+@media(max-height:460px){
+  .news-thread>header {padding-block:9px}
+  .news-thread .news-compose {padding-block:6px}
+  .news-compose textarea.field {height:50px}
+}

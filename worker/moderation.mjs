@@ -9,7 +9,7 @@ import { signal } from './live.mjs';
 import { body,clean,first,id,isId,member,rate,requireThat,rows,run,stmt } from './db.mjs';
 import { passwordProof } from './sessions.mjs';
 import { collectImages,deletePost } from './images.mjs';
-import { evict } from './social.mjs';
+import { evict,visibleTo } from './social.mjs';
 
 const hour=3600000;
 const owner=`SELECT l.id FROM account_links l JOIN moderation_owners o ON o.subject=l.subject
@@ -33,7 +33,10 @@ async function evidenceFor(db,uid,kind,target,room) {
     case 'player':return first(db,"SELECT id AS subject,name||' · '||bio AS evidence FROM players WHERE id=?",target);
     case 'post':return first(db,`SELECT author AS subject,title||char(10)||content||char(10)||video||CASE WHEN poll<>'' THEN char(10)||poll ELSE '' END AS evidence,
       CASE WHEN video LIKE '/media/%.mp4' THEN json_insert(images,'$[#]',video) ELSE images END AS attachments FROM posts WHERE id=?`,target);
-    case 'comment':return first(db,`SELECT author AS subject,content AS evidence,post AS context,
+    case 'comment':
+      if(target.startsWith('news:'))return first(db,`SELECT r.author AS subject,r.content AS evidence,r.topic AS context
+        FROM news_replies r WHERE r.id=? AND ${visibleTo('r.author')}`,target,uid,uid);
+      return first(db,`SELECT author AS subject,content AS evidence,post AS context,
       CASE WHEN image<>'' THEN json_array(image) ELSE '[]' END AS attachments FROM comments WHERE id=?`,target);
     case 'event':return first(db,`SELECT host AS subject,title||char(10)||description AS evidence FROM events WHERE id=?`,target);
     case 'dm': {
@@ -108,11 +111,13 @@ const removable=new Set(['post','comment','event','dm','room']);
 function removeItem(db,{kind,target,subject,context,reporter}) {
   switch(kind) {
     case 'post':return deletePost(db,target,subject);
-    case 'comment':return [
-      stmt(db,`DELETE FROM notices WHERE kind='comment' AND comment_id IS NULL AND actor=? AND target=? AND
-        body=(SELECT substr(content,1,100) FROM comments WHERE id=? AND author=?)`,subject,context,target,subject),
-      stmt(db,'DELETE FROM comments WHERE id=? AND author=?',target,subject)
-    ];
+    case 'comment':
+      if(target.startsWith('news:'))return [stmt(db,'DELETE FROM news_replies WHERE id=? AND author=? AND topic=?',target,subject,context)];
+      return [
+        stmt(db,`DELETE FROM notices WHERE kind='comment' AND comment_id IS NULL AND actor=? AND target=? AND
+          body=(SELECT substr(content,1,100) FROM comments WHERE id=? AND author=?)`,subject,context,target,subject),
+        stmt(db,'DELETE FROM comments WHERE id=? AND author=?',target,subject)
+      ];
     case 'event':return [
       stmt(db,'DELETE FROM notices WHERE target=?',target),
       stmt(db,'DELETE FROM events WHERE id=? AND host=?',target,subject)

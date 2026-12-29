@@ -6,7 +6,9 @@ import {gameFor,gameTitle} from '../utils/games';
 import {Panel,Spinner} from './Surface';
 
 type Totals=Record<'shown'|'open'|'like'|'save'|'share'|'comment'|'hide'|'less'|'match'|'news'|'readNews'|'quick'|'attempts'|'matched'|'ready',number>;
-type Report={days:number;start:number;now:number;actual:{posts:number;comments:number;authors:number};
+type NewsTotals=Record<'news'|'readNews'|'newsDiscuss'|'newsMatch'|'newsFold'|'newsExpand'|'newsPlan'|'newsRecruit'|'votes'|'replies'|'attempts'|'matched'|'ready',number>;
+type NewsStats={total:NewsTotals;layouts:Record<string,NewsTotals>;games:Record<string,NewsTotals>};
+type Report={days:number;start:number;now:number;news?:NewsStats;actual:{posts:number;comments:number;authors:number};
   push?:Record<'devices'|'accepted'|'failed'|'retired'|'skipped',number>;
   cache:{feeds:number;channels:{game:string;automatic:boolean;refreshed:number;status:string;retry:number}[]};total:Totals;bySource:Record<string,Totals>;games:(Totals&{game:string})[]};
 const rate=(count:number,total:number)=>total?+(100*count/total).toFixed(1)+'%':'—';
@@ -86,6 +88,7 @@ export function CommunityMetrics({updated,lock}:{updated:number;lock:()=>void}){
       <p className="metric-steps">{(['match','attempts','matched','ready'] as const).map(k=><span key={k}>{labels[k]} <strong>{s[k]}</strong></span>)}</p>
       <p>{l('全站发帖与评论按现存记录统计。曝光需可见满 1 秒。互动是开启个性化的会员端汇总，可能漏计。入队、配对、准备按服务器匹配票据计数。','Site totals count existing posts and replies. Impressions require one visible second. Member activity is sampled with personalization on and may be incomplete. Queue outcomes count server tickets.','全站發文與留言按現存記錄統計。曝光需可見滿 1 秒。互動是開啟個人化的會員端彙總，可能漏計。排隊、配對、準備按伺服器配對票據計數。')}</p>
       {breakdown(false)}{breakdown(true)}
+      {data.news&&<NewsMetrics data={data.news}/>}
       {data.push&&<details>
         <summary>{l('好友动态系统推送','Friend story push','好友動態系統推播')}</summary>
         <p className="metric-steps">
@@ -121,4 +124,47 @@ export function CommunityMetrics({updated,lock}:{updated:number;lock:()=>void}){
       <p>{l('统计起点','From','統計起點')} {new Date(data.start).toLocaleString(language)}</p>
     </>}
   </Panel>;
+}
+
+function NewsMetrics({data}:{data:NewsStats}){
+  const {l,language}=useHub();
+  const names:Record<string,string>={
+    lead:l('头条','Lead','頭條'),brief:l('简讯','Brief','簡訊'),compact:l('精简卡片','Compact','精簡卡片'),
+    expanded:l('展开后','Expanded','展開後'),all:l('资讯窗口','News browser','資訊視窗'),rail:l('电脑组队栏','Team sidebar','電腦組隊欄')
+  };
+  const labels:Record<keyof NewsTotals,string>={
+    news:l('资讯曝光','Impressions','資訊曝光'),readNews:l('官方原文','Source clicks','官方原文'),
+    newsDiscuss:l('打开讨论','Opened discussion','開啟討論'),replies:l('留言','Replies','留言'),votes:l('投票','Votes','投票'),
+    newsMatch:l('匹配点击','Match clicks','配對點擊'),attempts:l('实际入队','Queued','實際排隊'),
+    matched:l('配到队友','Matched','配到隊友'),ready:l('双方准备','Both ready','雙方準備'),
+    newsRecruit:l('查看招募','Recruitment clicks','檢視招募'),newsPlan:l('预约点击','Schedule clicks','預約點擊'),
+    newsFold:l('摘要曝光','Summary views','摘要曝光'),newsExpand:l('展开摘要','Expansions','展開摘要')
+  };
+  const format=(key:string)=>{
+    const game=gameFor(key);
+    return game?gameTitle(game,language):names[key]||key;
+  };
+  const s=data.total;
+  function table(layout:boolean){
+    const keys=(Object.keys(labels) as (keyof NewsTotals)[]).filter(k=>!layout||!['replies','votes','newsFold','newsExpand'].includes(k));
+    const rows=layout?Object.keys(names).filter(k=>data.layouts[k]).map(k=>[k,data.layouts[k]] as const):
+      Object.entries(data.games).sort(([,a],[,b])=>b.attempts-a.attempts||b.news-a.news);
+    if(!rows.length)return null;
+    return <div className="metric-scroll"><table>
+      <thead><tr><th>{layout?l('快讯位置','Placement','快訊位置'):l('游戏','Game','遊戲')}</th>
+        {keys.map(k=><th key={k}>{labels[k]}</th>)}</tr></thead>
+      <tbody>{rows.map(([key,row])=><tr key={key}><th scope="row">{format(key)}</th>
+        {keys.map(k=><td key={k}>{row[k]}</td>)}</tr>)}</tbody>
+    </table></div>;
+  }
+  return <details className="news-metrics">
+    <summary>{l('快讯互动与匹配','News engagement and matches','快訊互動與配對')}</summary>
+    <p className="metric-steps">{(Object.keys(labels) as (keyof NewsTotals)[]).map(k=><span key={k}>{labels[k]} <strong>{s[k]}</strong></span>)}</p>
+    <p>{l('同款入队匹配率','Match rate per ticket','同款排隊配對率')} <b>{rate(s.matched,s.attempts)}</b>
+      {' · '}{l('配对后双方准备率','Both ready per match','配對後雙方準備率')} <b>{rate(s.ready,s.matched)}</b></p>
+    {table(true)}{table(false)}
+    <p>{l('曝光和点击来自开启个性化的会员，摘要单独计数。投票和留言按参与时开启个性化、统计期内新增且仍保留的记录计算。匹配只统计从快讯或同款组队栏确认的同款单游戏票据，已包含在社区匹配合计中。',
+      'Views and clicks are sampled from opted-in members. Summary views are separate. Votes and replies count retained, opted-in contributions created in this period. Confirmed single-game tickets for that same game from news or the sidebar also count in community totals.',
+      '曝光和點擊來自開啟個人化的會員，摘要單獨計數。投票和留言統計參與時開啟個人化、期間內新增且仍保留的紀錄。配對只計入從快訊或同款組隊欄確認的同款單遊戲票券，已含在社群總計。')}</p>
+  </details>;
 }

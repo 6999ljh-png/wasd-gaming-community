@@ -1,9 +1,10 @@
 import {createContext,useContext,useEffect,useMemo,useRef,type RefObject} from 'react';
 import {useHub} from '../contexts/HubContext';
 
-type Action='shown'|'open'|'like'|'save'|'comment'|'share'|'hide'|'less'|'match'|'news'|'readNews'|'quick';
+export type NewsLayout='lead'|'brief'|'compact'|'expanded'|'all'|'rail';
+type Action='shown'|'open'|'like'|'save'|'comment'|'share'|'hide'|'less'|'match'|'news'|'readNews'|'quick'|'newsDiscuss'|'newsMatch'|'newsFold'|'newsExpand'|'newsPlan'|'newsRecruit';
 type Source='recommended'|'following'|'all';
-export type RecordAction=(action:Action,game?:string,revision?:number)=>void;
+export type RecordAction=(action:Action,game?:string,revision?:number,layout?:NewsLayout|'summary')=>void;
 export const TimelineStats=createContext<RecordAction|undefined>(undefined);
 
 export function useCommunityStats(active:boolean,source:Source){
@@ -24,10 +25,10 @@ export function useCommunityStats(active:boolean,source:Source){
       const events=queue.splice(0,32);
       void api('/forum/counts',{owner,revision:guard,events}).catch(()=>{});
     }
-    const record:RecordAction=(action,game='',acceptedRevision)=>{
+    const record:RecordAction=(action,game='',acceptedRevision,layout)=>{
       if(closed||revision.current===undefined)return;
       guard=acceptedRevision??revision.current;
-      queue.push([source==='all'?'latest':source,game,action]);
+      queue.push([source==='all'?'latest':source,game,action,...(layout?[layout]:[])]);
       if(queue.length>=32)send();
       else if(!timer)timer=window.setTimeout(send,2200);
     };
@@ -44,14 +45,14 @@ export function useCommunityStats(active:boolean,source:Source){
 
 // Count a card once per mount, after a full second of real visibility.
 // A fast swipe, background tab or covered timeline isn't an impression.
-export function useVisibleItem(ref:RefObject<HTMLElement>,kind:'news'|'shown',game?:string,inSheet=false){
+export function useVisibleItem(ref:RefObject<HTMLElement>,kind:'news'|'shown'|'newsFold',game?:string,layout?:NewsLayout|'summary'){
   const record=useContext(TimelineStats);
   useEffect(()=>{
     const el=ref.current;
     if(!el||!record||!('IntersectionObserver' in window))return;
-    let timer=0,seen=false;
+    let timer=0,seen=false,inView=false;
     function visible(){
-      if(document.hidden||!el||seen||!inSheet&&document.querySelector('[role=dialog]'))return false;
+      if(!inView||document.hidden||!el||seen||layout!=='all'&&document.querySelector('[role=dialog]'))return false;
       const r=el.getBoundingClientRect();
       const top=Math.max(0,r.top),bottom=Math.min(r.bottom,innerHeight);
       return bottom-top>=Math.min(100,r.height*.6)&&el.contains(document.elementFromPoint((r.left+r.right)/2,(top+bottom)/2));
@@ -59,13 +60,28 @@ export function useVisibleItem(ref:RefObject<HTMLElement>,kind:'news'|'shown',ga
     function check(){
       window.clearTimeout(timer);
       if(visible())timer=window.setTimeout(()=>{
-        if(visible()){seen=true;record?.(kind,game);observer.disconnect();}
+        if(visible()){stop();record?.(kind,game,undefined,layout);}
       },1000);
     }
-    const observer=new IntersectionObserver(check,{threshold:[0,.15,.4,.6,.9]});
+    // A Radix portal can cover or reveal a stationary card without changing
+    // its intersection. Watch only direct body changes while it is on screen.
+    const portals=new MutationObserver(check);
+    const observer=new IntersectionObserver(entries=>{
+      if(seen)return;
+      inView=entries[entries.length-1].isIntersecting;
+      if(inView)portals.observe(document.body,{childList:true});
+      else portals.disconnect();
+      check();
+    },{threshold:[0,.15,.4,.6,.9]});
+    function stop(){
+      seen=true;
+      observer.disconnect();portals.disconnect();
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange',check);
+    }
     observer.observe(el);
     document.addEventListener('visibilitychange',check);
-    return ()=>{seen=true;observer.disconnect();window.clearTimeout(timer);document.removeEventListener('visibilitychange',check);};
-  },[record,game,kind,ref,inSheet]);
+    return stop;
+  },[record,game,kind,ref,layout]);
   return record;
 }

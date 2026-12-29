@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type {NewsLayout} from './useCommunityStats';
 import { useCommunity } from '../contexts/CommunityContext';
 import { useUser } from '../contexts/UserContext';
 import { communityApi, CommunityError } from '../utils/communityApi';
@@ -177,7 +178,7 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
     sync();
   },[ended,userId,sync]);
 
-  function join(options: Options, listed = false, community = false) {
+  function join(options: Options, listed = false, community = false,news?:NewsLayout) {
     if (ticket.current || closing.current) return;
     const ticketId = crypto.randomUUID();
     ticket.current = ticketId;
@@ -187,7 +188,8 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
     setNotice('');
     void enqueue(async () => {
       try {
-        receive(await communityApi<Match>(token, '/match/join', { ...options, ticketId, listed, ...(community?{community}:{}) }));
+        receive(await communityApi<Match>(token, '/match/join', { ...options, ticketId, listed, ...(community?{community}:{}),
+          ...(news&&community?{news,newsGame:options.game}:{}) }));
       } catch (err) {
         if (closing.current) return;
         if (err instanceof CommunityError) {

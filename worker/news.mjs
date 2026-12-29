@@ -1,4 +1,5 @@
-import {first,games,requireThat,rows,run} from './db.mjs';
+import {discussionCounts,mountNewsDiscussion,myDiscussions} from './news-discussion.mjs';
+import {first,games,member,requireThat,rows,run} from './db.mjs';
 import {interestProfile} from './feed-interest.mjs';
 import {honorArticles,newerHonorArticles} from './game-announcements.mjs';
 import {headlines,newsCacheKey,publishers} from './official-sources.mjs';
@@ -45,7 +46,7 @@ export async function refreshNews(db,game,now,request=fetch){
   if(!feed)return;
   const key=newsCacheKey(game),lease=now+600000;
   const reserved=await first(db,`INSERT INTO news_cache(game,retry,outcome) VALUES(?,?,'pending')
-    ON CONFLICT(game) DO UPDATE SET retry=excluded.retry,outcome='pending' WHERE retry<=? RETURNING items`,key,lease,now);
+    ON CONFLICT(game) DO UPDATE SET retry=excluded.retry,outcome='pending' WHERE retry<=? RETURNING items,history`,key,lease,now);
   if(!reserved)return;
   const controller=new AbortController();
   const json=game==='genshin'||game==='spatula';
@@ -101,9 +102,20 @@ export async function refreshNews(db,game,now,request=fetch){
   }finally{clearTimeout(timer);}
   // Do not log upstream response bodies or exceptions. Both updates must
   // still own this lease, including a late failure after the next refresh.
-  if(items.length)await run(db,`UPDATE news_cache SET items=?,refreshed=?,retry=?,outcome='ok'
-    WHERE game=? AND retry=?`,JSON.stringify(items),now,now+3*hour,key,lease);
-  else await run(db,'UPDATE news_cache SET outcome=?,retry=? WHERE game=? AND retry=?',outcome,retry,key,lease);
+  if(items.length){
+    // A shared link can outlive the current five headlines before anyone
+    // posts a reply. Keep the last 25 displaced articles per game, newest
+    // displacement first. Never add them to the ranked feed or directory.
+    const seen=new Set(items.map(item=>item.url)),history=[];
+    for(const item of [...JSON.parse(reserved.items),...JSON.parse(reserved.history)]){
+      if(seen.has(item.url))continue;
+      seen.add(item.url);
+      history.push(item);
+      if(history.length===25)break;
+    }
+    await run(db,`UPDATE news_cache SET items=?,history=?,refreshed=?,retry=?,outcome='ok'
+      WHERE game=? AND retry=?`,JSON.stringify(items),JSON.stringify(history),now,now+3*hour,key,lease);
+  }else await run(db,'UPDATE news_cache SET outcome=?,retry=? WHERE game=? AND retry=?',outcome,retry,key,lease);
 }
 
 // Compare the latest article of each game. An interest point buys six
@@ -151,9 +163,14 @@ export function refreshPlan(cache,visible,now){
 }
 
 export function mountNews(app){
+  mountNewsDiscussion(app);
   app.get('/forum/news',async c=>{
-    const uid=c.get('user'),db=c.env.DB,game=c.req.query('game')||'',now=Date.now();
+    const uid=c.get('user')||'',db=c.env.DB,game=c.req.query('game')||'',now=Date.now();
     const view=c.req.query('view')||'';
+    if(view==='mine'&&!game){
+      const joined=await myDiscussions(db,member(c));
+      return c.json({directory,...joined,asOf:now,personalized:false});
+    }
     requireThat((!view||view==='all'&&!game)&&(!game||games.includes(game)));
     const shelf=!game&&!view;
     const profile=uid&&shelf?await interestProfile(db,uid,now):null;
@@ -169,6 +186,9 @@ export function mountNews(app){
         items:items.filter(a=>a.published<=now).sort((a,b)=>b.published-a.published).slice(0,5)};
     }).sort((a,b)=>(b.items[0]?.published||0)-(a.items[0]?.published||0));
     const channels=shelf?newsPicks(available,profile,now):available;
+    // Keep official metadata intact. Older clients can ignore the parallel
+    // lookup, and a viewer's block-filtered counts never enter news_cache.
+    const discussions=await discussionCounts(db,channels,uid);
     // Keep the response independent of publisher latency. Old releases
     // can still use the original recommendation and single-game routes.
     let ctx;
@@ -176,6 +196,6 @@ export function mountNews(app){
     const plan=refreshPlan(cache,channels,now);
     if(ctx)for(const key of plan.games)ctx.waitUntil(refreshNews(db,key,now).catch(()=>{}));
     const personalized=!!profile?.state.enabled&&channels.some(row=>profile.state.interests.some(i=>i.game===row.game));
-    return c.json({directory,channels,asOf:now,updating:!!ctx&&plan.updating,nextCheckMs:plan.nextCheckMs,personalized});
+    return c.json({directory,channels,discussions,asOf:now,updating:!!ctx&&plan.updating,nextCheckMs:plan.nextCheckMs,personalized});
   });
 }

@@ -42,10 +42,10 @@ async function seed(db) {
 }
 
 let total=0;
-async function request(p,path,body){
+async function request(p,path,body,method=body?'POST':'GET'){
   const headers={origin:site,cookie:'__Host-wasd='+p.raw,'content-type':'application/json'};
   // dispatchFetch routes the WebAuthn origin to the in-memory workerd instance.
-  const res=await mf.dispatchFetch(site+'/api/1'+path,{headers,method:body?'POST':'GET',
+  const res=await mf.dispatchFetch(site+'/api/1'+path,{headers,method,
     body:body?JSON.stringify(body):undefined});
   const data=await res.json();
   assert.equal(res.status,200,path.split('?')[0]);
@@ -172,6 +172,22 @@ try {
   assert.ok([...publisherRequests.values()].every(count=>count===1));
   assert.equal((await db.prepare("SELECT sum(amount) AS n FROM community_counts WHERE action='shown'").first()).n,2*players.length);
   assert.equal((await db.prepare("SELECT sum(amount) AS n FROM community_counts WHERE action='open'").first()).n,players.length);
+  // Concurrent first contributions to the same announcement must not
+  // create duplicate topics, votes, comments or phantom community posts.
+  const news=await request(players[0],'/forum/news?game=cs2');
+  const thread='/forum/news/cs2/'+news.discussions[news.channels[0].items[0].url].topic;
+  await measure('newsDiscussion',players,async(p,i)=>{
+    await request(p,thread+'/vote',{owner:p.id,choice:i%3},'PUT');
+    const input={owner:p.id,content:'测试留言 '+i,client:id()};
+    const posted=await request(p,thread+'/replies',input);
+    if(i%8===0)assert.equal((await request(p,thread+'/replies',input)).id,posted.id);
+  });
+  const discussion=await request(players[0],thread);
+  assert.equal(discussion.total,players.length);
+  assert.equal(discussion.replies.length,20);
+  assert.equal(discussion.poll.counts.reduce((a,b)=>a+b),players.length);
+  assert.equal(discussion.poll.mine,0);
+  assert.equal((await db.prepare('SELECT count(*) n FROM news_topics').first()).n,1);
   // Submit all four-person quick fills through the Worker. No preallocated
   // teams: correctness depends on the atomic claim-or-create path in D1.
   await measure('quickSquads',players,async p=>{

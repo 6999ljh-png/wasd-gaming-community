@@ -23,6 +23,7 @@ function useReasons(){
     completed:l('玩过这款游戏','You finished this game','玩過這款遊戲'),
     chosen:l('你希望多看这款游戏','You asked for more of this game','你想多看這款遊戲'),
     less:l('已降低此类内容的优先级','You asked to see less of this','已降低此類內容的優先順序'),
+    friend:l('好友最近发布的动态','A recent post from a friend','好友最近發佈的動態'),
     following:l('你关注了这位玩家','You follow this player','你關注了這位玩家'),
     featured:l('社区精选','Community pick','社群精選'),
     pinned:l('社区置顶','Community announcement','社群置頂'),

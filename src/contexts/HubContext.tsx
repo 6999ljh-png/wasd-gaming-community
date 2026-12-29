@@ -1,3 +1,4 @@
+import type {NewsLayout} from '../hooks/useCommunityStats';
 import type {RallyCard} from '../utils/rally';
 import { setInviteMode, storedTicket } from '../utils/duoPrefs';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -33,11 +34,13 @@ export type Notice = {
 };
 
 function route() {
-  const [,section,key,anchor] = window.location.hash.split('/');
+  const [,section,key,anchor,topic] = window.location.hash.split('/');
+  const newsLink=section==='forum'&&key==='news'&&games.some(g=>g.id===anchor)&&/^[a-f0-9]{64}$/.test(topic)?
+    {game:anchor,topic}:undefined;
   let id = '';
   try { id = decodeURIComponent(key || ''); } catch { /* Bad incoming link. */ }
   const commentId=anchor&&/^comment%3A[0-9a-f-]{36}$/i.test(anchor)?decodeURIComponent(anchor):'';
-  return { page:(section || 'home') as Page, id,commentId };
+  return { page:(section || 'home') as Page, id:newsLink?'':id,commentId,newsLink };
 }
 const Context = createContext<ReturnType<typeof useHubState> | null>(null);
 
@@ -58,6 +61,7 @@ function useHubState() {
   const [failed,setFailed] = useState(false);
   const [toast, notify] = useState('');
   const [preferred,setPreferred] = useState('');
+  const [newsOrigin,setNewsOrigin]=useState<NewsLayout>();
   const [busy,setBusy] = useState<string[]>([]);
   const busyRef = useRef(new Set<string>());
   const afterLogin = useRef<(() => void) | null>(null);
@@ -123,6 +127,7 @@ function useHubState() {
     history.scrollRestoration = 'manual';
     const hash = () => {
       setPath(route());
+      setNewsOrigin(undefined);
       setModal(null);
     };
     window.addEventListener('hashchange', hash);
@@ -138,6 +143,7 @@ function useHubState() {
     const query = new URLSearchParams(location.search);
     const game = games.find(g => g.id === query.get('game'));
     setModal(null);
+    setNewsOrigin(undefined);
     if (!userId) {
       if (game || authResult) setModal('auth');
       return;
@@ -170,6 +176,7 @@ function useHubState() {
 
   function go(page: Page, id = '',commentId='') {
     setModal(null);
+    setNewsOrigin(undefined);
     const next = '#/' + page + (id ? '/' + encodeURIComponent(id) : '') + (page==='post'&&commentId?'/'+encodeURIComponent(commentId):'');
     if (window.location.hash !== next) {
       history.replaceState({...history.state,scroll:window.scrollY},'');
@@ -184,9 +191,17 @@ function useHubState() {
     history.replaceState(history.state,'','#/'+path.page);
     setPath(route());
   }
+  // Preserve only a public topic link across password and provider login.
+  // The user still chooses whether to vote or submit a reply on return.
+  function signInToNews(game:string,topic:string) {
+    history.replaceState({...history.state,scroll:window.scrollY},'','#/forum/news/'+game+'/'+topic);
+    setPath(route());
+    open('auth');
+  }
   function close() {
     setAuthResult('');
     afterLogin.current = null;
+    setNewsOrigin(undefined);
     if (location.search) history.replaceState(history.state, '', location.pathname + location.hash);
     setModal(null);
   }
@@ -195,9 +210,9 @@ function useHubState() {
     afterLogin.current = action;
     setModal('auth');
   }
-  function open(which: Modal, game = '') {
+  function open(which: Modal, game = '', layout?:NewsLayout) {
     if (!which) return close();
-    const show = () => { setPreferred(game); setModal(which); };
+    const show = () => { setPreferred(game); setNewsOrigin(layout); setModal(which); };
     if (['search','auth','signup'].includes(which)) show();
     else member(show);
   }
@@ -250,7 +265,7 @@ function useHubState() {
     });
   }
   const byId = useMemo(() => new Map(players.map(p => [p.id,p])),[players]);
-  return { ...path, interests, authResult, modal, open, close, go, consumeEntry, notify, toast, api, member, busy, run, errorText, preferred,
+  return { ...path, interests, authResult, modal, open, close, go, consumeEntry, signInToNews, notify, toast, api, member, busy, run, errorText, preferred, newsOrigin,
     loading, failed, refresh, front, posts, setPosts, players, byId, events, bookmarks, bookmark, vote, setGame,
     library, notes, setNotes, user:currentUser, setCurrentUser, language, l };
 }

@@ -3,6 +3,8 @@ import {TimelineStats,useCommunityStats,useVisibleItem} from '../hooks/useCommun
 import {MomentComposer} from './MomentComposer';
 import {InlineComments,MomentTeams,ShareMoment} from './MomentActions';
 import {Gallery} from './Gallery';
+import {NewsRail} from './NewsActions';
+import {NewsDiscussion} from './NewsDiscussion';
 import {NewsBrowser,NewsShelf,useNews,useNewsVisibility} from './GameNews';
 import '../styles/moments.css';
 import {ExploreLinks,FeedWelcome,StreamBar,StreamRail,useContinuousFeed,useSwipe,type Source} from './StreamControls';
@@ -167,7 +169,7 @@ export function PostFeed({ scope = '', filters = true, start = 'all', sortable =
   const [explore,expand]=useState<boolean>(community&&(saved?.explore??!!id));
   const [people,show]=useState(false),[settings,manage]=useState(false),[target,menu]=useState<Post>();
   const [news,browse]=useState(false);
-  const visibility=useNewsVisibility(owner);
+  const visibility=useNewsVisibility(owner,()=>browse(false));
   const record=useCommunityStats(community,source);
   const [removed,hide]=useState<string[]>([]);
   const [onlyActive,toggle]=useState(saved?.recruiting===true);
@@ -259,8 +261,15 @@ export function PostFeed({ scope = '', filters = true, start = 'all', sortable =
     </div>}
   </>;
   const showNews=community&&source==='recommended'&&!count&&!visibility.hidden;
-  const headlines=useNews(showNews?'shelf':null);
-  const shelf=showNews&&<NewsShelf browse={()=>browse(true)} visibility={visibility} news={headlines}/>;
+  const headlines=useNews(showNews?'shelf':null,visibility.version);
+  // Reserve space for players first. Hidden posts leave an undo control,
+  // but do not count as activity. Keep this cutoff fixed across pagination.
+  const asOf=feed.asOf??Date.now(),cutoff=asOf-7*86400000;
+  const recent=showNews?filtered.filter(p=>!removed.includes(p.id)&&(Date.parse(p.createdAt)>=cutoff||(p.pinnedUntil||0)>asOf)):[];
+  const mode=!recent.length?'lead':recent.length<3?'compact':'summary';
+  const after=recent[mode==='summary'?1:0]?.id;
+  const shelf=showNews&&<NewsShelf key={mode} mode={mode} browse={()=>browse(true)} visibility={visibility} news={headlines}/>;
+  const railGame=showNews&&feed.ready?headlines.data?.channels[0]?.game:undefined;
   const list=<div className="feed" ref={container}>
       {feed.error&&<div className="load-error" role="alert">{errorText}
         <button className="text-link" onClick={feed.retry}>{l('重试','Retry','重試')}</button></div>}
@@ -278,14 +287,14 @@ export function PostFeed({ scope = '', filters = true, start = 'all', sortable =
           featured={headlines.data?.channels.map(row=>row.game)}/></>:
         filtered.length === 0 ? <Blank action={<button className="btn soft" onClick={() => open('submit',page === 'game' ? id : '')}>
         <SquarePen size={16}/>{l('分享一条动态','Share a post','分享一則動態')}</button>}>{l('这里还没有帖子。','No posts here yet.','這裡還沒有貼文。')}</Blank>
-        : filtered.map((post,i)=><Fragment key={post.id}>{source==='recommended'&&removed.includes(post.id)?
+        : <>{!after&&shelf}{filtered.map(post=><Fragment key={post.id}>{source==='recommended'&&removed.includes(post.id)?
           <div key={post.id} className="feed-dismissed" role="status"><EyeOff size={16}/>
             {l('已从推荐中隐藏','Hidden from For you','已從推薦中隱藏')}
             <button className="text-link" disabled={interests.saving} onClick={()=>void undo(post.id)}>
               <Undo2 size={15}/>{l('撤销','Undo','復原')}</button>
           </div>:
           <FeedCard post={post} stream={community} options={source==='recommended'?()=>menu(post):undefined}/>}
-          {i===Math.min(1,filtered.length-1)&&shelf}</Fragment>)}
+          {post.id===after&&shelf}</Fragment>)}</>}
       {feed.next && <button ref={more} className="btn more-feed" disabled={feed.busy} onClick={feed.more}>
         {feed.busy&&<Spinner/>}
         {l('加载更多','Show more','載入更多')}<ChevronDown size={16}/></button>}
@@ -312,8 +321,9 @@ export function PostFeed({ scope = '', filters = true, start = 'all', sortable =
       <MomentComposer key={owner} showStories={!!user&&!explore&&!count} game={options.game} published={()=>{clear();expand(false);switchTo('all');}}/>
       {list}
     </div>
-    <StreamRail manage={adjust} people={discover}/>
+    <StreamRail manage={adjust} people={discover}>{railGame&&<NewsRail initial={railGame}/>}</StreamRail>
     {news&&<NewsBrowser key={owner} initial={gameFor(options.game)?.id} close={()=>browse(false)} visibility={visibility}/>}
+    {visibility.thread&&<NewsDiscussion key={owner+'/'+visibility.thread.topic} thread={visibility.thread} visibility={visibility}/>}
     {user&&people&&<People close={changed=>{show(false);if(changed)void refresh();}}/>}
     {user&&settings&&<InterestSheet close={()=>manage(false)}/>}
     {target&&<FeedActions post={target} close={()=>menu(undefined)} manage={adjust}

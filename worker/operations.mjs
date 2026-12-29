@@ -8,7 +8,7 @@ import { factorReady } from './factor-proof.mjs';
 const hour=3600000,day=24*hour;
 function area(path) {
   if(/^\/api\/1\/(auth|session|security|account)\b/.test(path))return 'account';
-  if(/^\/api\/1\/(posts|comments|events|reports)\b/.test(path))return 'community';
+  if(/^\/api\/1\/(posts|comments|events|reports|forum)\b/.test(path))return 'community';
   if(/^\/api\/1\/(match|party)\b/.test(path))return 'match';
   if(/^\/api\/1\/(messages|friends|live)\b/.test(path))return 'social';
   if(/^\/(media\/|api\/1\/upload\/)/.test(path))return 'images';

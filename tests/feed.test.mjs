@@ -159,3 +159,24 @@ test('public discovery uses fresh and popular posts, newest is strictly chronolo
   await settings(a,{enabled:false});
   assert.equal((await recommended(a))[1].reason,'fresh');
 });
+
+test('recent friends get one early slot each only in unfiltered personalized suggestions',async()=>{
+  const {db,a,b,c}=await setup();
+  const [one,two]=[a.id,b.id].sort();
+  db.prepare('INSERT INTO friends VALUES(?,?,?)').run(one,two,Date.now());
+  const old=await write(b,'CS2'),friend=await write(b,'CS2'),fresh=await write(c,'英雄联盟');
+  const now=Date.now();
+  const move=(post,h)=>db.prepare('UPDATE posts SET created=? WHERE id=?').run(now-h*3600000,post.id);
+  move(old,48);move(friend,24);move(fresh,0);
+  assert.deepEqual(list(await recommended(a)),[friend.id,fresh.id,old.id]);
+  assert.equal((await recommended(a))[0].reason,'friend');
+  assert.equal((await a.ask('/posts?order=latest')).posts[0].id,fresh.id);
+  assert.equal((await recommended(a,'&category=discussion'))[0].id,fresh.id);
+  move(old,78);move(friend,76);
+  assert.equal((await recommended(a))[0].id,fresh.id);
+  move(friend,24);
+  await settings(a,{choices:{cs2:-1}});
+  assert.equal((await recommended(a))[0].id,fresh.id);
+  await settings(a,{revision:1,enabled:false});
+  assert.equal((await recommended(a))[0].id,fresh.id);
+});

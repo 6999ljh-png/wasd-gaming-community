@@ -76,7 +76,7 @@ test('a damaged or misbound archive, unknown application table or missing migrat
   assert.equal(store.size,1);
 });
 
-for(const count of [12,16,20,21,23,25,26,30,31,32])test(`a ${count}-migration database can be cloned and upgraded without changing its original history`,async()=>{
+for(const count of [12,16,20,21,23,25,26,30,31,32,33])test(`a ${count}-migration database can be cloned and upgraded without changing its original history`,async()=>{
   const {env}=await vaultFixture();
   env.DB=bindings({empty:true}).DB;
   await migrate(env.DB,plan.slice(0,count));

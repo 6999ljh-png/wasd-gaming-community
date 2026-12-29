@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState,type TouchEvent,type MouseEvent} from 'react';
+import {useEffect,useRef,useState,type TouchEvent,type MouseEvent,type ReactNode} from 'react';
 import {CalendarDays,Check,ChevronRight,Compass,RefreshCw,Gamepad2,Newspaper,SlidersHorizontal,Sparkles,SquarePen,Trophy,UserRoundPlus,X} from 'lucide-react';
 import {useHub} from '../contexts/HubContext';
 import {gameFor,games,gameTitle} from '../utils/games';
@@ -117,10 +117,11 @@ export function ExploreLinks({people}:{people:()=>void}){
   </div>;
 }
 
-export function StreamRail({manage,people}:Actions){
+export function StreamRail({manage,people,children}:Actions&{children?:ReactNode}){
   const {l,language,go,user,interests,open}=useHub();
   const picks=interests.profile?.interests.slice(0,5)||[];
   return <aside className="rail stream-rail">
+    {children}
     <section className="pane">
       <h2><Compass/>{l('探索社区','Explore','探索社群')}</h2>
       <ExploreLinks people={people}/>

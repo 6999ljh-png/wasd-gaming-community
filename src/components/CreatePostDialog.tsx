@@ -32,6 +32,8 @@ function localDraftKey(scope:string):string|undefined{
   catch{return undefined;}
 }
 
+const suggestedStart=()=>Math.ceil((Date.now()+3600000)/900000)*900000;
+
 export function CreatePostDialog(){
   const {close,user}=useHub();
   return <PostStudio key={user?.id} close={close}/>;
@@ -39,17 +41,19 @@ export function CreatePostDialog(){
 
 export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
   const dialogActive=useMountedRef();
-  const {user,api,preferred,page,id,language,l,go,refresh,setPosts,errorText,notify}=useHub();
+  const {user,api,preferred,newsOrigin,page,id,language,l,go,refresh,setPosts,errorText,notify}=useHub();
   const {friends,squad,refreshParty,loading:friendsLoading,loadFailed:friendsFailed}=useCommunity();
   const {active,outgoing,teamPost}=useTeam();
   const games=useOrderedGames();
   const game=gameFor(preferred||(page==='game'?id:page==='forum'?history.state?.feed?.options?.game:''))?.id||'';
   const searchPost=!initial&&teamPost?.game===game?teamPost:undefined;
   const squadPost=!initial&&!searchPost&&page==='squads'&&!!game;
-  const scope='wasd-draft-'+user?.id+(searchPost?'/search/'+game:squadPost?'/squad/'+game:'');
+  const appointment=!initial&&!searchPost&&page==='forum'&&newsOrigin==='rail'&&!!game;
+  const question=!initial&&!searchPost&&page==='forum'&&newsOrigin==='lead'&&!!game;
+  const scope='wasd-draft-'+user?.id+(question?'/topic/'+game:searchPost?'/search/'+game:squadPost?'/squad/'+game:appointment?'/appointment/'+game:'');
   const feed=page==='forum'||page==='game'||page==='home'?history.state?.feed?.category||id:'';
   const shortcut=page==='forum'?(history.state?.feed?.options?.media||id):'';
-  const category=squadPost?'team':['guide','team','highlight'].includes(feed)?feed:shortcut==='video'?'highlight':'discussion';
+  const category=question?'discussion':squadPost||appointment?'team':['guide','team','highlight'].includes(feed)?feed:shortcut==='video'?'highlight':'discussion';
   const [draft,set]=useState<EditorDraft>(()=>{
     if(initial)return editCopy(initial);
     if(searchPost){
@@ -59,10 +63,10 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
       const edited=restore(scope,preset);
       return publishing.has(edited.studioKey)?preset:edited;
     }
-    const poll=['voting','poll'].includes(shortcut);
+    const poll=!appointment&&!question&&['voting','poll'].includes(shortcut);
     const defaults=fresh(game,poll?'discussion':category);
     if(poll)defaults.poll=newPoll();
-    else if(category==='team'&&game&&!squadPost)defaults.plan=newPlan(game);
+    else if(category==='team'&&game&&!squadPost)defaults.plan=appointment?{...newPlan(game),starts:suggestedStart()}:newPlan(game);
     const saved=restore(scope,defaults);
     return publishing.has(saved.studioKey)?defaults:saved;
   });
@@ -127,8 +131,7 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
   function schedule(later:boolean){
     if(!plan||later===(plan.starts!==null))return;
     if(plan.starts)parkedStart.current=plan.starts;
-    const suggested=Math.ceil((Date.now()+3600000)/900000)*900000;
-    patch({plan:{...plan,starts:later?(parkedStart.current??suggested):null}});
+    patch({plan:{...plan,starts:later?(parkedStart.current??suggestedStart()):null}});
   }
   function togglePlan(){
     if(plan)rememberTeam(true);

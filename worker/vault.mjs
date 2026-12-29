@@ -5,7 +5,7 @@ import { bytes, first, hash, hex, id, rows, stmt } from './db.mjs';
 const durable=[
   'guard_binding','players','feed_settings','player_progress','account_links','google_auth_config','google_links','passkeys','factors','recovery_codes',
   'security_events','friends','story_options','story_contacts','friend_requests','blocks','follows','library','duo_ranks','game_wishes','post_drafts','posts','messages','poll_votes','rallies','rally_seats','comments','comment_likes','votes',
-  'reactions','bookmarks','events','participants','notices','uploads','draft_images','image_cleanup',
+  'news_topics','news_votes','news_replies','reactions','bookmarks','events','participants','notices','uploads','draft_images','image_cleanup',
   'moderation_owners','reports','moderation_actions','restrictions','restriction_appeals','content_checks','content_uses'
 ];
 const skipped=new Set([

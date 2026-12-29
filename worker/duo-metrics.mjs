@@ -1,3 +1,4 @@
+import {newsLayouts} from './community-metrics.mjs';
 import {requireThat,stmt} from './db.mjs';
 
 const day=86400000;
@@ -5,11 +6,14 @@ const day=86400000;
 // One sample per accepted random-search ticket. Claims via the public
 // board count for the original searcher only. Direct guests, private rooms,
 // rejected and retried joins cannot inflate the denominator.
-export function sampleStart(db,key,now,community=false){
+export function sampleStart(db,key,now,community=false,news,newsGame){
+  const layout=community&&newsLayouts.includes(news)&&typeof newsGame==='string'?news:'';
   return [
-    stmt(db,`INSERT OR IGNORE INTO duo_samples(sample,game,multi,started,community)
-      SELECT sample,game,extra_games<>'[]',joined,? AND NOT EXISTS(SELECT 1 FROM feed_settings f
-        WHERE f.player=seats.player AND f.enabled=0) FROM seats WHERE sample=?`,+community,key),
+    stmt(db,`INSERT OR IGNORE INTO duo_samples(sample,game,multi,started,community,news)
+      SELECT sample,game,multi,joined,enabled,CASE WHEN enabled AND NOT multi AND game=? THEN ? ELSE '' END
+        FROM (SELECT sample,game,extra_games<>'[]' AS multi,joined,? AND NOT EXISTS(SELECT 1 FROM feed_settings f
+          WHERE f.player=seats.player AND f.enabled=0) AS enabled FROM seats WHERE sample=?)`,
+      layout?newsGame:'',layout,+community,key),
     stmt(db,'DELETE FROM duo_samples WHERE rowid IN (SELECT rowid FROM duo_samples WHERE started<? LIMIT 200)',now-7*day)
   ];
 }

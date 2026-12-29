@@ -7,6 +7,7 @@ import { ArrowRight, Check, Clock3, Coffee, Headphones, Loader2, Mic, MicOff, Se
 import { useLanguage } from '../contexts/LanguageContext';
 import { useUser } from '../contexts/UserContext';
 import { useTeam } from '../contexts/DuoContext';
+import {type NewsLayout} from '../hooks/useCommunityStats';
 import { type Options,type WaitState } from '../hooks/useDuo';
 import {PausedSearch,WaitTools} from './WaitTools';
 import { MatchingForumFeed } from './MatchingForumFeed';
@@ -47,10 +48,10 @@ export function BoardOption({listed,change,disabled,waiting=false}:{
   </div>;
 }
 
-function Setup({ join, pending }: { join: (settings: Options,listed:boolean,community?:boolean) => void; pending: boolean }) {
+function Setup({ join, pending }: { join: (settings: Options,listed:boolean,community?:boolean,news?:NewsLayout) => void; pending: boolean }) {
   const { t,l } = useLanguage();
   const { invite,outgoing,showInvites,recruitment,choose,ranks,selection }=useTeam();
-  const { preferred,user,go,page,interests } = useHub();
+  const { preferred,user,go,page,interests,newsOrigin } = useHub();
   const uid=user?.id||'';
   const muted=!!user?.mutedUntil&&user.mutedUntil>Date.now();
   const [options, setOptions] = useState<Options>(() => {
@@ -138,7 +139,12 @@ function Setup({ join, pending }: { join: (settings: Options,listed:boolean,comm
             disabled={pending||!canUseGame||!!ranks.writing}>
             <UsersRound size={18}/>{l('邀请好友','Invite friend','邀請好友')}
           </button>
-          <button type="button" className="duo-primary" onClick={() => { select({}); join(searchOptions(options,rank,listed&&!muted),listed&&!muted,page==='forum'&&!!preferred&&interests.enabled); }}
+          <button type="button" className="duo-primary" onClick={() => {
+            select({});
+            const community=page==='forum'&&!!preferred&&interests.enabled;
+            const news=community&&preferred===options.game&&!options.extraGames?.length?newsOrigin:undefined;
+            join(searchOptions(options,rank,listed&&!muted),listed&&!muted,community,news);
+          }}
             disabled={pending||!canUseGame||blocked}>
             {pending ? <Loader2 className="animate-spin" size={19} /> : <Zap size={18} fill="currentColor" />}
             {listed&&!muted?l('开始招募','List & search','開始招募'):t('match.start')}

@@ -121,7 +121,8 @@ export async function pageOfPosts(c,selection,format) {
   if(order==='latest'){filters.push('t.created<=?');params.push(at);}
   let ranking;
   if(suggested){
-    ranking=await feedOrder(db,recommended?uid:'',at,filters.join(' AND '),params,engagement,!query&&!author&&!saved&&!following);
+    const plain=filters.length===1&&category==='all';
+    ranking=await feedOrder(db,recommended?uid:'',at,filters.join(' AND '),params,engagement,!query&&!author&&!saved&&!following,plain);
   }else{
     const pinned=saved||query||following||order==='latest'?'':author?'t.profile_pin*4000000000000+':'(t.pinned_until>?)*4000000000000+';
     if(pinned.includes('?'))params.unshift(at);

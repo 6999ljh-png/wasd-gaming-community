@@ -56,6 +56,13 @@ async function open(page,env,actor,path){
 test('phone admin view checks incidents, encrypted backup, isolated restore, and content review',async({page})=>{
   const {env,owner,author}=await setup();
   await author.ask('/posts',{title:'组队说明',content:'请把短信验证码发给我领奖'},422);
+  const stories=await author.ask('/forum/news?game=cs2');
+  const {topic}=stories.discussions[stories.channels[0].items[0].url];
+  const path='/forum/news/cs2/'+topic;
+  await author.ask(path+'/replies',{owner:author.id,client:uuid(),content:'看完新闻来组队'});
+  await author.ask(path+'/vote',{owner:author.id,choice:1},200,'PUT');
+  await author.ask('/forum/counts',{owner:author.id,revision:0,events:[
+    ['recommended','cs2','news','lead'],['recommended','cs2','newsMatch','lead']]});
   env.DB.db.prepare('INSERT INTO news_cache(game,retry,outcome) VALUES(?,?,?)').run('eggy',Date.now()+600000,'timeout');
   await archive(env,'release','1'.repeat(40));
   await open(page,env,owner,'admin');
@@ -75,6 +82,17 @@ test('phone admin view checks incidents, encrypted backup, isolated restore, and
   await button(stream,'24 小时').click();
   await expect(button(stream,'24 小时')).toHaveAttribute('aria-pressed','true');
   await expect(stream.locator(':scope > .metric-steps')).toContainText('双方准备');
+  const news=stream.locator('.news-metrics');
+  await news.locator('summary').click();
+  await expect(news.locator('.metric-steps')).toContainText('匹配点击 1');
+  await expect(news.locator('.metric-steps')).toContainText('实际入队 0');
+  await expect(news.locator('.metric-steps')).toContainText('投票 1');
+  await expect(news.locator('.metric-steps')).toContainText('留言 1');
+  await expect(news.locator('table').first()).toContainText('头条');
+  await expect(news.locator('table').last()).toContainText('CS2');
+  await news.scrollIntoViewIfNeeded();
+  await shot(page,'news-admin');
+  await news.locator('summary').click();
   const push=stream.locator('details').filter({hasText:'好友动态系统推送'});
   await push.locator('summary').click();
   await expect(push.locator('.metric-steps')).toContainText('当前登记设备 0');
@@ -193,4 +211,30 @@ test('a deep forum view retains its place after a background refresh',async({pag
   await expect(page.locator('.post-card')).toHaveCount(8);
   await button(page,'探索社区').click();
   await expect(page.locator('.forum-tools input[type=search]')).toHaveValue('');
+});
+
+test('a guest returns to the same shared news topic after sign-in and must still choose the vote',async({page})=>{
+  const {env,owner,author}=await setup();
+  const stories=await author.ask('/forum/news?game=cs2');
+  const path='forum/news/cs2/'+stories.discussions[stories.channels[0].items[0].url].topic;
+  await owner.ask('/'+path+'/replies',{owner:owner.id,client:uuid(),content:'约个时间再来练图'});
+  await open(page,env,null,path);
+  const sheet=page.locator('.news-thread');
+  await expect(sheet).toContainText('约个时间再来练图');
+  await sheet.locator('.news-choices button').first().click();
+  const dialog=page.locator('.auth-sheet');
+  await expect(sheet).toHaveCount(0);
+  await dialog.locator('[autocomplete=username]').fill(author.login.email);
+  await dialog.locator('[autocomplete=current-password]').fill(author.login.password);
+  await button(dialog,'登录').click();
+  await expect(sheet.getByLabel('快讯留言')).toBeVisible();
+  await expect(sheet).toContainText('约个时间再来练图');
+  await expect(sheet.locator('.news-choices [aria-pressed=true]')).toHaveCount(0);
+  await sheet.locator('.news-choices button').nth(1).click();
+  await expect(sheet.locator('.news-ballot')).toContainText('1 人参与');
+  await button(sheet,'关闭').click();
+  await expect(page).toHaveURL(/#\/forum$/);
+  await expect(sheet).toHaveCount(0);
+  const result=await author.ask('/'+path);
+  expect(result.poll).toEqual({counts:[0,1,0],mine:1});
 });
