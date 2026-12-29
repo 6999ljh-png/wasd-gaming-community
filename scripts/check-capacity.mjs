@@ -10,11 +10,15 @@ import { hash,id,games } from '../worker/db.mjs';
 import { site } from '../worker/release-format.mjs';
 
 const {release}=JSON.parse(await readFile('dist/frontend.json','utf8'));
+const publisherRequests=new Map();
 const mf=new Miniflare(convertV4MiniflareOptions({cf:false,workers:[{
   name:'app',modules:true,scriptPath:'dist/api.mjs',compatibilityDate:'2026-06-01',
   d1Databases:{DB:'00000000-0000-4000-8000-000000000001'},kvNamespaces:{IMAGES:'f'.repeat(32)},
   bindings:{WASD_SLOT:'a',WASD_RELEASE:JSON.stringify(release)},
-  outboundService:()=>new Response(null,{status:503})
+  outboundService:req=>{
+    publisherRequests.set(req.url,(publisherRequests.get(req.url)||0)+1);
+    return new Response(null,{status:503});
+  }
 }]}));
 const players=Array.from({length:256},(_,i)=>({id:id(),n:i,raw:(id()+id()).replaceAll('-',''),ticketId:id()}));
 const posts=1200,concurrency=64;
@@ -137,7 +141,7 @@ try {
   assert.equal((await db.prepare('SELECT count(*) AS n FROM seats').first()).n,0);
   const queries=['order=recent','category=team','query=双排','query=双排练习组','order=popular','order=recommended'];
   await measure('twoPages',players,async(p,i)=>{
-    const path='/posts?'+encodeURI(queries[i%queries.length]);
+    const path='/posts?social=1&'+encodeURI(queries[i%queries.length]);
     const first=await request(p,path);
     assert.ok(first.next);
     const second=await request(p,path+'&cursor='+encodeURIComponent(first.next));
@@ -146,6 +150,22 @@ try {
     assert.equal(new Set(list.map(item=>item.id)).size,16);
     if(path.includes('query='))assert.ok(list.every(item=>item.content==='双排练习组'));
   });
+  // Exercise a cold start with every external site offline. The first
+  // reader takes a lease, and concurrent readers still receive safe links.
+  publisherRequests.clear();
+  await measure('community',players,async(p,i)=>{
+    const game=games[i%games.length];
+    const data=await request(p,i%3?'/forum/news?game='+game:'/forum/news');
+    assert.equal(data.directory.length,games.length);
+    assert.ok(data.channels.length>=1&&data.channels.length<=3);
+    if(i%3)assert.equal(data.channels[0].game,game);
+    const events=[['recommended',game,'shown'],['recommended',game,'shown'],['latest',game,'open']];
+    await request(p,'/forum/counts',{owner:p.id,revision:0,events});
+  });
+  assert.ok(publisherRequests.size>0&&publisherRequests.size<=games.length);
+  assert.ok([...publisherRequests.values()].every(count=>count===1));
+  assert.equal((await db.prepare("SELECT sum(amount) AS n FROM community_counts WHERE action='shown'").first()).n,2*players.length);
+  assert.equal((await db.prepare("SELECT sum(amount) AS n FROM community_counts WHERE action='open'").first()).n,players.length);
   // Submit all four-person quick fills through the Worker. No preallocated
   // teams: correctness depends on the atomic claim-or-create path in D1.
   await measure('quickSquads',players,async p=>{

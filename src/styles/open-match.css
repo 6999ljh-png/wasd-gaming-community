@@ -29,7 +29,7 @@
 .metric-head>div { background:var(--raised);border-radius:10px;padding:3px;gap:3px }
 .metric-head button { font-size:13px;min-height:34px;color:var(--muted);border-radius:8px;padding:0 10px }
 .metric-head button[aria-pressed=true] { color:var(--primary);background:var(--surface);font-weight:650 }
-.match-metrics summary { color:var(--primary);cursor:pointer;font-size:14px;padding-block:6px }
+:is(.match-metrics,.community-metrics) summary { color:var(--primary);cursor:pointer;font-size:14px;padding-block:6px }
 .metric-scroll { overflow:auto;width:100% }
 .metric-scroll table { width:100%;font-size:13px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums }
 .metric-scroll td,.metric-scroll th { padding:8px;border-bottom:1px solid var(--edge) }
@@ -116,7 +116,15 @@
 .night-days button { padding:7px;min-height:38px;border-radius:9px;font-size:13px;font-weight:600;color:var(--muted) }
 .night-days button[aria-pressed=true] { color:var(--primary);background:var(--surface) }
 .night-sheet .night-special { padding:9px 12px;background:var(--tint);font-size:13px;color:var(--primary);border-radius:10px }
-.match-metrics summary { display:flex;align-items:center;gap:9px;list-style:none }
-.match-metrics summary::-webkit-details-marker { display:none }
-.match-metrics summary::before { content:'';width:7px;height:7px;transform:rotate(-45deg);border-right:2px solid currentColor;border-bottom:2px solid currentColor }
-.match-metrics details[open] summary::before { transform:rotate(45deg) }
+:is(.match-metrics,.community-metrics) summary { display:flex;align-items:center;gap:9px;list-style:none }
+:is(.match-metrics,.community-metrics) summary::-webkit-details-marker { display:none }
+:is(.match-metrics,.community-metrics) summary::before { content:'';width:7px;height:7px;transform:rotate(-45deg);border-right:2px solid currentColor;border-bottom:2px solid currentColor }
+:is(.match-metrics,.community-metrics) details[open] summary::before { transform:rotate(45deg) }
+
+/* Also used when opening the admin route directly. */
+.community-metrics {grid-template-columns:minmax(0,1fr);max-width:100%}
+.community-metrics details {min-width:0;max-width:100%}
+.metric-steps {display:flex;align-items:center;min-width:0;gap:7px;flex-wrap:wrap}
+.metric-steps span {font-size:13px;border-radius:9px;padding:7px 9px;background:var(--raised)}
+.metric-steps strong {color:var(--ink);font-variant-numeric:tabular-nums}
+.community-metrics .metric-scroll th:first-child {position:sticky;left:0;background:var(--surface);font-weight:550}

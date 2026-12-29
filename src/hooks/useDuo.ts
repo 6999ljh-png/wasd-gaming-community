@@ -177,7 +177,7 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
     sync();
   },[ended,userId,sync]);
 
-  function join(options: Options, listed = false) {
+  function join(options: Options, listed = false, community = false) {
     if (ticket.current || closing.current) return;
     const ticketId = crypto.randomUUID();
     ticket.current = ticketId;
@@ -187,7 +187,7 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
     setNotice('');
     void enqueue(async () => {
       try {
-        receive(await communityApi<Match>(token, '/match/join', { ...options, ticketId, listed }));
+        receive(await communityApi<Match>(token, '/match/join', { ...options, ticketId, listed, ...(community?{community}:{}) }));
       } catch (err) {
         if (closing.current) return;
         if (err instanceof CommunityError) {

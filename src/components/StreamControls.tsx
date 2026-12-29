@@ -1,8 +1,8 @@
 import {useEffect,useRef,useState,type TouchEvent,type MouseEvent} from 'react';
-import {CalendarDays,Check,ChevronRight,Compass,RefreshCw,Gamepad2,ImagePlus,SlidersHorizontal,Sparkles,SquarePen,Trophy,UserRoundPlus,X} from 'lucide-react';
+import {CalendarDays,Check,ChevronRight,Compass,RefreshCw,Gamepad2,Newspaper,SlidersHorizontal,Sparkles,SquarePen,Trophy,UserRoundPlus,X} from 'lucide-react';
 import {useHub} from '../contexts/HubContext';
 import {gameFor,games,gameTitle} from '../utils/games';
-import {GameIcon,Portrait} from './ui/portrait';
+import {GameIcon} from './ui/portrait';
 
 const sources=['recommended','following','all'] as const;
 export type Source=typeof sources[number];
@@ -15,7 +15,7 @@ export function useSwipe(source:Source,select:(source:Source)=>void){
       const point=e.touches[0];
       if(e.touches.length!==1||point.clientX<24||innerWidth-point.clientX<24||
         !(e.target instanceof Element)||!e.currentTarget.contains(e.target)||
-        e.target.closest('video,input,select,textarea,[role=dialog],.post-gallery,.game-section,.forum-tools,.chips,.feed-filter,.hub-sheet'))return;
+        e.target.closest('video,input,select,textarea,[role=dialog],.post-gallery,.game-section,.forum-tools,.chips,.feed-filter,.hub-sheet,.moment-editor,.inline-comments,.moment-teams'))return;
       start.current={x:point.clientX,y:point.clientY,at:performance.now()};
     },
     onTouchCancel:()=>{start.current=undefined;},
@@ -85,8 +85,8 @@ export function useContinuousFeed(active:boolean,cursor:string|null|undefined,lo
 }
 
 type Actions={manage:()=>void;people:()=>void};
-export function StreamBar({source,select,expanded,toggle,manage,filtered}:{
-  source:Source;select:(s:Source)=>void;expanded:boolean;toggle:()=>void;manage:()=>void;filtered:boolean;
+export function StreamBar({source,select,expanded,toggle,manage,news,filtered}:{
+  source:Source;select:(s:Source)=>void;expanded:boolean;toggle:()=>void;manage:()=>void;news:()=>void;filtered:boolean;
 }){
   const {l}=useHub();
   const names={recommended:l('为你推荐','For you','為你推薦'),following:l('关注','Following','關注'),all:l('最新','Latest','最新')};
@@ -100,20 +100,11 @@ export function StreamBar({source,select,expanded,toggle,manage,filtered}:{
         data-filter={filtered?'yes':'no'} onClick={toggle} title={l('探索社区','Explore community','探索社群')}>
         {expanded?<X/>:<Compass/>}<span>{l('探索','Explore','探索')}</span>
       </button>
+      <button type="button" aria-label={l('游戏资讯','Game news','遊戲資訊')} title={l('游戏资讯','Game news','遊戲資訊')} onClick={news}><Newspaper/></button>
       <button type="button" aria-label={l('管理兴趣','Manage interests','管理興趣')}
         title={l('管理兴趣','Manage interests','管理興趣')} onClick={manage}><SlidersHorizontal/></button>
     </div>
   </div>;
-}
-
-export function StreamCompose(){
-  const {user,open,l}=useHub();
-  return <button type="button" className="stream-compose" onClick={()=>open('submit')}
-    aria-label={l('发布新帖','New post','發表新貼文')}>
-    {user?<Portrait name={user.name} avatar={user.avatar} size={36}/>:<i><SquarePen size={18}/></i>}
-    <span>{l('分享游戏里的新鲜事…','Share a moment from your game…','分享遊戲裡的新鮮事…')}</span>
-    <ImagePlus size={20}/>
-  </button>;
 }
 
 export function ExploreLinks({people}:{people:()=>void}){
@@ -163,7 +154,7 @@ export function FeedWelcome({manage,latest}:{manage:()=>void;latest:()=>void}){
   return <section className="feed-welcome">
     <div className="welcome-sky" aria-hidden="true"/>
     <h2>{l('最近在玩什么？','What are you playing?','最近在玩什麼？')}</h2>
-    <p><span>{l('暂时没有新推荐。','No new picks yet. ','暫時沒有新推薦。')}</span>
+    <p><span>{l('暂时没有新的玩家动态。','No new posts from players yet. ','暫時沒有新的玩家動態。')}</span>
       {custom?l('点选喜欢的游戏，下次优先看相关动态。','Choose games to see more of them here.','點選喜歡的遊戲，下次優先看相關動態。'):
         l('去游戏分区逛逛，或分享你的游戏日常。','Browse a game hub or share a moment.','去遊戲分區逛逛，或分享你的遊戲日常。')}</p>
     <div className="welcome-games">

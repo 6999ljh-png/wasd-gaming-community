@@ -1,3 +1,4 @@
+import {communityMetrics} from './community-metrics.mjs';
 import {metrics} from './duo-metrics.mjs';
 import {clipBudget} from './images.mjs';
 import { first, member, rate, requireThat, rows, stmt } from './db.mjs';
@@ -67,6 +68,7 @@ export function mountOperations(app) {
   app.get('/admin/pulse',pulse);
   app.get('/admin/overview',overview);
   app.get('/admin/matching',metrics);
+  app.get('/admin/community',communityMetrics);
   app.post('/admin/backup',async c=>{
     requireThat(vaultReady(c.env),503);
     await rate(c.env.DB,'manual-archive/'+member(c),4,hour);

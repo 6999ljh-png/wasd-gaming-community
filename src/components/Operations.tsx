@@ -2,6 +2,7 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {Activity,AlertTriangle,Archive,CheckCircle2,Database,RefreshCw} from 'lucide-react';
 import {useHub} from '../contexts/HubContext';
 import {CommunityError} from '../utils/communityApi';
+import {CommunityMetrics} from './CommunityMetrics';
 import {MatchMetrics} from './MatchMetrics';
 import {Panel,Spinner} from './Surface';
 
@@ -107,6 +108,7 @@ export function Operations({open,show,lock}:{open:boolean;show:()=>void;lock:()=
         <p>{l('统计截至','As of','統計至')} {date(stats.now)}</p>
       </Panel>}
       {stats&&<MatchMetrics updated={stats.now} lock={lock}/>}
+      {stats&&<CommunityMetrics updated={stats.now} lock={lock}/>}
       {stats&&<Panel className="ops-card">
         <h2><Archive size={19}/>{l('数据库备份','Database backups','資料庫備份')}</h2>
         {backup?<><strong>{date(backup.created)} · {Math.max(1,Math.round(backup.size/1024))} KB</strong>

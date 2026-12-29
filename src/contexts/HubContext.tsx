@@ -15,6 +15,7 @@ export type Author = Pick<Player,'id'|'name'|'avatar'|'level'>;
 export type Post = {
   id: string; title: string; content: string; userId: string; author: Author | null; type: string;
   gameName: string; likes: number; dislikes: number; likedBy: string[]; dislikedBy: string[]; views: number;
+  canFollow?:boolean;preview?:{name:string;text:string;picture:number}[];
   reason?:string;poll?:import('../utils/poll').PollSummary;pinnedUntil?:number;featured?:boolean;profilePinned?:boolean;
   planned?:boolean;rally?:RallyCard;autoTitle?:boolean;mention?:{id:string;name:string};
   recruitment?:{members:number;capacity:number}; images: string[]; videoUrl?: string; tags: string[]; createdAt: string; editedAt?:string; comments: number; art?: number;
@@ -207,11 +208,12 @@ function useHubState() {
     }
   }
 
-  function vote(post: Post, kind: 'like'|'dislike' = 'like') {
+  function vote(post: Post, kind: 'like'|'dislike' = 'like', onLike?:()=>void) {
     if (!userId) return open('auth');
     void run(post.id, async () => {
       const result = await api<{likes:number;dislikes:number;isLiked:boolean;isDisliked:boolean}>(
         '/posts/' + encodeURIComponent(post.id) + '/' + kind, {});
+      if(kind==='like'&&result.isLiked)onLike?.();
       const update = (ids: string[], add: boolean) => [...(ids || []).filter(id => id !== userId), ...(add && userId ? [userId] : [])];
       setPosts(all => (all.some(p=>p.id===post.id)?all:[...all,post]).map(p => p.id !== post.id ? p : {
         ...p, likes:result.likes, dislikes:result.dislikes,
@@ -219,10 +221,11 @@ function useHubState() {
       }));
     });
   }
-  function bookmark(post: Post) {
+  function bookmark(post: Post,onSave?:()=>void) {
     if (!userId) return open('auth');
     void run('save-' + post.id, async () => {
       const {isBookmarked} = await api<{isBookmarked:boolean}>('/bookmarks/' + encodeURIComponent(post.id), {});
+      if(isBookmarked)onSave?.();
       setBookmarks(old => [ ...(isBookmarked ? [post.id] : []), ...old.filter(id => id !== post.id) ]);
       notify(isBookmarked ? l('已加入收藏','Saved','已加入收藏') : l('已取消收藏','Removed from saved','已取消收藏'));
     });

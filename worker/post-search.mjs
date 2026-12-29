@@ -132,12 +132,25 @@ export async function pageOfPosts(c,selection,format) {
       ${saved?'JOIN bookmarks b ON b.post=t.id':''} WHERE ${filters.join(' AND ')}
     )`,args:params};
   }
+  // Only signed-in timeline reads request previews. Resolve both the card
+  // and its comments in this statement so a block applies to the whole read.
+  const social=!!uid&&q.social==='1';
+  const extras=social?`CASE WHEN p.id<>? AND p.allow_follows=1 AND NOT EXISTS (
+      SELECT 1 FROM follows f WHERE f.player=? AND f.author=p.id)
+      AND NOT EXISTS (SELECT 1 FROM restrictions r WHERE r.player=p.id AND r.kind='ban' AND r.expires>?)
+      THEN 1 ELSE 0 END AS can_follow,
+    (SELECT json_group_array(json_object('name',name,'text',text,'picture',picture)) FROM (
+      SELECT author.name,substr(r.content,1,100) AS text,r.image<>'' AS picture FROM comments r
+      JOIN players author ON author.id=r.author WHERE r.post=t.id AND ${visibleTo('r.author')}
+      ORDER BY r.pinned DESC,r.created DESC,r.id DESC LIMIT 2
+    )) AS peek,
+    (SELECT count(*) FROM comments r WHERE r.post=t.id AND ${visibleTo('r.author')}) AS visible_count,`:'';
   const list=await rows(db,`WITH ${ranking.sql}, page AS (
     SELECT * FROM ranked ${cursor?'WHERE (score,stamp,key)<(?,?,?)':''}
     ORDER BY score DESC,stamp DESC,key DESC LIMIT ?
-  ) SELECT page.score,page.stamp,page.reason AS feed_reason,${selection}
+  ) SELECT page.score,page.stamp,page.reason AS feed_reason,${extras}${selection}
     JOIN page ON page.key=t.id ORDER BY page.score DESC,page.stamp DESC,t.id DESC`,
-    ...ranking.args,...(cursor?.slice(0,3)||[]),limit+1,uid);
+    ...ranking.args,...(cursor?.slice(0,3)||[]),limit+1,...(social?[uid,uid,now,uid,uid,uid,uid]:[]),uid);
   const more=list.length>limit;
   if(more)list.pop();
   const last=list.at(-1);
@@ -149,6 +162,11 @@ export async function pageOfPosts(c,selection,format) {
   const plans=await rallyCards(db,uid,list.filter(row=>row.planned).map(row=>row.id));
   const posts=list.map(row=>{
     const item=format(row,uid),card=cards.get(row.id);
+    if(social){
+      if(row.can_follow)item.canFollow=true;
+      item.comments=row.visible_count;
+      if(item.comments)item.preview=JSON.parse(row.peek);
+    }
     if(suggested)item.reason=row.feed_reason;
     if(plans.has(row.id))item.rally=plans.get(row.id);
     if(card)item.recruitment={members:card.members,capacity:card.capacity};

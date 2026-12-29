@@ -15,6 +15,7 @@ test.beforeEach(async ({ page }) => {
     '/api/1/posts': { posts:[], next:null },
     '/api/1/forum/counts': { counts:[] },
     '/api/1/forum/topics': { topics:[] },
+    '/api/1/forum/news': { directory:[], channels:[], personalized:false },
   };
   await page.route('https://wasd.test/**', route => {
     const { pathname } = new URL(route.request().url());

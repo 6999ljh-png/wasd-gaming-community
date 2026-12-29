@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState,type KeyboardEvent} from 'react';
+import {flushSync} from 'react-dom';
 import {Clip,ClipField,localClip} from './Clips';
 import {GuideArticle,GuideTools} from './Guide';
 import {PollForm,PollPreview} from './Polls';
@@ -136,15 +137,20 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
   function switchMode(nextMode:string){
     const type=nextMode==='poll'?'discussion':nextMode;
     if(type!=='guide'&&draft.content.length>5000){warn(l('其他类型最多 5000 字，请先精简正文。','Shorten to 5,000 characters first.','其他類型限 5000 字，請先精簡內文。'));return;}
-    if(nextMode==='poll'){
-      requestAnimationFrame(()=>root.current?.querySelector<HTMLInputElement>('.poll-build input')?.focus());
+    const focusPoll=()=>root.current?.querySelector<HTMLInputElement>('.poll-build input')?.focus();
+    if(nextMode===mode){
+      if(nextMode==='poll')focusPoll();
+      return;
     }
-    if(nextMode===mode)return;
     if(draft.poll)parkedPoll.current=draft.poll;
     rememberTeam();
     const next=type==='team'&&!initial&&!parkedTeam.current?(draft.game||games[0].id):draft.game;
-    patch({type,game:next,plan:type==='team'?teamPlan(next):undefined,
-      poll:nextMode==='poll'?(parkedPoll.current||newPoll()):undefined});
+    const changes={type,game:next,plan:type==='team'?teamPlan(next):undefined,
+      poll:nextMode==='poll'?(parkedPoll.current||newPoll()):undefined};
+    if(nextMode==='poll'){
+      flushSync(()=>patch(changes));
+      focusPoll();
+    }else patch(changes);
   }
   function editorKeyDown(e:KeyboardEvent<HTMLFormElement>){
     if(e.key!=='Enter'||e.nativeEvent.isComposing||e.nativeEvent.keyCode===229||
@@ -164,8 +170,9 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
     const field=content.current;
     const a=field?.selectionStart??draft.content.length,b=field?.selectionEnd??a;
     if(draft.content.length-b+a+value.length>maximum)return;
-    patch({content:draft.content.slice(0,a)+value+draft.content.slice(b)});
-    requestAnimationFrame(()=>{field?.focus();field?.setSelectionRange(a+value.length,a+value.length);});
+    flushSync(()=>patch({content:draft.content.slice(0,a)+value+draft.content.slice(b)}));
+    field?.focus();
+    field?.setSelectionRange(a+value.length,a+value.length);
   }
   function load(row?:SavedDraft){
     parkedPoll.current=undefined;

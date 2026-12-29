@@ -69,6 +69,16 @@ test('phone admin view checks incidents, encrypted backup, isolated restore, and
   await button(matches,'近 24 小时').click();
   await expect(button(matches,'近 24 小时')).toHaveAttribute('aria-pressed','true');
   await expect(matches.locator('.ops-grid')).toContainText('等待中退出');
+  const stream=page.locator('.community-metrics');
+  await expect(stream.locator('.ops-grid')).toContainText('动态曝光');
+  await button(stream,'24 小时').click();
+  await expect(button(stream,'24 小时')).toHaveAttribute('aria-pressed','true');
+  await expect(stream.locator('.metric-steps')).toContainText('双方准备');
+  await stream.locator('summary').first().click();
+  await expect(stream.locator('table').first()).toContainText('为你推荐');
+  await stream.locator('summary').filter({hasText:'游戏资讯来源'}).click();
+  await expect(stream.locator('table').last().locator('tbody tr')).toHaveCount(24);
+  await stream.locator('summary').filter({hasText:'游戏资讯来源'}).click();
   await expect(button(page,'恢复演练')).toBeEnabled();
   await button(page,'立即备份').click();
   await expect(page.getByText(/手动备份/)).toBeVisible();

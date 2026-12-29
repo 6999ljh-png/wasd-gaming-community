@@ -1,4 +1,5 @@
 import {useMemo,type ReactNode,type RefObject} from 'react';
+import {flushSync} from 'react-dom';
 import {Bold,Braces,Heading2,Heading3,ImagePlus,Italic,Link2,List,ListOrdered,Minus,Quote,ScrollText,Timer} from 'lucide-react';
 import {sections,readMinutes} from '../utils/guide';
 import {useHub} from '../contexts/HubContext';
@@ -66,8 +67,11 @@ export function GuideTools({field,text,images,change}:{field:RefObject<HTMLTextA
   const {l,notify}=useHub();
   function apply(next:string,start:number,end=start){
     if(next.length>20000){notify(l('已达到两万字上限。','20,000 character limit.','已達兩萬字上限。'));return;}
-    change(next);
-    requestAnimationFrame(()=>{field.current?.focus();field.current?.setSelectionRange(start,end);});
+    // Finish this toolbar action in the current input event. Deferring
+    // selection can overwrite a subsequent Select All or paste.
+    flushSync(()=>change(next));
+    field.current?.focus();
+    field.current?.setSelectionRange(start,end);
   }
   function template(value:string){
     apply(value,value.indexOf('\n')+1);

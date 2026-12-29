@@ -1,8 +1,15 @@
-import {ExploreLinks,FeedWelcome,StreamBar,StreamCompose,StreamRail,useContinuousFeed,useSwipe,type Source} from './StreamControls';
+import {Fragment,useContext} from 'react';
+import {TimelineStats,useCommunityStats,useVisibleItem} from '../hooks/useCommunityStats';
+import {MomentComposer} from './MomentComposer';
+import {InlineComments,MomentTeams,ShareMoment} from './MomentActions';
+import {Gallery} from './Gallery';
+import {NewsBrowser,NewsShelf,useNewsVisibility} from './GameNews';
+import '../styles/moments.css';
+import {ExploreLinks,FeedWelcome,StreamBar,StreamRail,useContinuousFeed,useSwipe,type Source} from './StreamControls';
 import {FeedActions,InterestSheet} from './FeedPreferences';
 import {GameStrip} from './GameStrip';
 import {useFeedAttention,useGameSignal} from '../hooks/useFeedAttention';
-import {Ellipsis,EyeOff,Undo2,X} from 'lucide-react';
+import {Ellipsis,EyeOff,Plus,Undo2,X} from 'lucide-react';
 import {Distinctions,ForumTools,activeFilters,addOptions,defaults,type Options} from './ForumTools';
 import {Clip,localClip} from './Clips';
 import {PollTeaser} from './Polls';
@@ -19,7 +26,15 @@ import { GameIcon, Portrait, Sprite } from './ui/portrait';
 import { Blank, Spinner } from './Surface';
 
 export function PostByline({ post,stream=false,options }: { post: Post;stream?:boolean;options?:()=>void }) {
-  const { l, go, language, byId } = useHub();
+  const { l, go, language, byId, run, busy, api, user, refresh, notify } = useHub();
+  const action='follow/'+post.userId;
+  function follow(){
+    void run(action,async()=>{
+      await api('/connections/'+encodeURIComponent(post.userId),{},'PUT');
+      notify(l('已关注','Following','已關注')+' · '+player?.name);
+      await refresh();
+    });
+  }
   const player = byId.get(post.userId) || post.author;
   const game = gameFor(post.gameName);
   const mini=post.gameName&&<button className="mini-game" onClick={() => game ? go('game',game.id) : go('tag',post.gameName)}>
@@ -35,6 +50,9 @@ export function PostByline({ post,stream=false,options }: { post: Post;stream?:b
       </div>
       {mini}
     </div>
+    {user&&player&&post.canFollow&&user.id!==post.userId&&(user.mutedUntil||0)<=Date.now()&&
+      <button type="button" className="stream-follow" disabled={busy.includes(action)}
+        aria-label={l('关注 ','Follow ','關注 ')+player.name} onClick={follow}><Plus size={14}/>{l('关注','Follow','關注')}</button>}
     {options&&<button className="tool feed-dots" type="button" aria-label={l('推荐选项','Feed options','推薦選項')}
       aria-haspopup="dialog" onClick={options}><Ellipsis/></button>}
   </div>;
@@ -48,22 +66,25 @@ export function PostByline({ post,stream=false,options }: { post: Post;stream?:b
   </div>;
 }
 
-export function PostActions({post, comments}: {post:Post; comments?:()=>void}) {
+export function PostActions({post,comments,expanded,count}: {post:Post; comments?:()=>void;expanded?:boolean;count?:number}) {
+  const record=useContext(TimelineStats);
+  const game=gameFor(post.gameName)?.id;
   const { go, vote, bookmark, bookmarks, user, busy, l } = useHub();
   const liked = Boolean(user && post.likedBy?.includes(user.id));
   const saved = bookmarks.includes(post.id);
   return <div className="post-actions">
-    <button aria-label={l('点赞','Like','按讚')} aria-pressed={liked} disabled={busy.includes(post.id)} onClick={() => vote(post)}>
+    <button aria-label={l('点赞','Like','按讚')} aria-pressed={liked} disabled={busy.includes(post.id)} onClick={() => vote(post,'like',()=>record?.('like',game))}>
       <ThumbsUp fill={liked ? 'currentColor' : 'none'}/>{post.likes || 0}
     </button>
-    <button aria-label={l('评论','Comments','留言')} onClick={comments || (() => go('post',post.id))}>
-      <MessageCircle/>{post.comments || 0}
+    <button aria-label={l('评论','Comments','留言')} aria-expanded={expanded} onClick={comments || (() => go('post',post.id))}>
+      <MessageCircle/>{count??post.comments??0}
     </button>
     <span title={l('浏览','Views','瀏覽')}><Eye/>{post.views || 0}</span>
     <button aria-label={saved ? l('取消收藏','Unsave') : l('收藏','Save')} aria-pressed={saved}
-      disabled={busy.includes('save-' + post.id)} onClick={() => bookmark(post)}>
+      disabled={busy.includes('save-' + post.id)} onClick={() => bookmark(post,()=>record?.('save',game))}>
       <Bookmark fill={saved ? 'currentColor' : 'none'}/>
     </button>
+    {expanded!==undefined&&<ShareMoment post={post}/>}
   </div>;
 }
 
@@ -76,12 +97,17 @@ export function Mention({post}:{post:Post}){
 
 function FeedCard({post,stream=false,options}: {post:Post;stream?:boolean;options?:()=>void}) {
   const { go, language, l, user } = useHub();
-  const view = () => go('post',post.id);
+  const [large,zoom]=useState<number>(),[comments,show]=useState<boolean>();
+  const ref=useRef<HTMLElement>(null);
+  const [total,count]=useState<number>();
+  const game=gameFor(post.gameName)?.id;
+  const record=useVisibleItem(ref,'shown',game);
+  const view=()=>{record?.('open',game);go('post',post.id);};
   const clip=localClip(post.videoUrl);
   const gallery=!!post.images?.length&&post.type!=='guide'&&!clip;
   const image = !gallery&&!clip&&post.images?.[0];
   const headline=!post.autoTitle||post.planned||(!post.content&&!gallery&&!post.poll&&!clip);
-  return <article className={stream?'post-card stream-post':'pane post-card'} data-read-game={stream&&user&&post.userId!==user.id?gameFor(post.gameName)?.id:undefined}>
+  return <article ref={ref} className={stream?'post-card stream-post':'pane post-card'} data-read-game={stream&&user&&post.userId!==user.id?gameFor(post.gameName)?.id:undefined}>
     <PostByline post={post} stream={stream} options={options}/>
     <Distinctions post={post}/>
     {(headline||post.content)&&<div className="post-preview">
@@ -97,11 +123,17 @@ function FeedCard({post,stream=false,options}: {post:Post;stream?:boolean;option
     <Mention post={post}/>
     {clip&&<Clip url={post.videoUrl!} poster={post.images?.[0]} game={post.gameName} compact/>}
     {post.poll&&<PollTeaser post={post} poll={post.poll}/>}
-    {gallery&&<button className="post-gallery" data-count={post.images.length} onClick={view}
+    {stream&&gallery?<div className="post-gallery" data-count={post.images.length}>
+      {post.images.map((src,i)=><button type="button" key={src+i} onClick={()=>zoom(i)}>
+        <img loading="lazy" src={src} alt={l('查看大图 ','View photo ','查看大圖 ')+(i+1)}/>
+      </button>)}
+    </div>:gallery&&<button className="post-gallery" data-count={post.images.length} onClick={view}
       aria-label={post.title+' · '+post.images.length}>
         {post.images.map((src,i)=><img key={i} loading="lazy" src={src} alt=""/>)}
     </button>}
+    {large!==undefined&&gallery&&<Gallery images={post.images} title={post.title} index={Math.min(large,post.images.length-1)} change={zoom}/>}
     <div className="tag-list">
+      {stream&&gallery&&!headline&&!post.content&&<button onClick={view}>{l('查看详情','Details','查看詳情')}</button>}
       {post.type==='guide'&&<button onClick={view}>{categoryLabel('guide',language)} · {readMinutes(post.content)}{l(' 分钟',' min',' 分鐘')}</button>}
       {post.videoUrl && <button onClick={view}><Video size={14}/>{l('查看详情','Details','查看詳情')}</button>}
       {(post.tags || []).slice(0,3).map(tag => <button key={tag} onClick={() => go('tag',tag)}>#{tag}</button>)}
@@ -109,7 +141,14 @@ function FeedCard({post,stream=false,options}: {post:Post;stream?:boolean;option
     {user&&post.recruitment&&<button className="recruit-badge" onClick={view}>
       <i/>{l('小队招募中','Recruiting','小隊招募中')} · {post.recruitment.members}/{post.recruitment.capacity}
     </button>}
-    <PostActions post={post}/>
+    {stream?<><MomentTeams post={post}/>
+      <PostActions post={post} count={comments?total:undefined} expanded={!!comments} comments={()=>show(!comments)}/>
+      {!comments&&!!post.preview?.length&&<button type="button" className="moment-preview"
+        aria-label={l('展开评论','Read replies','展開留言')} onClick={()=>show(true)}>
+        {post.preview.map((line,index)=><span key={index}><b>{line.name}</b> · {line.picture?l('[图片] ','[Photo] ','[圖片] '):''}{line.text}</span>)}
+      </button>}
+      {comments!==undefined&&<div hidden={!comments}><InlineComments key={user?.id} post={post} expanded={comments} count={count} close={()=>show(false)}/></div>}
+    </>:<PostActions post={post}/>}
   </article>;
 }
 
@@ -127,6 +166,9 @@ export function PostFeed({ scope = '', filters = true, start = 'all', sortable =
     user&&saved?.source==='following'?'following':'recommended');
   const [explore,expand]=useState<boolean>(community&&(saved?.explore??!!id));
   const [people,show]=useState(false),[settings,manage]=useState(false),[target,menu]=useState<Post>();
+  const [news,browse]=useState(false);
+  const visibility=useNewsVisibility(owner);
+  const record=useCommunityStats(community,source);
   const [removed,hide]=useState<string[]>([]);
   const [onlyActive,toggle]=useState(saved?.recruiting===true);
   const showActive=community&&!!user&&category==='team';
@@ -135,6 +177,7 @@ export function PostFeed({ scope = '', filters = true, start = 'all', sortable =
   const query=new URLSearchParams(scope);
   if(community){
     addOptions(query,options);
+    if(user)query.set('social','1');
     query.set('order',source==='recommended'?(user?'recommended':'discover'):order==='recent'?'latest':order);
     if(source==='following')query.set('following','1');
   }else if(sortable&&order!=='recent')query.set('order',order);
@@ -215,6 +258,8 @@ export function PostFeed({ scope = '', filters = true, start = 'all', sortable =
       <MyRallies/>
     </div>}
   </>;
+  const shelf=community&&source==='recommended'&&!count&&!visibility.hidden&&
+    <NewsShelf browse={()=>browse(true)} hide={()=>visibility.toggle(true)}/>;
   const list=<div className="feed" ref={container}>
       {feed.error&&<div className="load-error" role="alert">{errorText}
         <button className="text-link" onClick={feed.retry}>{l('重试','Retry','重試')}</button></div>}
@@ -228,27 +273,28 @@ export function PostFeed({ scope = '', filters = true, start = 'all', sortable =
         filtered.length===0&&source==='following'?<Blank action={<button className="btn soft" onClick={()=>show(true)}>
         <UserRoundPlus size={16}/>{l('发现玩家','Discover players','發現玩家')}</button>}>
         {l('关注的玩家还没有符合条件的帖子。','No matching posts from players you follow.','關注的玩家還沒有符合條件的貼文。')}</Blank>:
-        !filtered.length&&community&&source==='recommended'?<FeedWelcome manage={adjust} latest={()=>switchTo('all')}/>:
+        !filtered.length&&community&&source==='recommended'?<>{shelf}<FeedWelcome manage={adjust} latest={()=>switchTo('all')}/></>:
         filtered.length === 0 ? <Blank action={<button className="btn soft" onClick={() => open('submit',page === 'game' ? id : '')}>
         <SquarePen size={16}/>{l('分享一条动态','Share a post','分享一則動態')}</button>}>{l('这里还没有帖子。','No posts here yet.','這裡還沒有貼文。')}</Blank>
-        : filtered.map(post => source==='recommended'&&removed.includes(post.id)?
+        : filtered.map((post,i)=><Fragment key={post.id}>{source==='recommended'&&removed.includes(post.id)?
           <div key={post.id} className="feed-dismissed" role="status"><EyeOff size={16}/>
             {l('已从推荐中隐藏','Hidden from For you','已從推薦中隱藏')}
             <button className="text-link" disabled={interests.saving} onClick={()=>void undo(post.id)}>
               <Undo2 size={15}/>{l('撤销','Undo','復原')}</button>
           </div>:
-          <FeedCard post={post} stream={community} key={post.id} options={source==='recommended'?()=>menu(post):undefined}/>)}
+          <FeedCard post={post} stream={community} options={source==='recommended'?()=>menu(post):undefined}/>}
+          {i===Math.min(1,filtered.length-1)&&shelf}</Fragment>)}
       {feed.next && <button ref={more} className="btn more-feed" disabled={feed.busy} onClick={feed.more}>
         {feed.busy&&<Spinner/>}
         {l('加载更多','Show more','載入更多')}<ChevronDown size={16}/></button>}
     </div>;
 
   if(!community)return <>{filterBar}{list}</>;
-  return <div className="with-rail stream-layout">
+  return <TimelineStats.Provider value={record}><div className="with-rail stream-layout">
     <div className="main-column stream-column" {...swipe}>
       <h1 className="stream-title">{l('社区','Community','社群')}</h1>
       <StreamBar source={source} select={switchTo} expanded={explore} filtered={count>0}
-        toggle={()=>{expand(!explore);top();}} manage={adjust}/>
+        toggle={()=>{expand(!explore);top();}} manage={adjust} news={()=>browse(true)}/>
       {explore?<section className="stream-explore" aria-label={l('探索社区','Explore community','探索社群')}>
         <ForumTools value={options} set={setOptions}/>
         {filterBar}
@@ -261,13 +307,14 @@ export function PostFeed({ scope = '', filters = true, start = 'all', sortable =
         </button>
         <button className="text-link" onClick={clear}><X size={14}/>{l('清空筛选','Reset filters','清除篩選')}</button>
       </div>}
-      <StreamCompose/>
+      <MomentComposer key={owner} game={options.game} published={()=>{clear();expand(false);switchTo('all');}}/>
       {list}
     </div>
     <StreamRail manage={adjust} people={discover}/>
+    {news&&<NewsBrowser key={owner} initial={gameFor(options.game)?.id} close={()=>browse(false)} visibility={visibility}/>}
     {user&&people&&<People close={changed=>{show(false);if(changed)void refresh();}}/>}
     {user&&settings&&<InterestSheet close={()=>manage(false)}/>}
     {target&&<FeedActions post={target} close={()=>menu(undefined)} manage={adjust}
       hidden={()=>hide(ids=>[...ids,target.id])}/>}
-  </div>;
+  </div></TimelineStats.Provider>;
 }

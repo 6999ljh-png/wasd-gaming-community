@@ -10,7 +10,7 @@ import {Portrait} from './ui/portrait';
 import {Sheet,Spinner} from './Surface';
 import {ReportButton} from './SafetyActions';
 
-type Comment={
+export type Comment={
   id:string;userId:string;author:Author;createdAt:string;content:string;likes:number;liked:boolean;
   editedAt?:string;image?:string;pinned?:boolean;replies:number;
   reply?:{id:string;userId:string;name:string;content:string};mention?:{id:string;name:string};

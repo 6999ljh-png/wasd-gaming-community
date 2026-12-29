@@ -20,9 +20,6 @@
 .stream-compose,.stream-user,.stream-name>div,.stream-filtered,.feed-dismissed {display:flex;align-items:center;min-width:0}
 .stream-compose {width:100%;gap:13px;padding:15px var(--row-pad);text-align:left;color:var(--muted);
   border-bottom:1px solid var(--line);font-size:15px}
-.stream-compose>span:nth-child(2){min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.stream-compose>i {width:36px;height:36px;flex:none;border-radius:50%;background:var(--tint);color:var(--primary);display:grid;place-items:center}
-.stream-compose>svg {margin-left:auto;flex:none;color:var(--primary)}
 .stream-compose:hover {color:var(--ink);background:color-mix(in srgb,var(--hover) 45%,transparent)}
 .stream-column .feed {gap:0;min-width:0}
 .stream-post {position:relative;min-width:0;border-bottom:1px solid var(--line);padding:20px var(--row-pad) 10px;scroll-margin-top:65px}

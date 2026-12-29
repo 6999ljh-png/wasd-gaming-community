@@ -1,4 +1,5 @@
-import {useEffect,useState} from 'react';
+import {TimelineStats} from '../hooks/useCommunityStats';
+import {useContext,useEffect,useState} from 'react';
 import {ArrowDown,ArrowUp,Check,ChevronRight,EyeOff,Info,SlidersHorizontal,Sparkles,Undo2} from 'lucide-react';
 import {useHub,type Post} from '../contexts/HubContext';
 import type {FeedProfile,Picks} from '../hooks/useFeedInterests';
@@ -77,6 +78,7 @@ function PreferenceForm({profile,close}:Close&{profile:FeedProfile}){
       <button className="privacy-toggle" type="button" role="switch" aria-checked={enabled} disabled={saving}
         aria-label={l('个性化推荐','Personalized feed','個人化推薦')} onClick={()=>enable(!enabled)}><span/></button>
     </div>
+    <p>{l('开启时，游戏快讯也会参考兴趣。社区按小时汇总动态曝光、互动和匹配转化，不在统计表中保存账号或帖子编号。关闭后停止这些统计。','While enabled, interests guide game news. Hourly community totals for views, actions and matching contain no player or post IDs. Turning this off stops these counts.','開啟時，遊戲快訊也會參考興趣。社群按小時彙總動態曝光、互動和配對轉化，統計表不儲存帳號或貼文編號。關閉後停止這些統計。')}</p>
     <p>{enabled?l('依据关注、常玩、游戏库和近 30 天的匹配、互动、浏览与搜索推荐。只记录游戏和行为类别，不保存搜索词，不读取私信。',
       'Uses follows, favorites, library and 30 days of matching, reactions, reading and searches. Only game and activity categories are kept. No search terms or private messages.',
       '依據關注、常玩、遊戲庫和近 30 天的配對、互動、瀏覽與搜尋推薦。只記錄遊戲和行為類別，不儲存搜尋詞，不讀取私訊。'):
@@ -122,6 +124,7 @@ export function FeedActions({post,close,hidden,manage}:Close&{post:Post;hidden:(
   const {interests:{profile,change,saving,error,refresh},user,l,language,notify,errorText,open}=useHub();
   const [why,explain]=useState(false),[failed,fail]=useState(false);
   const reason=useReasons();
+  const record=useContext(TimelineStats);
   const key=keyFor(post),game=gameFor(post.gameName);
   const label=game?gameTitle(game,language):categoryLabel(key.slice(5),language);
   const less=profile?.choices[key]===-1;
@@ -131,6 +134,7 @@ export function FeedActions({post,close,hidden,manage}:Close&{post:Post;hidden:(
     if(less)delete choices[key];else choices[key]=-1;
     const ok=await change(hide?{post:post.id,hide:true}:{choices});
     if(!ok){fail(true);return;}
+    if(hide||!less)record?.(hide?'hide':'less',game?.id,profile.revision+(hide?0:1));
     if(hide)hidden();
     else notify(less?l('已恢复默认推荐','Default restored','已恢復預設推薦'):
       l('将减少推荐','You’ll see less of','將減少推薦')+' · '+label);

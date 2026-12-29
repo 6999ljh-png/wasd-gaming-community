@@ -1,3 +1,5 @@
+import {mountNews} from './news.mjs';
+import {mountCommunityCounts} from './community-metrics.mjs';
 import {mountDiscovery} from './curation.mjs';
 import {mountPolls,pollCopy,summary} from './polls.mjs';
 import {shortenUnused} from './drafts.mjs';
@@ -63,6 +65,8 @@ export function mountForum(app) {
   mountPolls(app);
   mountDiscovery(app);
   mountInterests(app);
+  mountCommunityCounts(app);
+  mountNews(app);
   app.get('/posts',c=>pageOfPosts(c,selection,post));
   app.get('/forum/counts',async c=>{
     const uid=c.get('user')||'';
