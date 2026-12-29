@@ -1,3 +1,5 @@
+import {NowWaiting} from './Evening';
+import {FlexibleGames,FlexibleHint} from './FlexibleGames';
 import { useState } from 'react';
 import { ArrowRight,Check,ChevronDown,Coffee,Gamepad2,Globe2,Mic,MicOff,Search,ShieldCheck,SlidersHorizontal,Swords,Zap } from 'lucide-react';
 import { useTeam } from '../contexts/DuoContext';
@@ -78,10 +80,10 @@ export function QuickMatch(){
     voice&&voice!=='any'&&speech[voice],listed&&l('大厅匿名招募','List anonymously','大廳匿名招募'),
   ].filter(Boolean);
   function pick(id:string){
-    if(game!==id){
+    if(game!==id||selection.extraGames?.length){
       // Preselected server and mic survive the very first game choice. After
       // that, switching games always restores that game's own preferences.
-      choose({...selection,...(game?readPrefs(user?.id||'',id):{}),game:id});
+      choose({...selection,...(game&&game!==id?readPrefs(user?.id||'',id):{}),game:id,extraGames:undefined});
       setListing(false);
     }
     setSheet(sheet==='pick-first'?'preferences':undefined);
@@ -100,7 +102,7 @@ export function QuickMatch(){
     !game?l('选游戏，找队友','Choose a game to match','選遊戲，找隊友'):!user?l('登录后开始匹配','Sign in to match','登入後開始配對'):
     listed?l('匿名招募并匹配','List & match','匿名招募並配對'):l('开始随机匹配','Start random duo','開始隨機配對');
   return <div className="quick-match">
-    <GameStrip picker={{selected:game,pick,showAll:()=>setSheet('games')}}/>
+    <GameStrip picker={{selected:game,extra:selection.extraGames,pick,showAll:()=>setSheet('games')}}/>
     <div className="quick-modes" role="group" aria-label={t('duo.mode')}>
       {(['casual','competitive'] as const).map(item=><button type="button" key={item}
         aria-pressed={mode===item} onClick={()=>choose({...selection,mode:item})}>
@@ -123,6 +125,7 @@ export function QuickMatch(){
       {ranked&&<RankPicker game={game} fallback={legacyRank}/>}
     </div>
     {ranked&&<RankHint game={game} fallback={legacyRank} strict={sameRank}/>}
+    <FlexibleHint options={selection}/>
     <button type="button" className="btn solid match-launch" onClick={start}
       disabled={!!duo.pending||!!user&&!squad&&!outgoing&&blocked}>
       {squad||outgoing?<ArrowRight size={20}/>:game?<Zap size={21} fill="currentColor"/>:<Gamepad2 size={22}/>}{title}
@@ -131,6 +134,7 @@ export function QuickMatch(){
       <button type="button" aria-label={more} onClick={()=>setSheet(game?'preferences':'pick-first')}>
         <SlidersHorizontal size={15}/>{more}{!!tags.length&&<b>{tags.length}</b>}
       </button>
+      <FlexibleGames options={selection} apply={v=>{choose(v);if(v.game!==game)setListing(false);}}/>
       {!!tags.length&&<>
         <button type="button" className="quick-tags" aria-label={tags.join(' · ')} onClick={()=>setSheet('preferences')}>
           {tags.map((tag,index)=><span key={index}>{tag}</span>)}
@@ -141,6 +145,7 @@ export function QuickMatch(){
       </>}
     </div>
     <div className="match-privacy"><ShieldCheck size={15}/>{t('duo.privacy')}</div>
+    <NowWaiting pick={id=>{pick(id);document.querySelector('.quick-match')?.scrollIntoView({block:'nearest'});}}/>
     {(sheet==='games'||sheet==='pick-first')&&<GamePicker selected={game} pick={pick} close={()=>setSheet(undefined)}/>}
     {sheet==='preferences'&&game&&<MorePreferences key={game} value={selection}
       listed={listed} canList={canList} close={()=>setSheet(undefined)}

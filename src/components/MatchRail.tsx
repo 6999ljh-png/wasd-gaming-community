@@ -2,6 +2,7 @@ import { ChevronRight,Gamepad2,History,LockKeyhole,Radio,UserRoundPlus,UsersRoun
 import { useHub } from '../contexts/HubContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useTeam } from '../contexts/DuoContext';
+import {NightEntry} from './Evening';
 import { useCommunity } from '../contexts/CommunityContext';
 import { readPrefs } from '../utils/duoPrefs';
 import { gameFor,gameTitle } from '../utils/games';
@@ -108,6 +109,7 @@ function LobbyPanel(){
 
 export function MatchRail({recent}:{recent:Recents}){
   return <aside className="match-rail">
+    <NightEntry/>
     <RecentPanel recent={recent}/>
     <LobbyPanel/>
   </aside>;

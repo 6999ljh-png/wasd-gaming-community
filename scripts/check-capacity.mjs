@@ -6,7 +6,7 @@ import { Miniflare,convertV4MiniflareOptions } from '../deploy/node_modules/mini
 import { migrations,planOf } from '../deploy/migrations.mjs';
 import { migrate } from '../worker/managed-db.mjs';
 import { indexHistory } from '../worker/post-search.mjs';
-import { hash,id } from '../worker/db.mjs';
+import { hash,id,games } from '../worker/db.mjs';
 import { site } from '../worker/release-format.mjs';
 
 const {release}=JSON.parse(await readFile('dist/frontend.json','utf8'));
@@ -100,6 +100,38 @@ try {
     assert.equal(data.opponent.gameTag,'local-'+p.peer.n);
   });
   await measure('leave',players.filter(p=>p.n<p.peer.n),async p=>{
+    assert.equal((await request(p,'/match/leave',{ticketId:p.ticketId})).status,'idle');
+  });
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM seats').first()).n,0);
+  // 120 non-overlapping combinations, across all five concrete servers,
+  // both modes and two disjoint sets of twelve titles. Only an alternate
+  // game can find a paused player. No one may claim a room before wake.
+  const waiting=players.slice(0,120),online=players.slice(120,240);
+  const opts=i=>({mode:i>=60?'competitive':'casual',mic:true,region:['cn','asia','eu','na','oce'][Math.floor(i/12)%5]});
+  await measure('pause',waiting,async(p,i)=>{
+    p.ticketId=id();
+    const ticket=await request(p,'/match/join',{...opts(i),ticketId:p.ticketId,game:games[i%12]});
+    assert.equal(ticket.status,'searching');
+    const watch=await request(p,'/match/watch',{ticketId:p.ticketId,minutes:30});
+    assert.ok(watch.watchUntil>watch.watchFrom);
+    p.watchUntil=watch.watchUntil;
+  });
+  assert.deepEqual((await request(online[0],'/match/activity')).waiting,[]);
+  await measure('flexible',online,async(p,i)=>{
+    p.ticketId=id();
+    const data=await request(p,'/match/join',{...opts(i),ticketId:p.ticketId,game:games[12+i%12],extraGames:[games[i%12]]});
+    assert.equal(data.status,'searching');
+  });
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM seats WHERE room IS NOT NULL').first()).n,0);
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM seats WHERE alert_at IS NOT NULL').first()).n,waiting.length);
+  await measure('wake',waiting,async(p,i)=>{
+    const result=await request(p,'/match/wake',{ticketId:p.ticketId,watchUntil:p.watchUntil});
+    assert.equal(result.status,'found');
+    assert.equal(result.game,games[i%12]);
+    assert.equal(result.opponent.id,online[i].id);
+  });
+  assert.equal((await db.prepare('SELECT count(DISTINCT room) AS n FROM seats').first()).n,waiting.length);
+  await measure('endFlexible',online,async p=>{
     assert.equal((await request(p,'/match/leave',{ticketId:p.ticketId})).status,'idle');
   });
   assert.equal((await db.prepare('SELECT count(*) AS n FROM seats').first()).n,0);
@@ -246,7 +278,7 @@ try {
     const duplicate=await request(p,'/growth/claim',{action:'checkin',day});
     assert.equal(duplicate.granted,0);
   });
-  console.log(JSON.stringify({requests:total,rooms:rooms.size,squads:groups.size,recruited:captains.length,bookings:hosts.length,remainingSeats:0,ok:true}));
+  console.log(JSON.stringify({requests:total,rooms:rooms.size,alertedPairs:waiting.length,squads:groups.size,recruited:captains.length,bookings:hosts.length,remainingSeats:0,ok:true}));
 }finally{
   await mf.dispose();
 }

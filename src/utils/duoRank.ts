@@ -24,5 +24,6 @@ export function searchOptions(value:Options,rank:string|undefined,board=false):O
   delete rules.rank;
   const ranked=rankedGame(game,mode);
   return {game,mode,mic,region,sameMic,style,language,rules,skill:board?value.skill:0,
+    ...(value.extraGames?.length&&{extraGames:value.extraGames}),
     ...(ranked&&{rank,sameRank:!!value.sameRank})};
 }

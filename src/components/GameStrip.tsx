@@ -5,7 +5,7 @@ import { gameTitle } from '../utils/games';
 import { GameIcon } from './ui/portrait';
 import { useOrderedGames } from './GameCatalog';
 
-type Picker={selected:string;pick:(id:string)=>void;showAll:()=>void};
+type Picker={selected:string;extra?:string[];pick:(id:string)=>void;showAll:()=>void};
 
 export function GameStrip({picker}:{picker?:Picker}) {
   const games=useOrderedGames();
@@ -65,9 +65,9 @@ export function GameStrip({picker}:{picker?:Picker}) {
       <button className="more" onClick={picker?picker.showAll:()=>go('games')}>{l('全部游戏','All games','所有遊戲')} · {games.length}<ChevronRight/></button>
     </div>
     <div className="game-strip" ref={stripRef} role="group" aria-label={label}>{games.map(game =>
-      <button className="hub-tile" key={game.id} aria-pressed={picker?picker.selected===game.id:undefined}
+      <button className="hub-tile" key={game.id} aria-pressed={picker?picker.selected===game.id||!!picker.extra?.includes(game.id):undefined}
         title={gameTitle(game,language)} onClick={()=>picker?picker.pick(game.id):go('game',game.id)}>
-        <span><GameIcon game={game}/>{picker?.selected===game.id&&<i><Check size={13} strokeWidth={3.5}/></i>}</span>
+        <span><GameIcon game={game}/>{(picker?.selected===game.id||picker?.extra?.includes(game.id))&&<i><Check size={13} strokeWidth={3.5}/></i>}</span>
         <strong>{gameTitle(game,language)}</strong>
       </button>)}
     </div>

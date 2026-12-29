@@ -27,7 +27,7 @@ export interface Invitation extends Pick<Options,'game'|'mode'|'mic'|'region'|'r
 }
 export type Party = {
   now:number;
-  current:null|{game:string;mode:Options['mode'];ticketId:string;paired:boolean;privateRoom:boolean;readyUntil:number|null;startedAt?:number};
+  current:null|{game:string;mode:Options['mode'];ticketId:string;paired:boolean;privateRoom:boolean;readyUntil:number|null;startedAt?:number;watchUntil?:number;alertAt?:number|null;alertGame?:string|null};
   invitations:Invitation[];
 };
 export type SquadBrief={id:string;game:string;capacity:number;members:number;last:number|null;version:number;
@@ -200,6 +200,7 @@ function AccountCommunity({ userId, token, children }: { userId?: string; token?
           setParty({...next.party,now:lastUpdate,
             invitations:next.party.invitations.map(i=>({...i,expires:i.expires+offset})),
             current:next.party.current&&{...next.party.current,
+              watchUntil:next.party.current.watchUntil?next.party.current.watchUntil+offset:undefined,
               startedAt:next.party.current.startedAt?next.party.current.startedAt+offset:undefined,
               readyUntil:next.party.current.readyUntil?next.party.current.readyUntil+offset:null}});
         }

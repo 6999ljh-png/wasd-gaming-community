@@ -250,13 +250,19 @@ function JoinListing({entry,server,unavailable,close,reload}:{
 export function DuoBoard(){
   const {squad}=useCommunity();
   const {user,open,go,id,l,modal}=useHub();
-  const {duo,recruit,active,current,outgoing,showInvites,showMatch}=useTeam();
+  const {duo,recruit,active,current,outgoing,showInvites,showMatch,target,setTarget}=useTeam();
   const [filters,setFilters]=useState<Filters>(()=>({...all,game:gameFor(id)?.id||''}));
   const {page,failed,loading,refresh}=useBoard(filters);
   const [entry,select]=useState<Listing>();
   const muted=!!user?.mutedUntil&&user.mutedUntil>Date.now();
   const filtered=!!(filters.game||filters.mode||filters.mic||filters.region!=='any');
   const items=page?.listings||[];
+  useEffect(()=>{
+    if(!page||target?.page!=='lobby')return;
+    setTarget(undefined);
+    const chosen=page.listings.find(item=>item.id===target.id&&item.game===target.game);
+    if(chosen)select(chosen);
+  },[target,setTarget,page]);
   const listed=duo.match.status==='searching'&&duo.match.listed;
   const idle=!active&&!outgoing&&!squad;
   const launch=()=>recruit({

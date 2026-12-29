@@ -40,16 +40,24 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
   const dialogActive=useMountedRef();
   const {user,api,preferred,page,id,language,l,go,refresh,setPosts,errorText,notify}=useHub();
   const {friends,squad,refreshParty,loading:friendsLoading,loadFailed:friendsFailed}=useCommunity();
-  const {active,outgoing}=useTeam();
+  const {active,outgoing,teamPost}=useTeam();
   const games=useOrderedGames();
   const game=gameFor(preferred||(page==='game'?id:page==='forum'?history.state?.feed?.options?.game:''))?.id||'';
-  const squadPost=!initial&&page==='squads'&&!!game;
-  const scope='wasd-draft-'+user?.id+(squadPost?'/squad/'+game:'');
+  const searchPost=!initial&&teamPost?.game===game?teamPost:undefined;
+  const squadPost=!initial&&!searchPost&&page==='squads'&&!!game;
+  const scope='wasd-draft-'+user?.id+(searchPost?'/search/'+game:squadPost?'/squad/'+game:'');
   const feed=page==='forum'||page==='game'||page==='home'?history.state?.feed?.category||id:'';
   const shortcut=page==='forum'?(history.state?.feed?.options?.media||id):'';
   const category=squadPost?'team':['guide','team','highlight'].includes(feed)?feed:shortcut==='video'?'highlight':'discussion';
   const [draft,set]=useState<EditorDraft>(()=>{
     if(initial)return editCopy(initial);
+    if(searchPost){
+      // Private, separate scratch space. A team shortcut can neither
+      // overwrite the ordinary composer nor publish on the user's behalf.
+      const preset={...fresh(game,'team'),title:searchPost.title,content:searchPost.content};
+      const edited=restore(scope,preset);
+      return publishing.has(edited.studioKey)?preset:edited;
+    }
     const poll=['voting','poll'].includes(shortcut);
     const defaults=fresh(game,poll?'discussion':category);
     if(poll)defaults.poll=newPoll();
@@ -58,7 +66,7 @@ export function PostStudio({initial,close}:{initial?:Post;close:()=>void}){
     return publishing.has(saved.studioKey)?defaults:saved;
   });
   const [error,warn]=useState(''),[posting,send]=useState(false),[uploading,upload]=useState(false),[saving,save]=useState(false);
-  const [box,openBox]=useState(false),[preview,view]=useState(false),[savedLocal,local]=useState(true);
+  const [box,openBox]=useState(false),[preview,view]=useState(!!searchPost&&!!draft.content),[savedLocal,local]=useState(true);
   const [emoji,emotes]=useState(false),[withLink,link]=useState(!!draft.videoUrl&&!localClip(draft.videoUrl)),[withMention,at]=useState(!!draft.mention);
   const bot=useBotCheck(initial?null:'post');
   const root=useRef<HTMLFormElement>(null),content=useRef<HTMLTextAreaElement>(null);

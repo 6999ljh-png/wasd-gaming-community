@@ -266,8 +266,11 @@ export function PartyDock(){
   if(modal||chatWith||!user||(!first&&!ongoing)||(page==='home'&&ongoing))return null;
   const hasMessage=!!last&&last!==seen.current;
   const paired=!!room||current?.paired;
+  const watch=match.status==='searching'?match.watchEndsAt:current?.watchUntil;
+  const alert=match.status==='searching'?match.alertGame:current?.alertGame;
   let title:string;
   if(!ongoing)title=first.outgoing?l('等待 ','Waiting for ','等待 ')+first.name:first.name+l(' 邀你双排',' invited you',' 邀你雙排');
+  else if(watch)title=alert?l('有人找队友','Match alert','有人找隊友'):l('正在等提醒','Alerts on','正在等提醒');
   else if(hasMessage)title=l('队伍有新消息','New team message','隊伍有新訊息');
   else if(ongoing.ticketId===acceptedTicket)title=l('好友已接受邀请','Invite accepted','好友已接受邀請');
   else if(room)title=room.privateRoom?room.opponent.name:t('match.found');
@@ -275,17 +278,17 @@ export function PartyDock(){
   else title=t(paired?'match.found':'match.searching');
   const data=ongoing||first;
   const started=match.status==='searching'?Date.parse(match.startedAt):current?.startedAt;
-  const action=ongoing?(paired?l('进入房间','Join room','進入房間'):l('查看匹配','View search','查看配對')):
+  const action=watch?l('查看提醒','View alert','查看提醒'):ongoing?(paired?l('进入房间','Join room','進入房間'):l('查看匹配','View search','查看配對')):
     first.outgoing?l('查看','View','查看'):l('查看邀请','Review','查看邀請');
   return <aside className={'party-dock'+(paired?' is-paired':'')} aria-label={l('双排动态','Duo updates','雙排動態')}>
     <button type="button" onClick={()=>ongoing?showMatch(ongoing.ticketId):showInvites(first.peer)}>
-      <GameIcon game={gameFor(data.game)!}/>
+      <GameIcon game={gameFor(alert||data.game)!}/>
       <span className="party-brief">
         <strong role="status">{title}</strong>
-        <small>{t('duo.game.'+data.game)} · {room&&!room.privateRoom?room.opponent.name:t('duo.'+data.mode)}</small>
+        <small>{t('duo.game.'+(alert||data.game))} · {room&&!room.privateRoom?room.opponent.name:t('duo.'+data.mode)}</small>
       </span>
       {/* A new deadline starts from the current instant, not the previous search tick. */}
-      {ongoing?(readyBy?<Clock key="ready" until={readyBy}/>:!paired&&started!==undefined?<Clock key="search" since={started}/>:null):invitations.length>1?
+      {watch?<Clock key="watch" until={watch}/>:ongoing?(readyBy?<Clock key="ready" until={readyBy}/>:!paired&&started!==undefined?<Clock key="search" since={started}/>:null):invitations.length>1?
         <b className="party-count">{invitations.length}</b>:<Clock until={first.expires}/>}
       <span className="party-open">{action}<ArrowRight size={15}/></span>
     </button>

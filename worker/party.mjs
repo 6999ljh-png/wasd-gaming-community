@@ -12,10 +12,10 @@ const lifetime=120000;
 export function partyQueries(db,uid,now) {
   return [
     stmt(db,`SELECT s.ticket AS ticketId,s.game,s.mode,s.room IS NOT NULL AS paired,
-        s.invitation IS NOT NULL AS privateRoom,s.deadline AS readyUntil,s.joined AS startedAt
-      FROM seats s WHERE s.player=? AND s.heartbeat>? AND (s.deadline IS NULL OR s.deadline>?)
+        s.invitation IS NOT NULL AS privateRoom,s.deadline AS readyUntil,s.joined AS startedAt,s.watch_until AS watchUntil,s.alert_at AS alertAt,s.alert_game AS alertGame
+      FROM seats s WHERE s.player=? AND ((s.watch_until IS NULL AND s.heartbeat>?) OR s.watch_until>?) AND (s.deadline IS NULL OR s.deadline>?)
         AND (s.room IS NULL OR EXISTS(SELECT 1 FROM seats o WHERE o.room=s.room AND o.player<>s.player AND o.heartbeat>?))`,
-      uid,now-45000,now,now-45000),
+      uid,now-45000,now,now,now-45000),
     stmt(db,`SELECT i.id,i.game,i.rules,i.mode,i.region,i.mic,i.expires,i.sender=? AS outgoing,
         p.id AS peer,p.avatar,p.name
       FROM duo_invites i JOIN players p ON p.id=CASE WHEN i.sender=? THEN i.recipient ELSE i.sender END
@@ -25,6 +25,7 @@ export function partyQueries(db,uid,now) {
 }
 export function partySnapshot(seat,invitations,now) {
   const mine=seat.results[0];
+  if(mine&&!mine.watchUntil){delete mine.watchUntil;delete mine.alertAt;delete mine.alertGame;}
   return {now,current:mine?{...mine,paired:!!mine.paired,privateRoom:!!mine.privateRoom}:null,
     invitations:invitations.results.map(row=>({...withRules(row),mic:!!row.mic,outgoing:!!row.outgoing}))};
 }

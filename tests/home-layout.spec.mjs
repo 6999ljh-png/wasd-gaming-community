@@ -1,3 +1,4 @@
+import {evening} from '../worker/match-night.mjs';
 import { test, expect } from '@playwright/test';
 
 // WebKit can derive an oversized flex item width from min-height and aspect-ratio.
@@ -6,6 +7,7 @@ test.use({ browserName: 'webkit', isMobile: true, hasTouch: true, locale: 'zh-CN
 test.beforeEach(async ({ page }) => {
   const guest = {
     '/api/1/session': { id:null },
+    '/api/1/match/activity': {...evening(Date.now()),waiting:[],bookings:[],mine:null},
     '/api/1/auth/challenge':{sitekey:null},
     '/api/1/auth/google/options': {enabled:false},
     '/api/1/leaderboard': { leaderboard:[] },

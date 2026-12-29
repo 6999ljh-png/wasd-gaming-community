@@ -22,9 +22,11 @@ function MatchHero(){
   const {match,review}=duo;
   const peer=match.status==='found'?match.opponent:null;
   const ready=match.status==='found'&&match.ready&&match.opponent.ready;
-  const stage=ready?'ready':peer?'paired':match.status==='searching'?'searching':!active&&review?'finished':'idle';
+  const stage=ready?'ready':peer?'paired':match.status==='searching'?(match.watchUntil?(match.alertAt?'alerted':'paused'):'searching'):!active&&review?'finished':'idle';
   const title={
     idle:['随机','双排','Random ','duo','隨機','雙排'],
+    alerted:['匹配','提醒','Duo ','alert','配對','提醒'],
+    paused:['等待','提醒','Alerts ','on','等待','提醒'],
     searching:['正在','匹配','Searching','…','正在','配對'],
     paired:['匹配','成功','Duo ','found','配對','成功'],
     ready:['组队','成功','Both ','ready','組隊','成功'],

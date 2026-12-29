@@ -317,11 +317,11 @@ async function invite(c) {
         JOIN players p ON p.id=? AND p.allow_invites=1
         WHERE s.id=? AND s.owner=? AND s.rally_post IS NULL AND ${open} AND ${authorized}
         AND NOT EXISTS(SELECT 1 FROM squad_members WHERE player=?)
-        AND NOT EXISTS(SELECT 1 FROM seats WHERE player=? AND heartbeat>?)
+        AND NOT EXISTS(SELECT 1 FROM seats WHERE player=? AND ((watch_until IS NULL AND heartbeat>?) OR watch_until>?))
         AND NOT EXISTS(SELECT 1 FROM duo_invites WHERE sender=? AND expires>?)
         AND NOT EXISTS(SELECT 1 FROM restrictions WHERE player=? AND expires>?)
         AND (SELECT count(*) FROM squad_invites WHERE recipient=?)<5 RETURNING id`,
-      id(),peer,now+120000,a,b,peer,room,uid,...openArgs(peer,now),...auth(c,uid,now),peer,peer,now-45000,peer,now,peer,now,peer)
+      id(),peer,now+120000,a,b,peer,room,uid,...openArgs(peer,now),...auth(c,uid,now),peer,peer,now-45000,now,peer,now,peer,now,peer)
   ]);
   requireThat(result.at(-1).results.length,409);
   signal(c,'party',uid,peer);

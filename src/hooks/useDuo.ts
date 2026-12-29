@@ -8,11 +8,18 @@ import type { ChatMessage, OutgoingMessage } from '../components/MatchChat';
 
 export interface Options extends Preferences {
   game: string;
+  extraGames?: string[];
   mode: 'casual' | 'competitive';
   mic: boolean;
 }
 
-interface Waiting extends Options {
+export interface WaitState extends Options {
+  watchUntil?: number;
+  watchFrom?: number;
+  watchEndsAt?: number;
+  push?: boolean;
+  alertAt?: number | null;
+  alertGame?: string | null;
   status: 'searching';
   listed: boolean;
   ticketId: string;
@@ -43,9 +50,9 @@ export interface Room extends Options {
   messages: ChatMessage[];
 }
 
-type Match = { status: 'idle' } | Waiting | Room;
+type Match = { status: 'idle' } | WaitState | Room;
 export type Round = { options:Options; peer?:string };
-type Pending = 'resume' | 'join' | 'ready' | 'leave' | 'listing' | null;
+type Pending = 'resume' | 'join' | 'ready' | 'leave' | 'listing' | 'watch' | 'wake' | 'handoff' | null;
 
 export function useDuo(userId: string, token: string, onClose: () => void) {
   const { matchVersion, connected, refreshParty } = useCommunity();
@@ -100,7 +107,7 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
     const offset=state.serverTime?Date.now()-state.serverTime:0;
     const local=(date:string)=>new Date(Date.parse(date)+offset).toISOString();
     setMatch(state.status==='searching'
-      ? {...state,startedAt:local(state.startedAt)}
+      ? {...state,startedAt:local(state.startedAt),watchEndsAt:state.watchUntil&&state.watchUntil+offset}
       : {...state,readyUntil:state.readyUntil&&local(state.readyUntil)});
     setDisconnected(false);
     setPending(null);
@@ -127,9 +134,15 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
   // Subscribe to invalidations via CommunityProvider. A timed refresh also renews
   // membership and recovers from a missed notification or unavailable socket.
   useEffect(() => { sync(); }, [sync, matchVersion]);
+  const watchEndsAt=match.status==='searching'?match.watchEndsAt:undefined;
+  useEffect(()=>{
+    if(!watchEndsAt)return;
+    const id=setTimeout(sync,Math.max(0,watchEndsAt-Date.now()+200));
+    return ()=>clearTimeout(id);
+  },[watchEndsAt,sync]);
   useEffect(() => {
     if (match.status === 'idle' && pending !== 'resume') return;
-    const timer = setInterval(sync, connected && !disconnected ? 10_000 : 2200);
+    const timer = setInterval(sync, watchEndsAt ? (connected ? 60000 : 12000) : connected && !disconnected ? 10_000 : 2200);
     window.addEventListener('online', sync);
     document.addEventListener('visibilitychange', sync);
     return () => {
@@ -137,8 +150,8 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
       window.removeEventListener('online', sync);
       document.removeEventListener('visibilitychange', sync);
     };
-  }, [sync, match.status, connected, disconnected, pending]);
-  const waitingSince = match.status==='searching'&&(match.skill||match.rank&&!match.sameRank)?match.startedAt:null;
+  }, [sync, match.status, connected, disconnected, pending, !!watchEndsAt]);
+  const waitingSince = match.status==='searching'&&!match.watchUntil&&(match.skill||match.rank&&!match.sameRank||match.extraGames?.length)?match.startedAt:null;
   useEffect(()=>{
     if(!waitingSince)return;
     const timers=[12000,30000].map(ms=>Date.parse(waitingSince)+ms+180-Date.now())
@@ -217,6 +230,30 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
     });
   }
 
+  async function changeSearch(action:'watch'|'wake'|'handoff',fields:object={}){
+    if(match.status!=='searching'||pending||closing.current)return false;
+    const {ticketId,watchUntil}=match;
+    let ok=false;
+    setPending(action);
+    await enqueue(async()=>{
+      if(ticket.current!==ticketId||closing.current)return;
+      try{
+        const state=await communityApi<Match>(token,'/match/'+action,{ticketId,watchUntil,...fields});
+        if(closing.current||ticket.current!==ticketId)return;
+        if(action==='handoff')reset();
+        else {receive(state);refreshParty();}
+        ok=true;
+      }catch{
+        // A room may have won while a dialog was open. Never release that
+        // room or navigate away until the server acknowledges the change.
+        if(closing.current)return;
+        setPending(null);
+        sync();
+      }
+    });
+    return ok;
+  }
+
   function leave(close: boolean) {
     if (closing.current) return;
     const ticketId = ticket.current;
@@ -267,7 +304,7 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
   }
 
   return {
-    match, pending, notice, disconnected, join, leave, ready, setListing, resume, ended, refresh:sync,
+    match, pending, notice, disconnected, join, leave, ready, setListing, changeSearch, resume, ended, refresh:sync,
     review,dismissReview:()=>setReview(undefined),
     send: (message: OutgoingMessage) => update('message', message),
   };

@@ -48,11 +48,12 @@ export function useDuoRanks(uid:string,guest?:Options){
   // A slow profile read must not add a step to a normal search. Leaving rank
   // undefined lets the Worker use the account's saved value on this request.
   // An explicit same-rank requirement still needs a known rank in the UI.
-  function forSearch({game,mode,sameRank,legacyRank}:Options){
+  function forSearch({game,mode,sameRank,legacyRank,extraGames}:Options){
     const ranked=rankedGame(game,mode);
     const current=ranked?value(game,legacyRank):'';
-    return {ranked,rank:current||(!loaded||failed?undefined:''),
-      blocked:ranked&&(writing===game||!!sameRank&&!current)};
+    const missing=ranked&&sameRank?(extraGames||[]).filter(g=>!rankScale(g).includes(saved[g])):[];
+    return {ranked,missing,rank:current||(!loaded||failed?undefined:''),
+      blocked:missing.length>0||ranked&&(writing===game||!!sameRank&&!current)};
   }
   async function save(game:string,rank:string) {
     if(lock.current||!rankScale(game).length||(rank&&!rankScale(game).includes(rank)))return false;

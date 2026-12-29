@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { BookOpen, CalendarDays, CheckCheck, ChevronRight, Search } from 'lucide-react';
+import {useTeam} from '../contexts/DuoContext';
 import { type Notice, useHub } from '../contexts/HubContext';
 import { timeAgo, gameFor, gameMatches, gameTitle, games } from '../utils/games';
 import {usePostPages} from '../hooks/usePostPages';
@@ -55,6 +56,10 @@ export function SearchDialog() {
 export function NotificationsDialog() {
   const { close, notes, setNotes, api, l, language, go, refresh, run, busy, byId } = useHub();
   useEffect(() => { void refresh(); },[refresh]);
+  const {duo,current,showMatch,evening}=useTeam();
+  const search=duo.match.status==='searching'?duo.match:duo.match.status==='idle'?current:null;
+  const alert=search?.watchUntil&&gameFor(search.alertGame||'');
+  const night=evening.data?.mine;
   const labels: Record<string,string> = {
     comment:l('评论了你的帖子','commented on your post','在你的貼文留言'),
     like:l('赞了你的帖子','liked your post','給你的貼文按讚'),
@@ -93,7 +98,15 @@ export function NotificationsDialog() {
     });
   }
   return <Sheet title={l('通知','Notifications','通知')} className="notifications" onClose={close}>
-    {!notes.length ? <Blank>{l('暂时没有通知。','Nothing new yet.','暫時沒有通知。')}</Blank> : <>
+    {search?.watchUntil&&<button type="button" className="match-notice" onClick={()=>showMatch(search.ticketId)}>
+      <GameIcon game={alert||gameFor(search.game)!}/>
+      <span>{alert?gameTitle(alert,language)+l(' · 有人找队友',' · Match alert',' · 有人找隊友'):
+        l('已开启匹配提醒','Match alerts on','已開啟配對提醒')}</span><ChevronRight size={16}/>
+    </button>}
+    {night&&<button type="button" className="match-notice" onClick={()=>go('home')}>
+      <CalendarDays size={18}/><span>{gameTitle(gameFor(night.game)!,language)} · {l('晚间预约','Evening booking','晚間預約')} {new Date(night.starts+28800000).toISOString().slice(5,16).replace('T',' ')} UTC+8</span><ChevronRight size={16}/>
+    </button>}
+    {!notes.length ? !search?.watchUntil&&!night&&<Blank>{l('暂时没有通知。','Nothing new yet.','暫時沒有通知。')}</Blank> : <>
       <button className="text-link" onClick={() => read()} disabled={busy.includes('read') || !notes.some(n => !n.read)}>
         <CheckCheck size={16}/>{l('全部已读','Mark all read','全部已讀')}</button>
       <div className="chips notification-groups">

@@ -31,7 +31,7 @@ async function localParty(browser,run,{pollGuest=false,alreadyFriends=true,netwo
     name:'duo',modules:true,scriptPath:'dist/api.mjs',compatibilityDate:'2026-06-01',
     d1Databases:{DB:'00000000-0000-4000-8000-000000000001'},kvNamespaces:{IMAGES:'f'.repeat(32)},
     durableObjects:{SIGNALS:{className:'PlayerSignals',useSQLite:true}},
-    bindings:{WASD_SLOT:'a',WASD_RELEASE:JSON.stringify(release)},
+    bindings:{WASD_SLOT:'a',WASD_RELEASE:JSON.stringify(release),WASD_ARCHIVE_KEY:'fa'.repeat(32)},
     outboundService:async()=>new Response(null,{status:503})
   }]}));
   const connections=new Set(),contexts=[],loopbacks=[],problems=[],pending=new Set();

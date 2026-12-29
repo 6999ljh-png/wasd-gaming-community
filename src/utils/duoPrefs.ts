@@ -108,6 +108,8 @@ export function guestSelection():Options|undefined{
     if(!draft||!Number.isFinite(draft.expires)||draft.expires<=Date.now())return;
     const value=draft.value;
     const game=games.find(g=>g.id===value?.game)?.id;
-    if(game)return {game,rank:rankScale(game).includes(value.rank)?value.rank:undefined,mode:value.mode==='competitive'?'competitive':'casual',...preferences(game,value)};
+    const extraGames=Array.isArray(value?.extraGames)?Array.from(new Set<string>(value.extraGames.filter(
+      (id:unknown)=>id!==game&&games.some(g=>g.id===id)))):[];
+    if(game)return {game,...(extraGames.length&&{extraGames}),rank:rankScale(game).includes(value.rank)?value.rank:undefined,mode:value.mode==='competitive'?'competitive':'casual',...preferences(game,value)};
   }catch{ /* Missing or corrupt session data is not a selection. */ }
 }

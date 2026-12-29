@@ -1,3 +1,4 @@
+import {FlexibleGames,FlexibleHint} from './FlexibleGames';
 import {useOrderedGames} from './GameCatalog';
 import { Sheet } from './Surface';
 import { useEffect, useState } from 'react';
@@ -6,7 +7,8 @@ import { ArrowRight, Check, Clock3, Coffee, Headphones, Loader2, Mic, MicOff, Se
 import { useLanguage } from '../contexts/LanguageContext';
 import { useUser } from '../contexts/UserContext';
 import { useTeam } from '../contexts/DuoContext';
-import { type Options } from '../hooks/useDuo';
+import { type Options,type WaitState } from '../hooks/useDuo';
+import {PausedSearch,WaitTools} from './WaitTools';
 import { MatchingForumFeed } from './MatchingForumFeed';
 import { loadOptions,readPrefs } from '../utils/duoPrefs';
 import { searchOptions } from '../utils/duoRank';
@@ -47,11 +49,14 @@ export function BoardOption({listed,change,disabled,waiting=false}:{
 
 function Setup({ join, pending }: { join: (settings: Options,listed:boolean) => void; pending: boolean }) {
   const { t,l } = useLanguage();
-  const { invite,outgoing,showInvites,recruitment,choose,ranks }=useTeam();
+  const { invite,outgoing,showInvites,recruitment,choose,ranks,selection }=useTeam();
   const { preferred,user,go } = useHub();
   const uid=user?.id||'';
   const muted=!!user?.mutedUntil&&user.mutedUntil>Date.now();
-  const [options, setOptions] = useState(() => ({...loadOptions(preferred,uid),...recruitment}));
+  const [options, setOptions] = useState<Options>(() => {
+    const initial=loadOptions(preferred,uid);
+    return !recruitment&&selection.extraGames?.length&&selection.game===initial.game?selection:{...initial,...recruitment};
+  });
   const [listed,setListed]=useState(!!recruitment&&!muted);
   const [query, setQuery] = useState('');
   const [expanded,expand]=useState(false);
@@ -62,7 +67,7 @@ function Setup({ join, pending }: { join: (settings: Options,listed:boolean) => 
   const canUseGame=filtered.some(game=>game.id===options.game);
 
   function select(changes: Partial<Options>) {
-    const next = { ...options, ...(changes.game?readPrefs(uid,changes.game):{}), ...changes };
+    const next = { ...options, ...(changes.game?{...readPrefs(uid,changes.game),extraGames:undefined}:{}), ...changes };
     choose(next);
     setOptions(next);
   }
@@ -85,17 +90,19 @@ function Setup({ join, pending }: { join: (settings: Options,listed:boolean) => 
             </div>
             <div className="duo-games">
               {filtered.map(game => (
-                <button type="button" key={game.id} aria-pressed={game.id === options.game}
+                <button type="button" key={game.id} aria-pressed={game.id === options.game||!!options.extraGames?.includes(game.id)}
                   onClick={() => select({ game: game.id })}>
                   <GameIcon game={game}/>
                   {t('duo.game.' + game.id)}
-                  {game.id === options.game && <Check size={15} />}
+                  {(game.id === options.game||options.extraGames?.includes(game.id)) && <Check size={15} />}
                 </button>
               ))}
               {!filtered.length && <p>{t('duo.noGame')}</p>}
             </div>
             {!query&&<button type="button" className="duo-expand" onClick={()=>expand(!expanded)}>
               {expanded?l('收起','Show less','收起'):l('全部游戏','All games','全部遊戲')+' · '+games.length}</button>}
+            <FlexibleGames options={options} apply={v=>{choose(v);setOptions(v);setQuery('');if(v.game!==options.game)setListed(false);}}/>
+            <FlexibleHint options={options}/>
           </div>
           <div className="duo-section">
             <h3>{t('duo.mode')}</h3>
@@ -144,7 +151,7 @@ function Setup({ join, pending }: { join: (settings: Options,listed:boolean) => 
 
 export function Waiting({ options, cancel, leaving, inline=false }: {
   inline?:boolean;
-  options: Options & { startedAt: string; listed:boolean };
+  options: WaitState;
   cancel: () => void;
   leaving: boolean;
 }) {
@@ -158,7 +165,9 @@ export function Waiting({ options, cancel, leaving, inline=false }: {
     const clock = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(clock);
   }, []);
+  if(options.watchUntil)return <PausedSearch options={options} now={now} cancel={cancel}/>;
   const elapsed = Math.max(0, Math.floor((now - Date.parse(options.startedAt)) / 1000));
+  const tools=<WaitTools key={options.ticketId} options={options} elapsed={elapsed} muted={muted}/>;
   const timer=<time role="timer">{[Math.floor(elapsed/60),elapsed%60].map(n=>String(n).padStart(2,'0')).join(':')}</time>;
   const listing=(!muted||options.listed)&&<BoardOption listed={!!options.listed} change={duo.setListing} waiting disabled={!!duo.pending}/>;
   const share=<Copy label={l('复制匹配链接','Copy queue link','複製配對連結')} text={queueLink(options.game,options.mode)}/>;
@@ -183,6 +192,7 @@ export function Waiting({ options, cancel, leaving, inline=false }: {
       <button type="button" className="btn soft" disabled={leaving} onClick={cancel}>{l('取消匹配','Cancel search','取消配對')}</button>
       {browse}
     </div>
+    {tools}
     <div className="queue-share">
       <span>{l('浏览其他页面时会继续匹配','Your search continues as you browse','瀏覽其他頁面時會繼續配對')}</span>{share}
     </div>
@@ -200,6 +210,7 @@ export function Waiting({ options, cancel, leaving, inline=false }: {
         <button type="button" className="duo-secondary" onClick={cancel} disabled={leaving}>{t('match.cancel')}</button>
         {browse}
         {listing}
+        {tools}
         <div className="queue-link">
           {share}
           <small>{l('朋友点开后可加入同一公开队列。','Friends can join the same public queue.','朋友點開後可加入同一公開佇列。')}</small>

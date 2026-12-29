@@ -63,6 +63,12 @@ test('phone admin view checks incidents, encrypted backup, isolated restore, and
   await button(page,'允许重新提交').click();
   await expect(button(page,'复核内容')).toHaveCount(0);
   await button(page,'运维').click();
+  const matches=page.locator('.match-metrics');
+  await expect(matches).toContainText('随机匹配统计');
+  await expect(matches.locator('.ops-grid')).toContainText('双方准备率');
+  await button(matches,'近 24 小时').click();
+  await expect(button(matches,'近 24 小时')).toHaveAttribute('aria-pressed','true');
+  await expect(matches.locator('.ops-grid')).toContainText('等待中退出');
   await expect(button(page,'恢复演练')).toBeEnabled();
   await button(page,'立即备份').click();
   await expect(page.getByText(/手动备份/)).toBeVisible();

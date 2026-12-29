@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {useEvening} from '../hooks/useEvening';
 import { useDuoRanks } from '../hooks/useDuoRanks';
 import type { ChatDraft } from '../hooks/useChatDraft';
 import { useDuo, type Options } from '../hooks/useDuo';
@@ -12,6 +13,7 @@ function useDuoState() {
   // AccountCommunity keys this provider by user. Queue state and unsubmitted
   // selections can follow the player between pages, but not between accounts.
   const uid=user?.id||'';
+  const evening=useEvening();
   const [guest]=useState(guestSelection);
   const [selection,setSelection]=useState(()=>guest||lastSelection(uid));
   const ranks=useDuoRanks(uid,guest);
@@ -47,6 +49,14 @@ function useDuoState() {
   const [draft,setDraft]=useState<{peer:string; options:Options}>();
   type Preset=Partial<Pick<Options,'game'|'mode'|'region'>>;
   const [recruitment,setRecruitment]=useState<Preset>();
+  const [target,setTarget]=useState<{page:'lobby'|'squads';id:string;game:string}>();
+  useEffect(()=>{if(target&&page!==target.page)setTarget(undefined);},[page,target]);
+  const [teamPost,setTeamPost]=useState<{game:string;title:string;content:string}>();
+  useEffect(()=>{if(modal!=='submit')setTeamPost(undefined);},[modal]);
+  function writeTeamPost(preset:{game:string;title:string;content:string}){
+    setTeamPost(preset);
+    open('submit',preset.game);
+  }
   const [priorityPeer,setPriorityPeer]=useState('');
   const [clock,setClock]=useState(Date.now);
   const invitations=party.invitations.filter(i=>i.expires>Math.max(clock,party.now));
@@ -86,12 +96,33 @@ function useDuoState() {
     const accepted=sent&&!outgoing&&current?.privateRoom;
     if(modal==='match')setAcceptedTicket(undefined);
     else if(accepted)setAcceptedTicket(current.ticketId);
-    if(current&&(page==='home'||modal==='match'||accepted)&&match.status==='idle'&&!pending)resume(current.ticketId);
+    if(current&&(page==='home'||modal==='match'||accepted||current.watchUntil)&&match.status==='idle'&&!pending)resume(current.ticketId);
     if(sent&&!outgoing&&!active&&!modal&&!chatWith&&(!toast||toast===sentMessage)){
       notify(Date.now()>=sent.expires?l('双排邀请已过期','Duo invite expired','雙排邀請已過期'):
         l('邀请已结束，可以继续匹配','Invitation closed. You can match again.','邀請已結束，可以繼續配對'));
     }
   },[current,page,modal,match.status,pending,resume,outgoing,active,chatWith,toast,notify,sentMessage,l]);
+
+  const lastAlert=useRef<number>();
+  const alert=match.status==='searching'?match.alertAt:match.status==='idle'?current?.alertAt:null;
+  useEffect(()=>{
+    if(alert&&alert!==lastAlert.current&&!modal){
+      lastAlert.current=alert;
+      if(page!=='home')notify(l('有人在找队友，点提醒查看','A player was waiting. Tap to check.','有人在找隊友，點提醒查看'));
+    }
+  },[alert,modal,l,notify,page]);
+
+  useEffect(()=>{
+    if(!('serviceWorker' in navigator))return;
+    function message(event:MessageEvent){
+      if(event.data?.type!=='wasd-open-match')return;
+      duo.refresh();
+      refreshParty();
+      if(!modal&&!chatWith&&uid&&page!=='home')go('home');
+    }
+    navigator.serviceWorker.addEventListener('message',message);
+    return ()=>navigator.serviceWorker.removeEventListener('message',message);
+  },[uid,page,go,modal,chatWith,duo.refresh,refreshParty]);
 
   // A board choice applies only to the setup opened by that button.
   useEffect(()=>{
@@ -102,6 +133,13 @@ function useDuoState() {
     if(outgoing)return showInvites(outgoing.peer);
     setRecruitment(preset);
     open('match',preset.game);
+  }
+  function prepareGame(game:string){
+    const next={...selection,...(selection.game&&selection.game!==game?readPrefs(uid,game):{}),game,extraGames:undefined};
+    choose(next);
+    duo.dismissReview();
+    go('home');
+    window.scrollTo(0,0);
   }
   function showMatch(ticketId?:string) {
     openChat(null);
@@ -123,7 +161,7 @@ function useDuoState() {
     openChat(null);
     open('invite');
   }
-  return {duo,selection,choose,ranks,changeRank,current,active,readyBy,needsReady,squad,recruit,recruitment,invitations,outgoing,invite,showInvites,showMatch,draft,drafts,squadDraft,sentMessage,acceptedTicket,priorityPeer};
+  return {duo,evening,target,setTarget,teamPost,writeTeamPost,prepareGame,selection,choose,ranks,changeRank,current,active,readyBy,needsReady,squad,recruit,recruitment,invitations,outgoing,invite,showInvites,showMatch,draft,drafts,squadDraft,sentMessage,acceptedTicket,priorityPeer};
 }
 const DuoContext=createContext<ReturnType<typeof useDuoState>|null>(null);
 

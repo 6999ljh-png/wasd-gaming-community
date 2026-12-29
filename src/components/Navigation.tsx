@@ -28,7 +28,7 @@ export function Navigation() {
   const [menu, setMenu] = useState(false);
   const area = useRef<HTMLDivElement>(null);
   const count = party.invitations.filter(i=>!i.outgoing&&i.expires>Date.now()).length+social.requests.filter(r=>r.incoming).length+friends.reduce((sum, f) => sum + (unread[f.id] || 0),0);
-  const alerts = notes.filter(n => !n.read).length;
+  const alerts = notes.filter(n => !n.read).length+Number(!!party.current?.alertAt);
   useEffect(() => {
     const outside = (e: PointerEvent) => { if (!area.current?.contains(e.target as Node)) setMenu(false); };
     const key = (e: KeyboardEvent) => {

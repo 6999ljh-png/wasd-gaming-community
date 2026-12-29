@@ -76,7 +76,7 @@ export function SquadPage(){
 function SquadList({onJoin,initial}:{onJoin:(id:string)=>void;initial:string}){
   const {user,go,api,l,language,errorText}=useHub();
   const {refreshParty,teamInvites}=useCommunity();
-  const {active,outgoing,showMatch,showInvites,current}=useTeam();
+  const {active,outgoing,showMatch,showInvites,current,target:offer,setTarget}=useTeam();
   const {names}=useDuoLabels();
   const {t}=useLanguage();
   const [filter,choose]=useState(gameFor(initial)?.id||'');
@@ -113,6 +113,12 @@ function SquadList({onJoin,initial}:{onJoin:(id:string)=>void;initial:string}){
     document.addEventListener('visibilitychange',load);
     return ()=>{live=false;clearInterval(timer);document.removeEventListener('visibilitychange',load);};
   },[api,filter,size,play,server,refresh]);
+  useEffect(()=>{
+    if(!rooms||offer?.page!=='squads')return;
+    setTarget(undefined);
+    const chosen=rooms.find(item=>item.id===offer.id&&item.game===offer.game);
+    if(chosen)pick(chosen,{room:chosen.id});
+  },[offer,setTarget,rooms]);
   function clearCode(){
     edit('');select(undefined);
     if(sharedCode&&location.hash==='#/squads/'+initial)history.replaceState(history.state,'','#/squads');

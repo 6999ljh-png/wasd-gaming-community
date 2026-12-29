@@ -20,13 +20,24 @@ self.addEventListener('fetch', event => {
 });
 
 self.addEventListener('push', event => {
+  const lang = self.navigator.language || 'zh';
+  const body = /^en/i.test(lang) ? 'Someone is looking for a teammate. Open WASD to check.' :
+    /^zh-(TW|HK|Hant)/i.test(lang) ? '有玩家正在找隊友，回到 WASD 查看配對機會。' :
+      '有玩家正在找队友，回到 WASD 查看匹配机会。';
   event.waitUntil(self.registration.showNotification('WASD', {
-    body: event.data?.text() || '新通知',
+    body,
+    tag: 'wasd-duo',
     icon: '/wasd-192.png',
   }));
 });
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  event.waitUntil(self.clients.openWindow('/'));
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({type:'window'});
+    const existing = windows.find(client=>new URL(client.url).origin===self.location.origin);
+    if(!existing)return self.clients.openWindow('/#/home');
+    await existing.focus();
+    existing.postMessage({type:'wasd-open-match'});
+  })());
 });

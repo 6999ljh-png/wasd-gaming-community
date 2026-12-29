@@ -1,0 +1,122 @@
+/* Flexible searches keep the one-game controls and add a single shortcut. */
+.quick-filters button.flex-picker,.duo-section button.flex-picker {
+  color:var(--primary);display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  font-size:13px;font-weight:620;min-height:38px;
+}
+.duo-section button.flex-picker { display:flex;margin-inline:auto }
+.flex-picker[data-on=true] { text-decoration:underline;text-underline-offset:4px }
+.flex-picker b { color:white;background:var(--purple);padding:0 4px;border-radius:5px }
+.flex-pickline,.flex-save,.metric-head,.metric-head>div { display:flex;align-items:center;gap:10px;flex-wrap:wrap }
+.flex-pickline { font-size:13px;margin-block:8px 0 }
+.flex-pickline strong { margin-right:auto }
+.flex-pickline button { color:var(--primary);min-height:34px }
+.flex-sheet.hub-sheet { display:flex;flex-direction:column;overflow:hidden }
+.flex-sheet.hub-sheet>header { margin-bottom:12px }
+.flex-sheet .search-input,.flex-sheet>header,.flex-save { flex-shrink:0 }
+.flex-sheet .picker-grid { min-height:64px;overflow:auto;overscroll-behavior:contain;margin-block:0;padding-block:8px 14px;scrollbar-width:thin }
+.flex-save { border-top:1px solid var(--edge);padding-top:12px }
+.flex-save .btn { width:100%;min-height:44px }
+.flex-save b { color:var(--ink) }
+.flex-save p,.flex-hint p { color:var(--muted);font-size:12px;line-height:1.6;overflow-wrap:anywhere }
+.flex-hint p { margin-block:6px;text-align:center }
+.flex-hint [role=alert] { color:var(--primary);font-weight:600 }
+@media(max-height:560px){
+  .flex-sheet.hub-sheet { display:block;overflow:auto }
+  .flex-sheet .picker-grid { overflow:visible }
+}
+.match-metrics { grid-template-columns:minmax(0,1fr) }
+.metric-head { justify-content:space-between }
+.metric-head>div { background:var(--raised);border-radius:10px;padding:3px;gap:3px }
+.metric-head button { font-size:13px;min-height:34px;color:var(--muted);border-radius:8px;padding:0 10px }
+.metric-head button[aria-pressed=true] { color:var(--primary);background:var(--surface);font-weight:650 }
+.match-metrics summary { color:var(--primary);cursor:pointer;font-size:14px;padding-block:6px }
+.metric-scroll { overflow:auto;width:100% }
+.metric-scroll table { width:100%;font-size:13px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums }
+.metric-scroll td,.metric-scroll th { padding:8px;border-bottom:1px solid var(--edge) }
+.metric-scroll th:first-child { text-align:left }
+
+/* Live demand and time slots have separate labels and counts. */
+.match-rail .pane.night-card { padding:0;overflow:hidden }
+.night-invite { display:flex;align-items:center;gap:12px;text-align:left;width:100%;padding:18px;
+  background:linear-gradient(110deg,color-mix(in srgb,var(--purple) 14%,transparent),transparent);
+}
+.night-invite>svg,.night-mine svg,.night-invite b { color:var(--primary);flex:none }
+.night-invite span,.night-times button { display:grid;gap:4px;min-width:0 }
+.night-invite span { flex:1 }
+.night-invite strong { font-size:16px;color:var(--ink);font-weight:680 }
+.night-invite small { font-size:12px;color:var(--muted);overflow-wrap:anywhere }
+.night-invite b { display:inline-flex;align-items:center;font-size:13px;font-weight:600 }
+.night-invite:hover strong { color:var(--primary) }
+.night-mine,.night-times strong,.now-waiting,.now-waiting span,.now-waiting>div,.now-waiting button,.night-others {
+  display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0
+}
+.night-mine { color:var(--primary);font-weight:600 }
+.night-times { display:flex;gap:8px }
+.night-times button { flex:1;text-align:center;padding:12px 3px;border:1px solid var(--edge);background:var(--raised);border-radius:12px }
+.night-times strong { justify-content:center;gap:5px;font-size:15px }
+.night-times small,.now-waiting span { font-size:12px;color:var(--muted) }
+.night-times [aria-pressed=true] { color:var(--primary);border-color:currentColor;background:var(--tint) }
+.night-sheet .stack label { gap:7px }
+.night-others button,.now-waiting button { font-size:12px;padding:7px 10px;background:var(--raised);color:var(--body);border-radius:10px }
+.night-others button:hover,.now-waiting button:hover { background:var(--tint);color:var(--primary) }
+.now-waiting { margin-top:14px;padding-top:14px;border-top:1px solid var(--line);gap:10px;justify-content:center }
+.now-waiting b { color:var(--primary);font-weight:620 }
+.now-waiting span svg { color:var(--primary) }
+.now-waiting>div { justify-content:center }
+.now-waiting .game-icon { width:23px;height:23px;border-radius:6px }
+@media(max-width:1000px){.match-rail .night-card { grid-column:1/-1 }}
+@media(max-width:380px){
+  .night-invite { padding:14px 11px;gap:8px }
+  .night-times strong svg { display:none }
+}
+
+/* Keep the queue controls in the same order in the dialog and on home. */
+.wait-tools,.watch-actions,.paused-search { display:grid;min-width:0;gap:10px }
+.wait-tools { margin-top:16px;width:100%;grid-template-columns:minmax(0,1fr);text-align:left }
+.duo-scan .wait-tools { margin-top:0 }
+.wait-options,.pause-actions,.wait-action,.wait-stage,.match-notice,.wait-games,.nearby>div,.opportunity { display:flex;align-items:center;gap:7px }
+.wait-options,.pause-actions { flex-wrap:wrap;justify-content:center }
+.wait-action,.match-notice { border-radius:11px;font-size:13px;color:var(--body);min-height:40px;background:var(--raised);font-weight:570 }
+.wait-action { flex:1 1 auto;padding:6px 10px;justify-content:center }
+.wait-action.watch-open,.wait-action:hover,.match-notice:hover { background:var(--tint);color:var(--primary) }
+.wait-action[aria-expanded=true] svg { transform:rotate(180deg) }
+.wait-stage,.duo-scan .wait-games,.wait-games,.nearby p,.duo-scan .nearby p { color:var(--muted);font-size:13px;line-height:1.6;overflow-wrap:anywhere }
+.wait-stage svg,.wait-games svg,.match-notice>svg { color:var(--primary);flex:none }
+.wait-games,.wait-stage { justify-content:center }
+.watch-settings p[role=alert] { color:var(--primary) }
+.paused-search { padding:clamp(20px,4vw,40px);text-align:center;justify-items:center;overflow-wrap:anywhere }
+.paused-search p { color:var(--muted);font-size:14px;line-height:1.7 }
+.paused-search h2 { font-size:20px;font-weight:720 }
+.paused-search time { font-variant-numeric:tabular-nums;color:var(--primary);font-weight:700 }
+.pause-icon { color:var(--primary);background:var(--tint);border-radius:50%;width:60px;height:60px;display:grid;place-items:center }
+.pause-actions { margin-top:8px;gap:10px }
+.pause-actions .btn,.watch-actions .btn { min-height:44px }
+.match-notice { width:100%;padding:10px 14px;margin-block:8px;text-align:left }
+.match-notice span { flex:1;min-width:0;overflow-wrap:anywhere }
+.match-notice .game-icon { width:36px;height:36px;border-radius:9px }
+.nearby { padding:6px 14px 13px;background:var(--raised);border-radius:14px;min-width:0 }
+.nearby>div { justify-content:space-between;color:var(--ink);font-size:14px }
+.nearby>div button { display:grid;place-items:center;height:36px;width:36px;color:var(--primary) }
+.opportunity { padding:8px 0;gap:10px;min-width:0;width:100%;text-align:left }
+.opportunity+.opportunity { border-top:1px solid var(--edge) }
+.opportunity .game-icon { width:36px;height:36px;border-radius:9px;flex:none }
+.opportunity span { min-width:0;flex:1 }
+.opportunity small,.opportunity b { display:block;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis }
+.opportunity b { color:var(--ink);font-size:14px;font-weight:620 }
+.opportunity:hover b { color:var(--primary) }
+.opportunity small { color:var(--muted);font-size:12px;margin-top:3px }
+.opportunity>svg { color:var(--muted) }
+@media(max-width:380px){
+  .wait-action { font-size:12px;padding:6px;gap:5px }
+  .paused-search { padding-inline:12px }
+  .pause-actions .btn { padding-inline:12px }
+}
+
+.night-days { padding:4px;display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--raised);border-radius:12px }
+.night-days button { padding:7px;min-height:38px;border-radius:9px;font-size:13px;font-weight:600;color:var(--muted) }
+.night-days button[aria-pressed=true] { color:var(--primary);background:var(--surface) }
+.night-sheet .night-special { padding:9px 12px;background:var(--tint);font-size:13px;color:var(--primary);border-radius:10px }
+.match-metrics summary { display:flex;align-items:center;gap:9px;list-style:none }
+.match-metrics summary::-webkit-details-marker { display:none }
+.match-metrics summary::before { content:'';width:7px;height:7px;transform:rotate(-45deg);border-right:2px solid currentColor;border-bottom:2px solid currentColor }
+.match-metrics details[open] summary::before { transform:rotate(45deg) }

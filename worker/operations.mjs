@@ -1,3 +1,4 @@
+import {metrics} from './duo-metrics.mjs';
 import {clipBudget} from './images.mjs';
 import { first, member, rate, requireThat, rows, stmt } from './db.mjs';
 import { archive, latestArchive, recheck, vaultReady } from './vault.mjs';
@@ -51,7 +52,7 @@ async function overview(c) {
       (SELECT count(*) FROM uploads WHERE clip_bytes>0) AS clips,
       (SELECT coalesce(sum(clip_bytes),0) FROM uploads WHERE clip_bytes>0) AS clipBytes,
       ? AS clipBudget,
-      (SELECT count(*) FROM seats WHERE room IS NULL AND heartbeat>?) AS waiting,
+      (SELECT count(*) FROM seats WHERE room IS NULL AND watch_until IS NULL AND heartbeat>?) AS waiting,
       (SELECT count(DISTINCT room) FROM seats WHERE room IS NOT NULL AND heartbeat>?) AS rooms`,
       now-7*day,now-day,now-7*day,now-7*day,now,clipBudget,now-45000,now-45000),
     rows(db,`SELECT area,sum(amount) AS hits,max(latest) AS latest FROM service_incidents
@@ -65,6 +66,7 @@ async function overview(c) {
 export function mountOperations(app) {
   app.get('/admin/pulse',pulse);
   app.get('/admin/overview',overview);
+  app.get('/admin/matching',metrics);
   app.post('/admin/backup',async c=>{
     requireThat(vaultReady(c.env),503);
     await rate(c.env.DB,'manual-archive/'+member(c),4,hour);

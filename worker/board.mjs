@@ -1,3 +1,4 @@
+import {sampleMatched} from './duo-metrics.mjs';
 import {seatRank} from './duo-ranks.mjs';
 import {rulesFor,duoFit,withRules} from './game-rules.mjs';
 import {compatible} from './feedback.mjs';
@@ -12,7 +13,7 @@ const limit=36;
 // Use exactly the same active-session, visibility and moderation checks for
 // reads and claims. A tab refreshed just before a block can hold a stale card.
 const source=`FROM seats s JOIN sessions auth ON auth.token_hash=s.listed_by AND auth.player=s.player
-  WHERE s.room IS NULL AND s.listing IS NOT NULL AND s.listed_by IS NOT NULL
+  WHERE s.room IS NULL AND s.watch_until IS NULL AND s.listing IS NOT NULL AND s.listed_by IS NOT NULL
     AND s.heartbeat>? AND auth.expires>? AND s.player<>? AND ${visibleTo('s.player')}
     AND ${compatible('?','s.player')}
     AND NOT EXISTS(SELECT 1 FROM restrictions WHERE player=s.player AND expires>?)`;
@@ -76,17 +77,18 @@ async function take(c) {
         AND EXISTS(SELECT 1 FROM sessions WHERE token_hash=? AND player=? AND expires>?)`,
       uid,ticket,+mic,now,now,region,+sameMic,skill,rulesFor(game,input.rules),tier,+sameRank,...scope(uid,now),
       listingId,game,mode,rulesFor(game,input.rules),region,region,+mic,+sameMic,+sameRank,tier,skill,skill,uid,uid,now,uid,now,c.get('token'),uid,now),
-    stmt(db,`UPDATE seats SET room=?,deadline=?,listing=NULL,listed_by=NULL
+    stmt(db,`UPDATE seats SET room=?,deadline=?,listing=NULL,listed_by=NULL,extra_games='[]'
       WHERE changes()=1 AND room IS NULL AND (listing=? OR (player=? AND ticket=?)) RETURNING player`,
       room,now+60000,listingId,uid,ticket),
     stmt(db,`DELETE FROM duo_invites WHERE recipient=? AND changes()=2 RETURNING sender`,uid),
     stmt(db,`DELETE FROM squad_invites WHERE recipient=? AND EXISTS (
-      SELECT 1 FROM seats WHERE player=? AND room=?) RETURNING sender`,uid,uid,room)
+      SELECT 1 FROM seats WHERE player=? AND room=?) RETURNING sender`,uid,uid,room),
+    sampleMatched(db,room,now)
   ]);
-  const seats=result.at(-3).results;
+  const seats=result.at(-4).results;
   requireThat(seats.length===2,409);
   signal(c,'match',...seats.map(s=>s.player));
-  signal(c,'party',uid,...result.slice(-2).flatMap(r=>r.results.map(i=>i.sender)));
+  signal(c,'party',uid,...result.slice(-3,-1).flatMap(r=>r.results.map(i=>i.sender)));
   return c.json({ticketId:ticket});
 }
 

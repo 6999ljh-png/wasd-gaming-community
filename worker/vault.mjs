@@ -9,7 +9,7 @@ const durable=[
   'moderation_owners','reports','moderation_actions','restrictions','restriction_appeals','content_checks','content_uses'
 ];
 const skipped=new Set([
-  'match_pauses','squads','squad_members','squad_messages','squad_removed','squad_invites',
+  'duo_samples','duo_nights','duo_push_key','match_pauses','squads','squad_members','squad_messages','squad_removed','squad_invites',
   'post_search','post_search_idx','post_search_data','post_search_content','post_search_docsize','post_search_config',
   'wasd_publication','d1_migrations','sessions','auth_requests','auth_tickets','google_proofs','passkey_requests',
   'account_confirmations','factor_approvals','factor_setups','second_requests','known_browsers','appeal_access',

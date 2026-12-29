@@ -34,6 +34,7 @@ import './styles/squads.css';
 import './styles/social.css';
 import './styles/growth.css';
 import './styles/match-home.css';
+import './styles/open-match.css';
 
 const CreatePostDialog=lazy(()=>import('./components/CreatePostDialog').then(m=>({default:m.CreatePostDialog})));
 const GrowthPage=lazy(()=>import('./components/GrowthPage').then(m=>({default:m.GrowthPage})));
