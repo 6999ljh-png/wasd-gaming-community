@@ -15,7 +15,6 @@ export function SearchDialog() {
   const { close, go, players, posts, events, language, l, interests, api } = useHub();
   const [q,setQ] = useState('');
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => { input.current?.focus(); },[]);
   const needle = q.normalize('NFKC').trim().replace(/^#\s*/,'').toLowerCase();
   const includes = (...values:string[]) => values.some(value => value?.normalize('NFKC').toLowerCase().includes(needle));
   const foundGames = games.filter(g => gameMatches(g,needle));
@@ -44,7 +43,7 @@ export function SearchDialog() {
   const foundEvents = events.filter(e => e.status !== 'cancelled' &&
     (includes(e.title,e.game,e.description)||matchingIds.has(gameFor(e.game)?.id||''))).slice(0,12);
   const tags = [...new Set((needle?foundPosts:posts).flatMap(p => p.tags || []))].filter(tag => includes(tag)).slice(0,8);
-  return <Sheet title={l('搜索','Search','搜尋')} className="search-sheet" onClose={close}>
+  return <Sheet title={l('搜索','Search','搜尋')} className="search-sheet" initialFocus={input} onClose={close}>
     <label className="search-input"><Search size={19}/><input ref={input} type="search" maxLength={80} value={q} onChange={e => setQ(e.target.value)}
       aria-label={l('搜索游戏、帖子、活动、昵称或 WASD 号','Search games, posts, events, names or WASD numbers','搜尋遊戲、貼文、活動、暱稱或 WASD 號')}
       placeholder={l('游戏、帖子、WASD 号…','Games, posts, WASD #…','遊戲、貼文、WASD 號…')}/></label>

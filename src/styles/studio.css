@@ -6,8 +6,8 @@
 .hub-sheet.studio>header {flex:none; margin:0; padding:18px var(--pad) 14px; gap:6px; align-items:flex-start; border-bottom:1px solid var(--line)}
 .hub-sheet.studio>header p {font-size:12px;color:var(--muted);line-height:1.5;margin-top:9px}
 .studio>form {display:flex; flex-direction:column; min-height:0}
-.studio-top {position:absolute; top:15px; right:calc(var(--pad) + 42px)}
-.studio-top .text-link {min-height:36px; padding:4px 9px; color:var(--primary); font-size:13px}
+.studio-top {position:absolute; top:10px; right:calc(var(--pad) + 42px)}
+.studio-top .text-link {min-height:var(--target); padding:4px 9px; color:var(--primary); font-size:13px}
 .studio-top .text-link:hover {background:var(--tint)}
 .studio-main,.studio-preview {margin:0; padding:18px var(--pad); display:flex; flex-direction:column; gap:15px; overflow:auto;
   min-height:0; min-width:0; scrollbar-width:thin; overscroll-behavior:contain; border:0; scroll-padding:15px}
@@ -45,21 +45,21 @@
 .writing textarea {padding:12px 14px 6px; resize:vertical; min-height:90px; border-top:1px solid var(--line)}
 .studio-main ::placeholder {color:var(--faint)}
 .studio-tools {padding:5px 9px; gap:3px}
-.studio-tools button {display:grid; place-items:center; width:37px; height:36px; color:var(--body); border-radius:9px}
+.studio-tools button {display:grid; place-items:center; width:var(--target); height:var(--target); color:var(--body); border-radius:9px}
 .studio-tools button:hover {background:var(--raised)}
 .studio-tools span,.extra-input span {margin-left:auto; color:var(--muted); flex:none; font-size:12px; padding-right:4px}
 .emoji-strip {display:flex; flex-wrap:wrap; gap:2px; margin:2px 9px 9px}
 .emoji-strip button {padding:6px; font-size:20px; border-radius:9px; line-height:1.25}
 .emoji-strip button:hover {background:var(--hover)}
-.extra-input {min-height:44px; color:var(--primary); padding:3px 11px; border-radius:11px; gap:6px}
-.extra-input select,.extra-input input {flex:1; height:37px; font-size:15px; background:var(--inset)}
+.extra-input {min-height:44px; color:var(--primary); padding:0 11px; border-radius:11px; gap:6px}
+.extra-input select,.extra-input input {flex:1; height:var(--target); font-size:var(--font-action); background:var(--inset)}
 .studio-bottom {padding:12px var(--pad) 16px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:9px; background:var(--surface); flex:none}
 .studio-bottom small {font-size:12px; color:var(--muted)}
 .studio-bottom p.form-error {margin:0; line-height:1.4}
 .saved-note {gap:5px}
 .saved-note svg {color:var(--good)}
 .studio-send {justify-content:flex-end; gap:9px}
-.studio-send .btn {font-size:14px; padding:10px 14px; min-height:43px; gap:6px}
+.studio-send .btn {font-size:14px; padding:10px 14px; min-height:var(--target); gap:6px}
 .studio-send .btn:first-child:not(.soft) {margin-right:auto; padding-inline:0; color:var(--body)}
 .studio-send .btn.solid {min-width:104px}
 .studio .bot-check {margin:6px var(--pad); max-height:32dvh; overflow:auto}
@@ -134,7 +134,7 @@
   .hub-sheet.studio {--pad:16px; width:100%; border-radius:21px 21px 0 0; top:auto; bottom:0; translate:-50% 0;
     max-height:calc(100dvh - max(18px,env(safe-area-inset-top))); border-bottom:none}
   .hub-sheet.studio>header {padding:14px var(--pad) 11px}
-  .studio-top {top:11px}
+  .studio-top {top:6px}
   .studio-main,.studio-preview {gap:13px; padding-block:14px}
   .studio-types {gap:6px}
   .studio-types button {font-size:13px; gap:5px; flex-direction:column; padding:9px 1px; overflow-wrap:anywhere}
@@ -177,7 +177,7 @@
   .studio-bottom small,.studio-bottom .saved-note {display:none}
   .studio-bottom {padding-block:6px}
   .hub-sheet.studio>header {padding-block:8px}
-  .studio-top {top:6px}
+  .studio-top {top:1px}
 }
 .write-sheet .studio-main .game-line select.field,
 .write-sheet .studio-main .rally-plan select.field {padding-block:0; height:43px; padding-inline:10px 23px; font-size:16px}

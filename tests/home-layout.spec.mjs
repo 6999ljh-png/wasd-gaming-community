@@ -1,3 +1,4 @@
+import {touchTargets} from './touch-targets.mjs';
 import {evening} from '../worker/match-night.mjs';
 import { test, expect } from '@playwright/test';
 
@@ -264,4 +265,158 @@ test('first visit, back and forward show the current lazy route title',{tag:'@cr
   await expect(page).toHaveTitle('组队大厅 · WASD');
   await page.goForward();
   await expect(page).toHaveTitle('游戏分区 · WASD');
+});
+
+test('mobile touch targets fit both headers, team controls and timeline filters', {tag:'@cross-browser'}, async({page}) => {
+  test.setTimeout(60000);
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('https://wasd.test/');
+  for(const lang of ['zh-CN','en','zh-TW']){
+    await page.evaluate(lang=>{localStorage.language=lang;location.hash='#/home';},lang);
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('lang',lang);
+    for(const [index,anchor,targets] of [
+      [0,'.match-launch','.quick-settings button, .match-launch, .quick-match .more'],
+      [1,'.board-page','.board-page .page-title .more, .squad-tabs button'],
+      [2,'.stream-bar','.stream-tabs button, .stream-extra button']
+    ]){
+      await page.locator('.nav-item').nth(index).tap();
+      await expect(page.locator(anchor).first()).toBeVisible();
+      await expect(page.locator('.nav-item').nth(index)).toHaveAttribute('aria-current','page');
+      for(const width of [320,351,366,375,390,430,768]){
+        await page.setViewportSize({width,height:844});
+        await page.evaluate(async()=>{await document.fonts.ready;window.scrollTo(0,0);});
+        await touchTargets(page,'.top-inner .brand, .top-inner nav button, .site-tools button');
+        await touchTargets(page,targets);
+        expect(await page.locator('.top-inner').evaluate(el=>el.scrollWidth-el.clientWidth),[lang,index,width].join(' / ')).toBeLessThanOrEqual(1);
+        expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBe(0);
+        const clipped=await page.locator('.nav-item span, .stream-tabs button, .stream-bar').evaluateAll(all=>
+          all.filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.innerText));
+        expect(clipped,[lang,index,width].join(' / ')).toEqual([]);
+      }
+    }
+  }
+});
+
+test('short screen keeps the match filter actions reachable, discards a cancelled draft and returns focus', {tag:'@cross-browser'}, async({page})=>{
+  await page.setViewportSize({width:320,height:568});
+  await page.goto('https://wasd.test/');
+  await page.locator('.hub-tile').first().tap();
+  const trigger=page.locator('.quick-summary'),dialog=page.locator('.match-prefs');
+  await trigger.click();
+  await expect(dialog).toBeVisible();
+  const apply=dialog.getByRole('button',{name:'应用筛选'});
+  await expect(apply).toBeInViewport({ratio:1,timeout:2500});
+  await touchTargets(dialog,'header .tool, .quick-modes button, .pref-actions button');
+  const server=dialog.getByLabel('游戏区服',{exact:true});
+  // Tab should advance in the same order as the visible controls.
+  await dialog.locator('.quick-modes button').last().focus();
+  await page.keyboard.press('Tab');
+  await expect(server).toBeFocused();
+  await server.selectOption('asia');
+  await dialog.getByLabel('交流语言').selectOption('zh');
+  await expect(dialog.locator('header .tool')).toBeInViewport({ratio:1});
+  await expect(apply).toBeInViewport({ratio:1});
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toContainText('区服不限');
+  await trigger.click();
+  await expect(dialog.getByLabel('游戏区服',{exact:true})).toHaveValue('any');
+  await dialog.getByLabel('游戏区服',{exact:true}).selectOption('asia');
+  await apply.tap();
+  await expect(trigger).toContainText('亚服');
+  await expect(dialog).toHaveCount(0);
+});
+
+test('login targets, focus restoration and reduced motion work during rapid navigation', {tag:'@cross-browser'}, async({page})=>{
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('https://wasd.test/');
+  await page.locator('.hub-tile').first().click();
+  const start=page.locator('.match-launch');
+  await start.click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog.getByLabel('WASD 账号')).toBeVisible();
+  // The shared input color and the form's font size must work in both themes.
+  for(const theme of ['light','dark']){
+    const style=await dialog.getByLabel('WASD 账号').evaluate((el,theme)=>{
+      const root=document.documentElement;
+      root.classList.remove('light','dark');
+      root.classList.add(theme);
+      const css=getComputedStyle(el);
+      return {size:parseFloat(css.fontSize),color:CSS.supports('color',css.getPropertyValue('--input'))};
+    },theme);
+    expect(style.color,theme).toBe(true);
+    expect(style.size,theme).toBeGreaterThanOrEqual(16);
+  }
+  await touchTargets(dialog,'header .tool, .password-field .tool, .stay-signed, .text-link, .btn');
+  await expect(dialog.getByRole('button',{name:'关闭'})).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(start).toBeFocused();
+  for(const index of [1,2,0]){
+    await page.locator('.nav-item').nth(index).tap();
+    await expect(page.locator('.nav-item').nth(index)).toHaveAttribute('aria-current','page');
+    expect(await page.evaluate(()=>document.getAnimations().filter(a=>a.effect.getTiming().duration>1).length)).toBe(0);
+  }
+  await expect(page.locator('.hub-tile').first()).toHaveAttribute('aria-pressed','true');
+});
+
+test('enlarged game names and selected title remain readable next to the all-games action', {tag:'@cross-browser'}, async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('https://wasd.test/');
+  await page.locator('.hub-tile').first().tap();
+  await expect(page.locator('.game-section h2 small')).toHaveText('英雄联盟');
+  // Enlarge text independently from the layout, as in the original mobile audit.
+  for(const scale of [1.5,2]){
+    await page.evaluate(scale=>{
+      const sizes=[...document.querySelectorAll('.quick-match, .quick-match *:not(svg,svg *)')].map(el=>{
+        const base=el.dataset.baseSize ||= String(parseFloat(getComputedStyle(el).fontSize));
+        return [el,Number(base)];
+      });
+      for(const [el,size] of sizes)el.style.fontSize=size*scale+'px';
+    },scale);
+    for(const width of [320,390,430]){
+      await page.setViewportSize({width,height:844});
+      const issues=await page.locator('.game-section h2 small,.game-section h2,.game-section .more,.quick-settings,.quick-summary,.hub-tile strong,.match-launch')
+        .evaluateAll(all=>all.filter(el=>el.scrollWidth>el.clientWidth+1||el.scrollHeight>el.clientHeight+1).map(el=>el.innerText));
+      expect(issues,'text at '+scale+' / '+width).toEqual([]);
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBe(0);
+    }
+  }
+});
+
+test('sheet and navigation motion leave the new page interactive and restore menu focus', {tag:'@cross-browser'}, async({page})=>{
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('https://wasd.test/');
+  const menu=page.locator('.menu-toggle'),first=page.locator('.flyout button').first();
+  await menu.click();
+  await first.focus();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  await menu.click();
+  await first.focus();
+  await page.keyboard.press('Control+k');
+  await expect(page.locator('.search-sheet')).toBeVisible();
+  await expect(page.locator('.search-sheet input')).toBeFocused();
+  await expect(page.locator('.flyout')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  await page.locator('.quick-summary').tap();
+  await expect(page.locator('.match-prefs')).toHaveCSS('animation-name','sheet-in');
+  await page.keyboard.press('Escape');
+  const nav=page.locator('.top-inner nav');
+  await nav.locator('button').nth(1).tap();
+  await expect(page.locator('.squad-tabs')).toBeVisible();
+  await nav.locator('button').nth(2).tap();
+  await expect(page.locator('.stream-bar')).toBeVisible();
+  // Wait for the actual destination, without relying on a particular duration.
+  await expect.poll(()=>nav.evaluate(el=>{
+    const pill=getComputedStyle(el,'::before');
+    const middle=new DOMMatrix(pill.transform).m41+parseFloat(pill.width)/2;
+    const tab=el.querySelector('[aria-current]').getBoundingClientRect();
+    return Math.abs(middle-tab.left-tab.width/2);
+  })).toBeLessThan(1);
+  await expect(page.locator('[role=dialog]')).toHaveCount(0);
+  await expect(page.locator('main')).toHaveCSS('opacity','1');
 });

@@ -1,4 +1,4 @@
-import { Component,lazy,Suspense,useEffect,type ReactNode } from 'react';
+import { Component,lazy,Suspense,useEffect,useLayoutEffect,useRef,type ReactNode,type RefObject } from 'react';
 import { BellOff, RefreshCw } from 'lucide-react';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { LanguageProvider } from './contexts/LanguageContext';
@@ -61,8 +61,15 @@ class RouteBoundary extends Component<{children:ReactNode;fallback:ReactNode},{f
   render(){return this.state.failed?this.props.fallback:this.props.children;}
 }
 
-function Content() {
+function Content({main}:{main:RefObject<HTMLElement>}) {
   const { page, id, user, open, l } = useHub();
+  // Run after the destination leaves Suspense. Never transform the containing
+  // block of fixed overlays, delay a click, or replay for a data refresh.
+  useLayoutEffect(()=>{
+    if (!main.current?.animate || !matchMedia('(prefers-reduced-motion: no-preference)').matches) return;
+    const entry=main.current.animate([{opacity:.68},{opacity:1}],{duration:160,easing:'ease-out'});
+    return ()=>entry.cancel();
+  },[main,page]);
   if ((page==='forum'&&id==='unread'||['personal','growth','security','privacy','admin','friends','library','bookmarks'].includes(page)) && !user) {
     return <Blank action={<button className="btn solid" onClick={() => open('auth')}>{l('登录 / 注册','Sign in / join','登入 / 註冊')}</button>}>
       {l('登录后查看此页面。','Sign in to see this page.','登入後檢視此頁。')}</Blank>;
@@ -122,6 +129,7 @@ function Shell() {
   useStoryEntry();
   const {needsReady}=useTeam();
   const { page, id, posts, byId, players, failed, refresh, l, language, toast, user } = useHub();
+  const main=useRef<HTMLElement>(null);
   useEffect(() => {
     // Route chunks may still be suspended. Resolve the label from the route
     // and its data, independent of when the page heading mounts.
@@ -158,7 +166,7 @@ function Shell() {
   },[page,id,language,posts,byId,players,user,l,needsReady]);
   return <>
     <Navigation/>
-    <main className={'wrap site-main'+(page==='home'?' match-page':page==='forum'?' stream-page':'')}>
+    <main ref={main} className={'wrap site-main'+(page==='home'?' match-page':page==='forum'?' stream-page':'')}>
       <SecurityReminder/>
       {failed && <div className="load-error" role="alert">
         {l('部分内容加载失败，请检查连接。','Some data could not be loaded. Check your connection.','部分內容載入失敗，請檢查連線。')}
@@ -172,7 +180,7 @@ function Shell() {
       <RouteBoundary key={page==='friends'?page:page+'/'+id} fallback={<Blank action={<button className="btn soft" onClick={()=>location.reload()}>
         <RefreshCw size={16}/>{l('重新加载','Reload','重新載入')}</button>}>
         {l('页面暂时无法打开，请检查网络或刷新到最新版本。','Check your connection or reload the latest version.','頁面暫時無法開啟，請檢查網路或更新到最新版本。')}</Blank>}>
-        <Suspense fallback={<Spinner/>}><Content/></Suspense>
+        <Suspense fallback={<Spinner/>}><Content main={main}/></Suspense>
       </RouteBoundary>
     </main>
     {user&&<><PartyDock/><SquadDock/></>}

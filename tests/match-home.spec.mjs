@@ -1,3 +1,4 @@
+import {touchTargets} from './touch-targets.mjs';
 import {test,expect} from '@playwright/test';
 import {btn,dock,lobby,localParty,fits} from './duo-browser.mjs';
 import {site} from '../worker/release-format.mjs';
@@ -534,5 +535,34 @@ test('finishing between status reads restores the round without inferring consen
       await a.unroute('**/api/1/match/status?*',delayed);
       expect((await host.ask('/match/recent')).teammates).toHaveLength(end==='saved'?1:0);
     }
+  });
+});
+
+test('member actions fit the small phone across all five tabs and in the composer', {tag:'@cross-browser'}, async({browser})=>{
+  await localParty(browser,async({a:p})=>{
+    await p.setViewportSize({width:320,height:668});
+    async function check(anchor,controls){
+      await expect(p.locator(anchor).first()).toBeVisible();
+      await touchTargets(p,controls);
+      expect(await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth),anchor).toBe(0);
+    }
+    await check('.friends-grid .message-friend','.page-title .btn, .friend-filters .chips button, .friends-grid .tool, .privacy-link');
+    await nav(p,'我的').tap();
+    await check('.id-line code','.identity-actions button, .id-line .tool, .follow-strip button');
+    await nav(p,'组队').tap();
+    await check('.board-selects select','.board-page .board-expand, .board-games button:first-child, .board-selects select, .board-bar .more');
+    await p.locator('.squad-tabs button').last().tap();
+    await check('.squad-tabs[data-view=teams]','.page-title .btn, .squad-tabs button');
+    await nav(p,'匹配').tap();
+    await p.locator('.quick-match .flex-picker').tap();
+    await check('.flex-pickline','.flex-pickline button, .flex-save button, .flex-sheet header .tool');
+    await p.keyboard.press('Escape');
+    await nav(p,'社区').tap();
+    await check('.moment-start','.moment-start, .stream-tabs button, .site-tools button');
+    await p.locator('.site-tools .publish').tap();
+    await check('.studio','.studio-top .text-link, .studio header .tool, .studio-types button, .studio-send .btn');
+    await p.locator('.studio-tools').scrollIntoViewIfNeeded();
+    await touchTargets(p,'.studio-tools button');
+    await expect(p.locator('.studio-send .solid')).toBeInViewport({ratio:1});
   });
 });

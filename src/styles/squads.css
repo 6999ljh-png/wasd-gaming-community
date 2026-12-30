@@ -5,7 +5,7 @@
 .sq-bar, .sq-seat, .sq-seat strong, .sq-seat small, .sq-seat b, .sq-code, .sq-chat form, .sq-log small {
   display:flex; align-items:center; gap:8px; min-width:0;
 }
-.squad-tabs button { justify-content:center; flex:1; border-radius:10px; color:var(--muted); font-weight:650; min-height:38px; font-size:14px; }
+.squad-tabs button { justify-content:center; flex:1; border-radius:10px; color:var(--muted); font-weight:650; min-height:var(--target); font-size:var(--font-label); }
 .squad-tabs small { font-size:11px; font-weight:650; background:var(--tint); color:var(--primary); padding:2px 5px; border-radius:5px; }
 .squad-tabs button:hover { background:var(--raised); }
 .squad-tabs [aria-current], .squad-tabs [aria-pressed=true] { background:var(--tint); color:var(--primary); }
@@ -84,7 +84,7 @@
 @media (max-width:620px) {
   .sq-page, .sq-room { gap:14px; }
   .squad-tabs, .sq-page>.sq-fields { width:100%; }
-  .squad-tabs button { font-size:13px; gap:5px; }
+  .squad-tabs button { font-size:var(--font-label); gap:5px; min-width:0; overflow-wrap:anywhere; }
   .sq-lead .sq-actions, .sq-invite .sq-actions { width:100%; }
   .sq-lead .btn, .sq-invite .btn { flex:1; }
   .sq-card { padding:15px; }

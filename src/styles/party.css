@@ -110,7 +110,6 @@
   html:lang(en) .duo-start button svg { display:none; }
   .friend-chat-dialog header .party-invite { width:30px; }
   .friend-chat-dialog header [data-slot=dialog-description] { font-size:11px; }
-  .friends-grid .mini-player .tool { width:32px; }
 }
 
 .party-inline { min-width:0; overflow:hidden; flex:none; }
@@ -124,6 +123,7 @@
 .party-inline button>span:last-child { display:flex; gap:4px; align-items:center; color:#d1bdff; font-size:13px; font-weight:600; }
 .party-inline>small { display:block; color:#bbc0d5; margin-top:6px; font-size:12px; }
 .friend-chat-dialog .party-inline { margin:14px 16px 0; }
+.friends-grid .mini-player .tool { width:var(--target); height:var(--target); }
 .mini-player .party-invite.tool { color:var(--primary); }
 .mini-player .party-invite.tool:hover { color:white; }
 @media(max-width:374px) {

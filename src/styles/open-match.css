@@ -16,7 +16,7 @@
 .flex-pickline,.flex-save,.metric-head,.metric-head>div { display:flex;align-items:center;gap:10px;flex-wrap:wrap }
 .flex-pickline { font-size:13px;margin-block:8px 0 }
 .flex-pickline strong { margin-right:auto }
-.flex-pickline button { color:var(--primary);min-height:34px }
+.flex-pickline button { color:var(--primary);min-width:var(--target);min-height:var(--target) }
 .flex-sheet.hub-sheet { display:flex;flex-direction:column;overflow:hidden }
 .flex-sheet.hub-sheet>header { margin-bottom:12px }
 .flex-sheet .search-input,.flex-sheet>header,.flex-save { flex-shrink:0 }
@@ -139,3 +139,16 @@
 .news-metrics .metric-scroll {isolation:isolate}
 .news-metrics .metric-scroll th:first-child {position:sticky;left:0;z-index:1;background:var(--surface);max-width:9em;text-overflow:ellipsis;overflow:hidden}
 .news-metrics p b {font-variant-numeric:tabular-nums;color:var(--ink)}
+
+/* Keep each label together when enlarged text needs more than one row. */
+@container quick (max-width: 17em) {
+  .quick-settings { flex-direction:column; align-items:stretch }
+  .quick-settings button { flex:auto; justify-content:space-between; text-align:left; padding:10px 12px }
+  .quick-voice::before { inset:0 12px auto; height:1px; width:auto }
+  .quick-filters button.flex-picker { flex-wrap:wrap; justify-content:flex-start; padding-block:10px }
+  .quick-filters button.flex-picker span { flex-basis:100%; justify-content:space-between }
+  .quick-match .section-line { margin-block:8px }
+  .quick-match h2 { flex-basis:100% }
+  .quick-match h2 small { flex-basis:100% }
+  .quick-match .section-line .more { margin-left:0 }
+}

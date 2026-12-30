@@ -78,10 +78,6 @@
   .news-thread header h2 {font-size:19px}
   .news-compose {padding-bottom:calc(16px + env(safe-area-inset-bottom))}
   .news-compose:has(>.btn) {padding-bottom:calc(23px + env(safe-area-inset-bottom))}
-  @media(prefers-reduced-motion:no-preference){
-    .hub-sheet.news-thread {animation:thread-open .2s cubic-bezier(.22,.8,.33,1)}
-    @keyframes thread-open {from {transform:translateY(28px);opacity:0} to {transform:translateY(0);opacity:1}}
-  }
   .news-compose textarea.field {font-size:16px}
   .news-context {padding:7px 14px 14px}
   .news-context a {font-size:16px}

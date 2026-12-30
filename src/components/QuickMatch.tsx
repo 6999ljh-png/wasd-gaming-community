@@ -48,14 +48,16 @@ function MorePreferences({value,listed,canList,close,apply}:{
   const [publish,toggle]=useState(listed);
   return <Sheet className="match-prefs" title={l('更多筛选','More filters','更多篩選')}
     subtitle={game?gameTitle(game,language):l('选择游戏后可设置专属玩法','Choose a game for game-specific options','選擇遊戲後可設定專屬玩法')} onClose={close}>
-    <div className="quick-modes" role="group" aria-label={t('duo.mode')}>
-      {(['casual','competitive'] as const).map(item=><button type="button" key={item}
-        aria-pressed={draft.mode===item} onClick={()=>update({...draft,mode:item})}>
-        {item==='casual'?<Coffee size={18}/>:<Swords size={18}/>}{t('duo.'+item)}
-      </button>)}
+    <div className="pref-scroll">
+      <div className="quick-modes" role="group" aria-label={t('duo.mode')}>
+        {(['casual','competitive'] as const).map(item=><button type="button" key={item}
+          aria-pressed={draft.mode===item} onClick={()=>update({...draft,mode:item})}>
+          {item==='casual'?<Coffee size={18}/>:<Swords size={18}/>}{t('duo.'+item)}
+        </button>)}
+      </div>
+      <MatchOptions value={draft} advanced onChange={changes=>update({...draft,...changes})}/>
+      {canList&&<BoardOption listed={publish} change={toggle}/>}
     </div>
-    <MatchOptions value={draft} advanced onChange={changes=>update({...draft,...changes})}/>
-    {canList&&<BoardOption listed={publish} change={toggle}/>}
     <div className="pref-actions">
       <button className="btn soft" onClick={()=>{
         update(clearFilters(draft));

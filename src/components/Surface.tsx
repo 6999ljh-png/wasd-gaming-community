@@ -48,7 +48,8 @@ export function Sheet({ title, subtitle, headerAction, children, onClose, initia
       <Dialog.Content className={'hub-sheet ' + className} aria-describedby={undefined}
         onOpenAutoFocus={event=>{
           const active=document.activeElement;
-          if (active instanceof HTMLElement && active.getAttribute('aria-haspopup')==='dialog') opener.current=active;
+          // Keyboard shortcuts can open a sheet from any focused control.
+          if (active instanceof HTMLElement && active!==document.body) opener.current=active;
           if (!initialFocus?.current) return;
           event.preventDefault();
           initialFocus.current.focus({preventScroll:true});

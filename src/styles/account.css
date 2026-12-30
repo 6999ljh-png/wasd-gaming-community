@@ -4,15 +4,22 @@
 .auth-sheet > header h2 { display:flex; align-items:center; gap:10px; }
 .auth-sheet > header h2::before { content:""; background:linear-gradient(var(--primary),var(--purple)); width:4px; height:19px; border-radius:4px; }
 .auth-sheet .auth-invite { margin:0 0 15px; color:var(--primary); }
-.auth-sheet .stack { gap:15px; }
+.auth-sheet .stack { gap:var(--gap-lg); }
 .auth-sheet .password-field { display:grid; gap:7px; }
 .password-field > div { position:relative; }
-.password-field input.field { padding-right:46px; }
-.password-field .tool { position:absolute; right:5px; top:50%; translate:0 -50%; }
-.auth-sheet .auth-options { font-size:13px; margin-block:-4px; }
-.auth-sheet .stack label.stay-signed { flex-direction:row; align-items:center; min-height:32px; font-size:13px; color:var(--muted); font-weight:500; cursor:pointer; }
-.stay-signed input { margin:0; width:16px; height:16px; accent-color:var(--purple); }
-.auth-sheet .text-link { min-height:30px; font-size:13px; }
+.password-field input.field { padding-right:calc(var(--target) + 6px); }
+.password-field .tool { position:absolute; right:1px; top:50%; translate:0 -50%; }
+.auth-sheet .auth-options { font-size:var(--font-label); margin-block:-8px; }
+.auth-sheet .stack label.stay-signed { flex-direction:row; align-items:center; min-height:var(--target); font-size:var(--font-label); color:var(--body); font-weight:500; cursor:pointer; }
+.stay-signed input { margin:0; width:18px; height:18px; accent-color:var(--purple); }
+.auth-sheet .text-link { min-height:var(--target); font-size:var(--font-label); white-space:normal; }
+.auth-sheet .btn { font-size:var(--font-action); white-space:normal; overflow-wrap:anywhere; }
+.auth-sheet .stack > .btn.solid { min-height:48px; font-size:var(--font-input); }
+.auth-sheet .auth-join { flex-wrap:wrap; margin-block:-6px; }
+@media(max-width:365px) {
+  .auth-sheet { padding:var(--gap-lg); }
+  .auth-sheet .provider-actions .btn { font-size:var(--font-label); gap:5px; }
+}
 .auth-sheet .stack small { font-weight:400; font-size:12px; }
 .auth-divider { display:flex; align-items:center; gap:12px; font-size:12px; color:var(--muted); }
 .auth-divider::before,.auth-divider::after { content:""; flex:1; height:1px; background:var(--line); }
@@ -25,7 +32,7 @@ html.light .provider-button.steam svg:first-child { color:#1663b6; }
 .auth-sheet .recover .provider-button { padding-inline:14px; justify-content:flex-start; }
 .recover .provider-button svg:last-child { margin-left:auto; color:var(--muted); }
 .account-switch { background:var(--inset); border-radius:12px; padding:4px; gap:4px; }
-.account-switch button { padding:9px 4px; border-radius:9px; font-size:13px; font-weight:600; color:var(--muted); }
+.account-switch button { min-height:var(--target); padding:9px 4px; border-radius:9px; font-size:13px; font-weight:600; color:var(--muted); }
 .account-switch button[aria-pressed=true] { background:var(--tint); color:var(--primary); }
 .verified-account { display:flex; align-items:center; gap:8px; background:color-mix(in srgb,var(--good) 9%,transparent); color:var(--good); border-radius:10px; padding:12px; font-size:14px; font-weight:600; overflow-wrap:anywhere; }
 .auth-sheet .stack .form-error { margin:0; }

@@ -11,6 +11,7 @@
 .why-feed { margin-block:-5px; font-size:13px; color:var(--muted); line-height:1.7; }
 .follow-strip { gap:18px; flex-wrap:wrap; margin:14px 0; }
 .follow-strip>span, .follow-strip>button:not(.text-link) { color:var(--muted); gap:6px; min-height:34px; font-size:14px; }
+.follow-strip>button:not(.text-link) { min-width:var(--target); min-height:var(--target); }
 .follow-strip b { color:var(--ink); font-size:16px; }
 .follow-strip button:hover { color:var(--primary); }
 .follow-toggle { flex:none; display:grid; justify-items:end; }

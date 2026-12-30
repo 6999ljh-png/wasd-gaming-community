@@ -34,7 +34,7 @@
 .reason-grid button[aria-pressed=true] { border-color:var(--primary); color:var(--primary); background:var(--tint); }
 .reason-grid svg { flex:none; }
 .safety-sheet textarea,.review-sheet textarea { resize:vertical; min-height:80px; }
-.privacy-link { color:var(--muted); align-self:center; justify-self:center; min-height:40px; font-size:14px; }
+.privacy-link { color:var(--muted); align-self:center; justify-self:center; min-height:var(--target); font-size:14px; }
 .privacy-link:hover,.incoming-link:hover { color:var(--primary); }
 .privacy-toggle { flex:none; display:flex; align-items:center; border-radius:26px; padding:3px; width:46px; height:27px;
   background:var(--edge); transition:background .18s; }

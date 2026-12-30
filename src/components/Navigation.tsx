@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Bell, Bookmark, ChevronDown, CircleUserRound, UsersRound, Gamepad2, Globe2, Library, LogOut,
   Medal, Menu, MessagesSquare, Moon, Plus, Search, Sun, Trophy, Users, Zap, CalendarDays, ShieldCheck, SquarePen } from 'lucide-react';
 import { useCommunity } from '../contexts/CommunityContext';
@@ -27,23 +27,30 @@ export function Navigation() {
   const { friends, unread, social, party, stories } = useCommunity();
   const [menu, setMenu] = useState(false);
   const area = useRef<HTMLDivElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
   const count = party.invitations.filter(i=>!i.outgoing&&i.expires>Date.now()).length+social.requests.filter(r=>r.incoming).length+friends.reduce((sum, f) => sum + (unread[f.id] || 0),0);
   const storyCount=stories.fresh.length;
   const storyHint=storyCount?l(storyCount+' 位好友更新了动态',storyCount===1?'1 friend posted':storyCount+' friends posted',storyCount+' 位好友更新了動態'):undefined;
   const alerts = notes.filter(n => !n.read).length+Number(!!party.current?.alertAt)+Number(storyCount>0);
   useEffect(() => {
     const outside = (e: PointerEvent) => { if (!area.current?.contains(e.target as Node)) setMenu(false); };
+    const dismissMenu = () => {
+      if (!menu) return;
+      setMenu(false);
+      // A shortcut can open search while its original trigger is being unmounted.
+      toggle.current?.focus({preventScroll:true});
+    };
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenu(false);
+      if (e.key === 'Escape') dismissMenu();
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        if (!document.querySelector('[role=dialog]')) open('search');
+        if (!document.querySelector('[role=dialog]')) { dismissMenu(); open('search'); }
       }
     };
     document.addEventListener('pointerdown', outside);
     document.addEventListener('keydown',key);
     return () => { document.removeEventListener('pointerdown',outside); document.removeEventListener('keydown',key); };
-  }, [open]);
+  }, [menu,open]);
   const pages:{key:Page;title:string;icon:typeof Zap}[]=[
     {key:'home',title:l('匹配','Match','配對'),icon:Zap},
     {key:'lobby',title:l('组队','Teams','組隊'),icon:UsersRound},
@@ -62,7 +69,8 @@ export function Navigation() {
   return <header className="topbar">
     <div className="wrap top-inner">
       <button className="brand" aria-label="WASD" onClick={() => go('home')}><Wordmark /></button>
-      <nav>
+      <nav aria-label={l('主导航','Main navigation','主導覽')}
+        style={{'--active-tab':pages.findIndex(item=>item.key===active)} as CSSProperties}>
         {pages.map(({key,title,icon: Icon}) =>
           <button key={key} aria-label={title} aria-description={key==='forum'?storyHint:undefined} className="nav-item"
             aria-current={active === key ? 'page' : undefined}
@@ -74,7 +82,7 @@ export function Navigation() {
           </button>)}
       </nav>
       <div className="site-tools">
-        <button className="global-search" aria-label={search} onClick={() => open('search')}>
+        <button className="global-search" aria-label={search} aria-haspopup="dialog" onClick={() => open('search')}>
           <Search size={17}/><span>{l('搜索全站','Search WASD','搜尋全站')}</span><kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd>
         </button>
         {page!=='home'&&<button className={page==='forum'?'btn publish forum-post':'btn solid publish'} aria-label={publish} onClick={() => open('submit')}>
@@ -83,9 +91,9 @@ export function Navigation() {
         {user && <button className="tool bell" aria-label={l('通知','Notifications','通知')} onClick={() => open('notifications')}>
           <Bell size={20}/>{alerts > 0 && <i title={String(alerts)} aria-hidden="true"/>}
         </button>}
-        {!user && <button className="btn soft sign" onClick={() => open('auth')} aria-label={l('登录或注册','Sign in or register','登入或註冊')}>{t('auth.login')}<span className="sign-up-word"> / {t('auth.signup')}</span></button>}
+        {!user && <button className="btn soft sign" aria-haspopup="dialog" onClick={() => open('auth')} aria-label={l('登录或注册','Sign in or register','登入或註冊')}>{t('auth.login')}<span className="sign-up-word"> / {t('auth.signup')}</span></button>}
         <div ref={area} className="account-menu">
-          <button className="menu-toggle" aria-label={user?.name || l('菜单','Menu','選單')} aria-expanded={menu} onClick={() => setMenu(!menu)}>
+          <button ref={toggle} className="menu-toggle" aria-label={user?.name || l('菜单','Menu','選單')} aria-expanded={menu} onClick={() => setMenu(!menu)}>
             {user ? <><Portrait size={35} name={user.name} avatar={user.avatar} online /><ChevronDown size={14}/></> : <Menu size={20}/>}
           </button>
           {menu && <div className="flyout" onClick={() => setMenu(false)}>

@@ -3,7 +3,6 @@
 .recent-profile, .recent-details, .recent-tip, .duo-recent-entry, .recent-consent { display:flex; align-items:center; }
 .friend-filters .recent-tab { gap:6px; }
 .friend-filters .chips { min-width:0; }
-.friend-filters .chips button { min-height:36px; }
 .duo-recent-entry {
   gap:6px; flex:none; margin-left:auto; color:#cec1ff; border-radius:10px; padding:8px 11px;
   font-size:13px; font-weight:600; background:#9f7fff19; align-self:flex-start;

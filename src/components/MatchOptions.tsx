@@ -24,7 +24,20 @@ export function MatchOptions({value,onChange,advanced=false,board=false}:{value:
   const {ranks}=useTeam();
   const ranked=rankedGame(value.game,value.mode);
   const grade=ranked&&ranks.value(value.game,value.legacyRank);
+  const choices=<div className={board?'duo-choices':'duo-choices single'}>
+      <label><span><Globe2 size={15}/>{l('游戏区服','Server','遊戲區服')}</span>
+        <select value={value.region} aria-label={l('游戏区服','Server','遊戲區服')} onChange={e=>onChange({region:e.target.value as Region})}>
+          {regions.map(k=><option key={k} value={k}>{names[k]}</option>)}
+        </select><ChevronDown size={15}/>
+      </label>
+      {board&&<label><span><ChartNoAxesColumn size={15}/>{l('我的熟练度','My skill','我的熟練度')}</span>
+        <select value={value.skill} aria-label={l('我的熟练度','My skill','我的熟練度')} onChange={e=>onChange({skill:+e.target.value})}>
+          {skills.map((s,i)=><option key={s} value={i}>{s}</option>)}
+        </select><ChevronDown size={15}/>
+      </label>}
+    </div>;
   return <div className="duo-preferences">
+    {advanced&&choices}
     <label className="voice-check">
       <input type="checkbox" checked={value.sameMic} onChange={e=>onChange({sameMic:e.target.checked})}/>
       {value.mic?l('只匹配能开麦的队友','Only match with voice chat','只配對能開麥的隊友'):
@@ -36,18 +49,7 @@ export function MatchOptions({value,onChange,advanced=false,board=false}:{value:
       {l('仅同段位','Same rank only','僅同段位')}
       <small>{!grade?l('请先填写段位','Add a rank first','請先填寫段位'):l('等待时也不放宽','Never widens','等候時也不放寬')}</small>
     </label>}
-    <div className={board?'duo-choices':'duo-choices single'}>
-      <label><span><Globe2 size={15}/>{l('游戏区服','Server','遊戲區服')}</span>
-        <select value={value.region} aria-label={l('游戏区服','Server','遊戲區服')} onChange={e=>onChange({region:e.target.value as Region})}>
-          {regions.map(k=><option key={k} value={k}>{names[k]}</option>)}
-        </select><ChevronDown size={15}/>
-      </label>
-      {board&&<label><span><ChartNoAxesColumn size={15}/>{l('我的熟练度','My skill','我的熟練度')}</span>
-        <select value={value.skill} aria-label={l('我的熟练度','My skill','我的熟練度')} onChange={e=>onChange({skill:+e.target.value})}>
-          {skills.map((s,i)=><option key={s} value={i}>{s}</option>)}
-        </select><ChevronDown size={15}/>
-      </label>}
-    </div>
+    {!advanced&&choices}
     <RuleFields omitRank game={value.game} rules={value.rules} change={rules=>onChange({rules})}/>
     <details className="duo-extra" open={advanced||undefined}>
       <summary>{l('玩法与语言偏好','Play style & language','玩法與語言偏好')}

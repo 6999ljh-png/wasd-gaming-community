@@ -3,7 +3,7 @@
 .moment-start,.moment-copy,.moment-tools,.moment-game,.moment-tools button,
 .moment-bottom,.moment-teams>div,.moment-teams>div:first-child>button,.inline-top,.inline-top strong,
 .inline-to,.inline-line,.inline-detail,.inline-write {display:flex;align-items:center;min-width:0}
-.moment-start {flex:1;gap:13px;text-align:left;min-height:40px}
+.moment-start {flex:1;gap:13px;text-align:left;min-height:var(--target)}
 .moment-start>span:last-child,.moment-game>span {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .stream-compose .moment-photo {color:var(--primary);flex:none;width:44px;height:44px}
 .moment-start>:first-child {flex:none}
@@ -67,13 +67,8 @@
   .moment-tools>button,.moment-tools .moment-game {padding-inline:9px}
   .inline-comments {padding:6px 10px;margin-bottom:12px}
   .inline-write textarea {font-size:16px}
-  .stream-column .stream-bar .stream-tabs {gap:clamp(12px,5vw,30px)}
-  .stream-column .stream-bar .stream-extra button {width:37px}
 }
 @media(max-width:380px){
-  .stream-column .stream-bar .stream-tabs {gap:12px}
-  .stream-column .stream-bar .stream-tabs button {font-size:14px}
-  .stream-column .stream-bar .stream-extra button {width:33px}
   .moment-tools .moment-game {max-width:45%}
   .moment-tools>span {font-size:11px}
 }
