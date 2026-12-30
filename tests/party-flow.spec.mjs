@@ -179,6 +179,9 @@ test('a new invite appears inside a conversation and setup without stealing focu
     const extra=await player('星星点点');
     const req=await extra.ask('/friends/add',{friendId:guest.id});
     await guest.ask('/friends/requests/'+req.requestId,{action:'accept'});
+    // Acceptance above uses another client. Wait for the refreshed list before
+    // clicking a row that moves when the pending request disappears.
+    await expect(btn(b,'私信 星星点点')).toBeVisible();
     const send=(actor,game)=>actor.ask('/match/invite',{peer:guest.id,game,mode:'casual',mic:true});
     await btn(b,'私信 冬青').click();
     const conversation=b.locator('.friend-chat-dialog');
