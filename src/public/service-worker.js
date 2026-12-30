@@ -1,8 +1,8 @@
 // Never cache a signed-in page, an API response or a chat history.
-const CACHE = 'wasd-offline-online-v1';
+const CACHE = 'wasd-offline-online-v2';
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.add('/offline.html')).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(['/offline.html','/offline.js'])).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', event => {
@@ -15,8 +15,14 @@ self.addEventListener('activate', event => {
 });
 
 self.addEventListener('fetch', event => {
-  if (event.request.mode !== 'navigate' || new URL(event.request.url).origin !== self.location.origin) return;
-  event.respondWith(fetch(event.request).catch(() => caches.match('/offline.html')));
+  const request = event.request;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (url.pathname === '/offline.js' && request.destination === 'script') {
+    event.respondWith(caches.match('/offline.js', {cacheName:CACHE}).then(hit => hit || fetch(request)));
+  } else if (request.mode === 'navigate') {
+    event.respondWith(fetch(request).catch(() => caches.match('/offline.html', {cacheName:CACHE})));
+  }
 });
 
 // A newly deployed client checks this before enabling stories. The previous

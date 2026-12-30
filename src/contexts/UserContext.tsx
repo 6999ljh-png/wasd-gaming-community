@@ -43,9 +43,8 @@ function clearTabData(uid:string){
   try{
     sessionStorage.removeItem('wasd-duo:'+uid);
     const key='wasd-draft-'+uid;
-    sessionStorage.removeItem(key);
     for(const name of Object.keys(sessionStorage)){
-      if(name.startsWith(key+'/squad/')||name.startsWith(key+'/search/')||name===key+'/moment')sessionStorage.removeItem(name);
+      if(name===key||name.startsWith(key+'/'))sessionStorage.removeItem(name);
     }
   }catch{ /* Storage may be disabled. */ }
 }

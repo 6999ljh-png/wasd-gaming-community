@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { readDisplayPreference, saveDisplayPreference } from '../utils/displayPreferences';
 
 type Theme = 'dark' | 'light';
 
@@ -10,13 +11,13 @@ interface ThemeContextType {
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(() => localStorage.getItem('theme') === 'light' ? 'light' : 'dark');
+  const [theme, setTheme] = useState<Theme>(() => readDisplayPreference('theme') === 'light' ? 'light' : 'dark');
 
   useEffect(() => {
     // Apply theme to document
     document.documentElement.classList.remove('light', 'dark');
     document.documentElement.classList.add(theme);
-    localStorage.setItem('theme', theme);
+    saveDisplayPreference('theme', theme);
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#101118' : '#ffffff');
   }, [theme]);
 

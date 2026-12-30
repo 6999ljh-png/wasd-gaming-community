@@ -9,7 +9,7 @@ import {mountFeedback} from './feedback.mjs';
 import { clearSquads } from './squad-state.mjs';
 import { mountRecent, rememberPair, recentWindow } from './recent.mjs';
 import { signal } from './live.mjs';
-import { clearStale, validateSearch } from './seats.mjs';
+import { clearStale, closeSeats, recordedPair, validateSearch } from './seats.mjs';
 import { allowListing, mountBoard } from './board.mjs';
 import { body, clean, id, isId, iso, member, rate, requireThat, stmt } from './db.mjs';
 
@@ -26,6 +26,9 @@ export function mountMatch(app) {
     requireThat(isId(ticket));
     const sql=(query,...args)=>stmt(db,query,...args);
     const commands=[];
+    const receipt=()=>sql(`SELECT remembered FROM closed_seats
+      WHERE ticket=? AND completed_for=? AND expires>?`,ticket,uid,now);
+    const idle=row=>c.json(row?{status:'idle',completed:true,remembered:!!row.remembered}:{status:'idle'});
     if(action==='join' || action==='leave') {
       commands.push(sql('DELETE FROM closed_seats WHERE expires<=?',now));
     }
@@ -45,17 +48,17 @@ export function mountMatch(app) {
       const selector=`player IN (SELECT player FROM seats WHERE player=? AND ticket=?)
         OR room=(SELECT room FROM seats WHERE player=? AND ticket=?)`;
       commands.push(
-        sql(`INSERT OR IGNORE INTO closed_seats(ticket,expires)
-          SELECT ticket,? FROM seats WHERE `+selector,now+120000,uid,ticket,uid,ticket),
+        closeSeats(db,now,selector,uid,ticket,uid,ticket),
         sql(`INSERT OR IGNORE INTO closed_seats(ticket,expires)
           SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM seats WHERE ticket=? AND player<>?)`,
           ticket,now+120000,ticket,uid),
-        sql('DELETE FROM seats WHERE '+selector+' RETURNING player',uid,ticket,uid,ticket)
+        sql('DELETE FROM seats WHERE '+selector+' RETURNING player',uid,ticket,uid,ticket),
+        receipt()
       );
       const changes=await db.batch(commands);
-      const left=changes.at(-1).results;
+      const left=changes.at(-2).results;
       if(left.length)signal(c,'match',...left.map(row=>row.player));
-      return c.json({status:'idle'});
+      return idle(changes.at(-1).results[0]);
     }
     let joined=-1;
     if(action==='join') {
@@ -158,10 +161,7 @@ export function mountMatch(app) {
           o.ready AS other_ready,o.mic AS other_mic,o.skill AS other_skill,o.region AS other_region,
           o.rules AS peer_rules,o.style AS other_style,o.language AS other_language,
           CASE WHEN s.ready=1 AND o.ready=1 THEN o.tag END AS other_tag,
-          CASE WHEN s.ready=1 AND o.ready=1 AND s.keep_recent=1 AND o.keep_recent=1 THEN EXISTS(
-            SELECT 1 FROM recent_teammates r WHERE r.player=s.player AND r.peer=o.player
-              AND r.paired_at>=s.joined AND r.paired_at>?
-          ) ELSE 0 END AS recorded
+          ${recordedPair} AS recorded
         FROM seats s LEFT JOIN seats o ON o.room=s.room AND o.player<>s.player
         LEFT JOIN players p ON o.player=p.id WHERE s.player=? AND s.ticket=?`,now,now-recentWindow,uid,ticket),
       sql(`SELECT id,sender AS senderId,body AS text,created FROM room_messages
@@ -188,7 +188,7 @@ export function mountMatch(app) {
     const current=results.at(-2).results[0];
     if (!current) {
       requireThat(action==='status',409);
-      return c.json({status:'idle'});
+      return idle(await receipt().first());
     }
     if(action==='listing'){
       requireThat(!current.room&&!!current.listed===input.listed,409);

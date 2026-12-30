@@ -221,3 +221,47 @@ test('Google button only loads for a configured client and posts the signed cred
   await expect(page.locator('.verified-account')).toContainText('p•••@gmail.com');
   expect(page.url()).not.toContain('signed-test');
 });
+
+for(const mode of ['blocked','full']){
+  test('home, theme and language still work when browser storage is '+mode,async({page})=>{
+    const errors=[];
+    page.on('pageerror',error=>errors.push(error.name));
+    await page.addInitScript(mode=>{
+      if(mode==='blocked'){
+        Object.defineProperty(window,'localStorage',{get(){throw new DOMException('Disabled','SecurityError');}});
+      }else{
+        const write=Storage.prototype.setItem;
+        Storage.prototype.setItem=function(...args){
+          if(this===localStorage)throw new DOMException('Full','QuotaExceededError');
+          return write.apply(this,args);
+        };
+      }
+    },mode);
+    await page.goto('https://wasd.test/');
+    await expect(page.locator('.match-launch')).toBeVisible();
+    await page.locator('.menu-toggle').click();
+    await page.getByRole('button',{name:'浅色模式'}).click();
+    await expect(page.locator('html')).toHaveClass(/light/);
+    await page.locator('.menu-toggle').click();
+    await page.locator('.flyout button').filter({hasText:'繁體中文'}).click();
+    await expect(page.locator('html')).toHaveAttribute('lang','zh-TW');
+    await page.locator('.match-launch').click();
+    await expect(page.locator('.match-picker .game-icon')).toHaveCount(24);
+    expect(errors).toEqual([]);
+  });
+}
+
+test('first visit, back and forward show the current lazy route title',async({page})=>{
+  await page.goto('https://wasd.test/#/home');
+  const nav=page.locator('.top-inner nav');
+  await nav.getByRole('button',{name:'组队',exact:true}).click();
+  await expect(page.locator('main h1')).toHaveText('组队大厅');
+  await expect(page).toHaveTitle('组队大厅 · WASD');
+  await page.locator('.menu-toggle').click();
+  await page.locator('.flyout button').filter({hasText:'游戏分区'}).click();
+  await expect(page).toHaveTitle('游戏分区 · WASD');
+  await page.goBack();
+  await expect(page).toHaveTitle('组队大厅 · WASD');
+  await page.goForward();
+  await expect(page).toHaveTitle('游戏分区 · WASD');
+});

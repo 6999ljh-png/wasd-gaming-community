@@ -503,3 +503,37 @@ test('preferences work before game choice and closing a draft does not change th
     expect(await seat(host)).toBeNull();
   });
 });
+
+test('finishing between status reads restores the round without inferring consent or completion',async({browser})=>{
+  await localParty(browser,async({a,host,guest})=>{
+    await home(a);
+    for(const end of ['cancel','private','saved']){
+      await begin(a,'cs2');
+      await expect(waiting(a)).toBeVisible();
+      const ticketId=crypto.randomUUID();
+      const {matchId}=await guest.ask('/match/join',{game:'cs2',mode:'casual',mic:true,ticketId});
+      await btn(a,'准备').click();
+      await expect(lobby(a).locator('.duo-awaiting')).toBeVisible();
+      const gate=Promise.withResolvers();
+      const delayed=async route=>{await gate.promise;await route.fallback();};
+      await a.route('**/api/1/match/status?*',delayed);
+      try{
+        if(end!=='cancel')await guest.ask('/match/ready',{matchId,ticketId,remember:end==='saved'});
+        await guest.ask('/match/leave',{ticketId});
+      }finally{gate.resolve();}
+      if(end==='cancel'){
+        await expect(launch(a)).toBeVisible({timeout:12000});
+        await expect(a.locator('.round-review')).toHaveCount(0);
+      }else{
+        const review=a.locator('.round-review');
+        await expect(review).toBeVisible({timeout:12000});
+        await expect(review).toContainText('CS2');
+        await expect(review.locator('.review-player')).toHaveCount(end==='saved'?1:0);
+        await btn(review,'调整条件').click();
+        await expect(selected(a)).toHaveAttribute('data-game','cs2');
+      }
+      await a.unroute('**/api/1/match/status?*',delayed);
+      expect((await host.ask('/match/recent')).teammates).toHaveLength(end==='saved'?1:0);
+    }
+  });
+});

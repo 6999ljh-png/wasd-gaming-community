@@ -271,3 +271,43 @@ test('pausing excludes both players from public cards, quick squads and random d
   await b.ask('/blocks',{peer:a.id});
   assert.equal(db.prepare('SELECT count(*) n FROM match_pauses').get().n,0);
 });
+
+test('a missed ready update can be recovered only by the ticket owner for a completed round',async()=>{
+  const {db,people:[a,b,other]}=await setup(3);
+  const status=(actor,ticket)=>actor.ask('/match/status?ticketId='+ticket);
+  const cancelled=await team(a,b);
+  await cancelled.ready(b);
+  await cancelled.leave();
+  assert.deepEqual(await status(b,cancelled.tb),{status:'idle'});
+
+  const saved=await complete(a,b);
+  assert.deepEqual(await status(b,saved.tb),{status:'idle',completed:true,remembered:true});
+  assert.deepEqual(await status(other,saved.tb),{status:'idle'});
+  assert.deepEqual(await status(a,saved.tb),{status:'idle'});
+
+  // An older pairing with the same teammate cannot override this opt-out.
+  const privateRound=await team(a,b);
+  const {ta,tb,ready,leave}=privateRound;
+  await ready(b);
+  await ready(a,false);
+  await leave();
+  await leave();
+  for(const [player,ticket] of [[a,ta],[b,tb]]){
+    assert.deepEqual(await status(player,ticket),{status:'idle',completed:true,remembered:false});
+    db.prepare('UPDATE closed_seats SET expires=? WHERE ticket=?').run(Date.now()-1,ticket);
+    assert.deepEqual(await status(player,ticket),{status:'idle'});
+  }
+});
+
+test('a stale heartbeat is a completion only if both players were ready',async()=>{
+  const {db,people:[a,b]}=await setup();
+  for(const both of [false,true]){
+    const r=await team(a,b);
+    await r.ready(b,false);
+    if(both)await r.ready(a,false);
+    db.prepare('UPDATE seats SET heartbeat=? WHERE ticket=?').run(Date.now()-50000,r.ta);
+    assert.deepEqual(await b.ask('/match/status?ticketId='+r.tb),
+      both?{status:'idle',completed:true,remembered:false}:{status:'idle'});
+    assert.equal(total(db),0);
+  }
+});

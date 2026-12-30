@@ -51,7 +51,8 @@ export interface Room extends Options {
   messages: ChatMessage[];
 }
 
-type Match = { status: 'idle' } | WaitState | Room;
+type Idle = { status: 'idle'; completed?: boolean; remembered?: boolean };
+type Match = Idle | WaitState | Room;
 export type Round = { options:Options; peer?:string };
 type Pending = 'resume' | 'join' | 'ready' | 'leave' | 'listing' | 'watch' | 'wake' | 'handoff' | null;
 
@@ -66,7 +67,7 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
   const [notice, setNotice] = useState('');
   const [disconnected, setDisconnected] = useState(false);
   const closing = useRef(false);
-  const completed=useRef<Round>();
+  const lastRoom=useRef<{options:Options;opponent:string;completed:boolean;remembered:boolean}>();
   const [review,setReview]=useState<Round>();
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const syncQueued = useRef(false);
@@ -79,7 +80,7 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
     return next;
   }, []);
 
-  const reset = useCallback((message = '') => {
+  const reset = useCallback((message = '', receipt?: Idle) => {
     setEnded(ticket.current);
     storeTicket(userId,null);
     refreshParty();
@@ -88,20 +89,26 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
     setPending(null);
     setDisconnected(false);
     setNotice(message);
-    setReview(completed.current);
-    completed.current=undefined;
+    const round=lastRoom.current;
+    lastRoom.current=undefined;
+    // Use the server's final consent if the other player finished between
+    // refreshes. A cancellation with only one ready player has no receipt.
+    const remembered=receipt?.completed?receipt.remembered:round?.remembered;
+    setReview(round&&(round.completed||receipt?.completed)
+      ? {options:round.options,peer:remembered?round.opponent:undefined}
+      : undefined);
   }, [userId,refreshParty]);
 
   const receive = useCallback((state: Match & {serverTime?: number}) => {
     if (closing.current) return;
-    if (state.status === 'idle') return reset('duo.ended');
+    if (state.status === 'idle') return reset('duo.ended',state);
     if (!state.ticketId || state.ticketId !== ticket.current) throw new Error('Unexpected match ticket');
-    if(state.status==='found'&&state.ready&&state.opponent.ready){
-      // Only carry over the player's own options. Look up an opted-in teammate
-      // again through /match/recent, never retain chat, game IDs or a private listing.
+    if(state.status==='found'){
+      // Only hold this snapshot while the room is open. Never persist it or
+      // carry the conversation, game tags or public recruitment into a review.
       const {game,mode,region,mic,sameMic,skill,rules,style,language,rank,sameRank}=state;
-      completed.current={options:{game,mode,region,mic,sameMic,skill,rules,style,language,rank,sameRank},
-        peer:state.remembered?state.opponent.id:undefined};
+      lastRoom.current={options:{game,mode,region,mic,sameMic,skill,rules,style,language,rank,sameRank},
+        opponent:state.opponent.id,completed:state.ready&&state.opponent.ready,remembered:state.remembered};
     }
     // Use elapsed server time so a fast or slow device cannot skip the
     // ready countdown or widen its displayed search range prematurely.
@@ -264,8 +271,8 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
     setPending('leave');
     void enqueue(async () => {
       try {
-        await communityApi(token, '/match/leave', { ticketId });
-        reset();
+        const receipt=await communityApi<Idle>(token, '/match/leave', { ticketId });
+        reset('',receipt);
         if (close) onClose();
       } catch {
         // A quick cancel may have suppressed the original join response.
@@ -289,7 +296,9 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
       try {
         receive(await communityApi<Match>(token, '/match/' + action, { ...fields, ticketId, matchId }));
       } catch (err) {
-        if (err instanceof CommunityError && err.status === 409) reset('duo.ended');
+        // A simultaneous leave can beat a message. Fetch the final state
+        // instead of losing a completed round on the conflict response.
+        if (err instanceof CommunityError && err.status === 409) sync();
         throw err;
       }
     });
@@ -307,7 +316,7 @@ export function useDuo(userId: string, token: string, onClose: () => void) {
 
   return {
     match, pending, notice, disconnected, join, leave, ready, setListing, changeSearch, resume, ended, refresh:sync,
-    review,dismissReview:()=>setReview(undefined),
+    review,dismissReview:()=>{setReview(undefined);setNotice('');},
     send: (message: OutgoingMessage) => update('message', message),
   };
 }

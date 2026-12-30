@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
   <meta name="theme-color" content="#101118"/>
   <title>离线 · WASD</title>
+  <script defer src="/offline.js"></script>
   <style>
     * { box-sizing:border-box; }
     body { margin:0; display:grid; min-height:100dvh; place-items:center; background:#0c0d13; color:#f7f5ff;
@@ -26,7 +27,7 @@
     </svg>
     <h1>暂时连不上 WASD</h1>
     <p>你当前处于离线状态。请检查网络连接后重新连接 WASD。</p>
-    <button onclick="location.reload()">重新连接</button>
+    <button type="button" id="retry">重新连接</button>
   </main>
 </body>
 </html>

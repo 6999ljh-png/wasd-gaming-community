@@ -513,3 +513,17 @@ test('a prior delivery error does not follow a new message, and retrying a lost 
     expect((await guest.ask('/messages/'+host.id)).messages).toHaveLength(1);
   });
 });
+
+test('logout clears every local draft for just the signed-in player',async({browser})=>{
+  await localParty(browser,async({a,host,guest})=>{
+    const suffixes=['','/squad/lol','/search/cs2','/moment','/moment/restricted','/topic/lol','/appointment/cs2'];
+    const keys=id=>suffixes.map(s=>'wasd-draft-'+id+s);
+    const mine=keys(host.id),others=[...keys(guest.id),'wasd-draft-'+host.id+'-other/moment','another-app'];
+    await a.evaluate(keys=>{for(const key of keys)sessionStorage.setItem(key,'local draft');},[...mine,...others]);
+    await a.locator('.menu-toggle').click();
+    await btn(a,'退出登录').click();
+    await expect(a.locator('.topbar .sign')).toBeVisible();
+    const remaining=await a.evaluate(()=>Object.keys(sessionStorage).filter(k=>sessionStorage.getItem(k)==='local draft').sort());
+    expect(remaining).toEqual(others.sort());
+  });
+});

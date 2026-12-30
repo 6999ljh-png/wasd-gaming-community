@@ -1,4 +1,5 @@
 import { gameFor,gameTitle } from '../utils/games';
+import { readDisplayPreference, saveDisplayPreference } from '../utils/displayPreferences';
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 
 export type Language = 'zh-CN' | 'zh-TW' | 'en';
@@ -1131,7 +1132,7 @@ const LanguageContext = createContext<LanguageContextType | undefined>(undefined
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const [language, setLanguageState] = useState<Language>(() => {
-    const saved = localStorage.getItem('language');
+    const saved = readDisplayPreference('language');
     return saved === 'en' || saved === 'zh-TW' ? saved : 'zh-CN';
   });
 
@@ -1139,7 +1140,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
   const setLanguage = (lang: Language) => {
     setLanguageState(lang);
-    localStorage.setItem('language', lang);
+    saveDisplayPreference('language', lang);
   };
 
   const l = (cn: string, en: string, tw = cn) => language === 'en' ? en : language === 'zh-TW' ? tw : cn;

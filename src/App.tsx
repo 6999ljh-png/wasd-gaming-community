@@ -123,13 +123,39 @@ function Shell() {
   const {needsReady}=useTeam();
   const { page, id, posts, byId, failed, refresh, l, language, toast, user } = useHub();
   useEffect(() => {
-    const game = gameFor(id);
-    const name = page === 'forum' ? l('社区','Community','社群') : page === 'post' ? posts.find(p => p.id === id)?.title : page === 'player' ? byId.get(id)?.name
-      : page === 'game' && game ? gameTitle(game,language) : document.querySelector('main h1')?.textContent;
+    // Route chunks may still be suspended. Resolve the label from the route
+    // and its data, independent of when the page heading mounts.
+    function title(){
+      switch(page){
+        case 'home': return '';
+        case 'lobby': return l('组队大厅','Duo lobby','組隊大廳');
+        case 'squads': return user?l('组队大厅','Squad lobby','組隊大廳'):l('多人组队','Squads','多人組隊');
+        case 'forum': return l('社区','Community','社群');
+        case 'post': return posts.find(p=>p.id===id)?.title||l('帖子详情','Post','貼文詳情');
+        case 'player': return byId.get(id)?.name||l('玩家主页','Player profile','玩家主頁');
+        case 'personal': return user?.name||l('我的','Me','我的');
+        case 'game': {
+          const game=gameFor(id);
+          return game?gameTitle(game,language):l('游戏分区','Game hubs','遊戲分區');
+        }
+        case 'games': return l('游戏分区','Game hubs','遊戲分區');
+        case 'friends': return l('我的好友','Friends','我的好友');
+        case 'growth': return l('成长中心','Progress','成長中心');
+        case 'leaderboard': return l('玩家排行榜','Leaderboard','玩家排行榜');
+        case 'events': return l('社区活动','Events','社群活動');
+        case 'bookmarks': return l('我的收藏','Saved posts','我的收藏');
+        case 'tag': return '#'+id;
+        case 'library': return l('我的游戏库','My games','我的遊戲庫');
+        case 'security': return l('账号安全中心','Account security','帳號安全中心');
+        case 'privacy': return l('隐私与安全','Privacy & safety','隱私與安全');
+        case 'admin': return l('社区管理','Moderation','社群管理');
+      }
+    }
+    const name=title();
     document.title = needsReady ? l('匹配成功，等待准备','Duo found · Ready up','配對成功，等待準備')+' · WASD' :
       page === 'home' || !name ? 'WASD · ' + l('随机双排，找游戏队友','Random duos · Find a teammate','隨機雙排，找遊戲隊友') : name + ' · WASD';
     document.documentElement.lang = language;
-  },[page,id,language,posts,byId,l,needsReady]);
+  },[page,id,language,posts,byId,user,l,needsReady]);
   return <>
     <Navigation/>
     <main className={'wrap site-main'+(page==='home'?' match-page':page==='forum'?' stream-page':'')}>
