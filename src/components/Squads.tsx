@@ -348,7 +348,7 @@ function SquadRoom({roomId,clear}:{roomId:string;clear:()=>void}){
       {host&&!room.rally&&<button className="tool" aria-label={options} onClick={()=>show('options')}><MoreHorizontal size={20}/></button>}
       <button className="btn soft" onClick={()=>show('leave')}><LogOut size={15}/>{leave}</button>
     </div></div>
-    {lost&&<button onClick={trigger} className="load-error" role="alert">{l('连接中断，点此重试','Connection lost. Retry','連線中斷，點此重試')}</button>}
+    {lost&&<div role="alert"><button onClick={trigger} className="load-error">{l('连接中断，点此重试','Connection lost. Retry','連線中斷，點此重試')}</button></div>}
     <div className="sq-room">
       <Panel className="sq-panel">
         <div className="sq-bar"><SquadLabel item={room}/><span className="sq-badge">{room.hidden?<LockKeyhole size={14}/>:<Radio size={14}/>}

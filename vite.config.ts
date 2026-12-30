@@ -37,7 +37,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => ({
     rollupOptions: {
       output: {
         manualChunks: {
-          react: ['react', 'react-dom'],
+          react: ['react', 'react-dom', '@radix-ui/react-dialog'],
           games: ['./src/utils/catalog.json', './src/utils/fields.json', './src/utils/ranks.json'],
         },
       },

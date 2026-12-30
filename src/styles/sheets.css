@@ -15,7 +15,7 @@
   @keyframes dialog-in { from { opacity:.35; transform:translateY(6px) scale(.985); } }
   @keyframes sheet-in { from { opacity:.5; transform:translateY(28px); } }
   @media(max-width:640px) {
-    .hub-sheet:is(.match-prefs,.match-picker,.studio,.interest-sheet,.feed-options,.news-sheet,.news-thread)[data-state=open] {
+    .hub-sheet:is(.appearance,.match-prefs,.match-picker,.studio,.interest-sheet,.feed-options,.news-sheet,.news-thread)[data-state=open] {
       animation:sheet-in .22s var(--ease-out);
     }
   }

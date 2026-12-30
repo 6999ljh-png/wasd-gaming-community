@@ -1,6 +1,6 @@
 // Preference persistence is optional. Browsers can deny access to the storage
 // object itself, or allow reads but reject writes when the origin is full.
-type Preference = 'theme' | 'language';
+type Preference = 'theme' | 'language' | 'readingSize' | 'reduceTransparency';
 
 export function readDisplayPreference(key: Preference) {
   try { return localStorage.getItem(key); }

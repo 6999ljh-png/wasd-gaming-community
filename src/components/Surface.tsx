@@ -29,7 +29,8 @@ export function Blank({ children, action }: { children: ReactNode; action?: Reac
   return <div className="blank"><SearchX size={29} /><p>{children}</p>{action}</div>;
 }
 export function Spinner() {
-  return <LoaderCircle aria-label="Loading" size={19} className="animate-spin" />;
+  const { t } = useLanguage();
+  return <LoaderCircle role="img" aria-label={t('common.loading')} size={19} className="animate-spin" />;
 }
 export function Back({ fallback }: {fallback: () => void}) {
   const { l } = useLanguage();
@@ -45,7 +46,7 @@ export function Sheet({ title, subtitle, headerAction, children, onClose, initia
   return <Dialog.Root open onOpenChange={open=>{if(!open)onClose();}}>
     <Dialog.Portal>
       <Dialog.Overlay className="hub-dim" />
-      <Dialog.Content className={'hub-sheet ' + className} aria-describedby={undefined}
+      <Dialog.Content className={'hub-sheet ' + className} {...(subtitle?{}:{'aria-describedby':undefined})}
         onOpenAutoFocus={event=>{
           const active=document.activeElement;
           // Keyboard shortcuts can open a sheet from any focused control.
@@ -55,6 +56,11 @@ export function Sheet({ title, subtitle, headerAction, children, onClose, initia
           initialFocus.current.focus({preventScroll:true});
         }}
         onCloseAutoFocus={event=>{
+          // A page change can already have transferred focus to the new destination.
+          if (document.activeElement?.id==='main-content') {
+            event.preventDefault();
+            return;
+          }
           // A handoff to another dialog hides the first trigger. Keep focus in the new dialog.
           const target=returnFocus?.current??opener.current;
           if (!target?.isConnected || target.closest('[aria-hidden="true"],[inert]')) return;

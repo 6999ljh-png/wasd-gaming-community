@@ -174,7 +174,7 @@ export function Waiting({ options, cancel, leaving, inline=false }: {
   if(options.watchUntil)return <PausedSearch options={options} now={now} cancel={cancel}/>;
   const elapsed = Math.max(0, Math.floor((now - Date.parse(options.startedAt)) / 1000));
   const tools=<WaitTools key={options.ticketId} options={options} elapsed={elapsed} muted={muted}/>;
-  const timer=<time role="timer">{[Math.floor(elapsed/60),elapsed%60].map(n=>String(n).padStart(2,'0')).join(':')}</time>;
+  const timer=<time role="timer" aria-label={l('已等待时间','Time waiting','已等待時間')}>{[Math.floor(elapsed/60),elapsed%60].map(n=>String(n).padStart(2,'0')).join(':')}</time>;
   const listing=(!muted||options.listed)&&<BoardOption listed={!!options.listed} change={duo.setListing} waiting disabled={!!duo.pending}/>;
   const share=<Copy label={l('复制匹配链接','Copy queue link','複製配對連結')} text={queueLink(options.game,options.mode)}/>;
   const browse=<button type="button" className="btn solid browse-while-waiting" onClick={()=>go('forum')} disabled={leaving}>
@@ -251,7 +251,7 @@ export function RandomMatchDialog() {
           <header className="duo-heading">
             <div className="duo-emblem">{found ? <Headphones size={23} /> : <Zap size={21} fill="currentColor" />}</div>
             <div>
-              <Dialog.Title>{found&&match.privateRoom?l('好友双排','Friends duo','好友雙排'):t(found ? 'match.found' : 'match.randomDuo')}</Dialog.Title>
+              <Dialog.Title aria-live="polite" aria-atomic="true">{found&&match.privateRoom?l('好友双排','Friends duo','好友雙排'):t(found ? 'match.found' : 'match.randomDuo')}</Dialog.Title>
               <Dialog.Description>{found
                 ? t('duo.game.' + match.game) + ' · ' + t('duo.' + match.mode)
                 : t('duo.desc')}</Dialog.Description>

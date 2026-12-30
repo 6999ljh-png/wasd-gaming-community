@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { Bell, Bookmark, ChevronDown, CircleUserRound, UsersRound, Gamepad2, Globe2, Library, LogOut,
+import { Appearance } from './Appearance';
+import { Type, Bell, Bookmark, ChevronDown, CircleUserRound, UsersRound, Gamepad2, Globe2, Library, LogOut,
   Medal, Menu, MessagesSquare, Moon, Plus, Search, Sun, Trophy, Users, Zap, CalendarDays, ShieldCheck, SquarePen } from 'lucide-react';
 import { useCommunity } from '../contexts/CommunityContext';
 import { useUser } from '../contexts/UserContext';
@@ -26,6 +27,7 @@ export function Navigation() {
   const { logout } = useUser();
   const { friends, unread, social, party, stories } = useCommunity();
   const [menu, setMenu] = useState(false);
+  const [display, setDisplay] = useState(false);
   const area = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const count = party.invitations.filter(i=>!i.outgoing&&i.expires>Date.now()).length+social.requests.filter(r=>r.incoming).length+friends.reduce((sum, f) => sum + (unread[f.id] || 0),0);
@@ -66,13 +68,15 @@ export function Navigation() {
     if (['friends','personal','bookmarks','library'].includes(target)) member(() => go(target));
     else go(target);
   };
-  return <header className="topbar">
+  return <>
+  <header className="topbar">
     <div className="wrap top-inner">
       <button className="brand" aria-label="WASD" onClick={() => go('home')}><Wordmark /></button>
       <nav aria-label={l('主导航','Main navigation','主導覽')}
         style={{'--active-tab':pages.findIndex(item=>item.key===active)} as CSSProperties}>
         {pages.map(({key,title,icon: Icon}) =>
-          <button key={key} aria-label={title} aria-description={key==='forum'?storyHint:undefined} className="nav-item"
+          <button key={key} aria-label={title} aria-description={key==='forum'?storyHint:key==='friends'&&count?
+            l(count+' 条待处理消息',count+' pending',count+' 則待處理訊息'):undefined} className="nav-item"
             aria-current={active === key ? 'page' : undefined}
             onClick={() => visit(key)}>
             <Icon size={18} fill={key === 'home' ? 'currentColor':'none'} />
@@ -85,18 +89,22 @@ export function Navigation() {
         <button className="global-search" aria-label={search} aria-haspopup="dialog" onClick={() => open('search')}>
           <Search size={17}/><span>{l('搜索全站','Search WASD','搜尋全站')}</span><kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd>
         </button>
-        {page!=='home'&&<button className={page==='forum'?'btn publish forum-post':'btn solid publish'} aria-label={publish} onClick={() => open('submit')}>
+        {page!=='home'&&<button className={page==='forum'?'btn publish forum-post':'btn solid publish'} aria-label={publish} aria-haspopup="dialog" onClick={() => open('submit')}>
           {page==='forum'?<SquarePen size={16}/>:<Plus size={18} strokeWidth={2.5}/>}<span>{publish}</span>
         </button>}
-        {user && <button className="tool bell" aria-label={l('通知','Notifications','通知')} onClick={() => open('notifications')}>
+        {user && <button className="tool bell" aria-haspopup="dialog"
+          aria-description={alerts?l(alerts+' 条新通知',alerts+' new notifications',alerts+' 則新通知'):undefined}
+          aria-label={l('通知','Notifications','通知')} onClick={() => open('notifications')}>
           <Bell size={20}/>{alerts > 0 && <i title={String(alerts)} aria-hidden="true"/>}
         </button>}
         {!user && <button className="btn soft sign" aria-haspopup="dialog" onClick={() => open('auth')} aria-label={l('登录或注册','Sign in or register','登入或註冊')}>{t('auth.login')}<span className="sign-up-word"> / {t('auth.signup')}</span></button>}
-        <div ref={area} className="account-menu">
-          <button ref={toggle} className="menu-toggle" aria-label={user?.name || l('菜单','Menu','選單')} aria-expanded={menu} onClick={() => setMenu(!menu)}>
+        <div ref={area} className="account-menu" onBlur={e=>{
+          if(e.relatedTarget&&!e.currentTarget.contains(e.relatedTarget))setMenu(false);
+        }}>
+          <button ref={toggle} className="menu-toggle" aria-label={user?.name || l('菜单','Menu','選單')} aria-controls={menu?'account-links':undefined} aria-expanded={menu} onClick={() => setMenu(!menu)}>
             {user ? <><Portrait size={35} name={user.name} avatar={user.avatar} online /><ChevronDown size={14}/></> : <Menu size={20}/>}
           </button>
-          {menu && <div className="flyout" onClick={() => setMenu(false)}>
+          {menu && <div id="account-links" className="flyout" onClick={() => setMenu(false)}>
             {user && <div className="fly-title"><b>{user.name}</b>
               <small>{'LV. ' + user.level}</small></div>}
             <button onClick={() => visit('personal')}><CircleUserRound/>{t('auth.profile')}</button>
@@ -112,6 +120,9 @@ export function Navigation() {
             <button onClick={() => visit('events')}><CalendarDays/>{l('社区活动','Events','社群活動')}</button>
             <button onClick={() => visit('leaderboard')}><Trophy/>{t('nav.leaderboard')}</button>
             <hr/>
+            <button aria-haspopup="dialog" onClick={()=>setDisplay(true)}>
+              <Type/>{l('外观与阅读','Display & reading','外觀與閱讀')}
+            </button>
             <button onClick={toggleTheme}>{theme === 'dark' ? <Sun/> : <Moon/>}{t(theme === 'dark' ? 'theme.light' : 'theme.dark')}</button>
             <button onClick={() => setLanguage(language === 'zh-CN' ? 'zh-TW' : language === 'zh-TW' ? 'en' : 'zh-CN')}>
               <Globe2/>{t('lang.' + language)} → {language === 'zh-CN' ? '繁體中文' : language === 'zh-TW' ? 'English' : '简体中文'}
@@ -123,5 +134,7 @@ export function Navigation() {
         </div>
       </div>
     </div>
-  </header>;
+  </header>
+  {display&&<Appearance trigger={toggle} close={()=>setDisplay(false)}/>}
+  </>;
 }

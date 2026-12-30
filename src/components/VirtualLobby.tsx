@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Check, CheckCircle2, ChevronRight, Clock3, Copy, History, LogOut, Mic, MicOff } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useUser } from '../contexts/UserContext';
@@ -40,7 +40,7 @@ function Player({ player, ready, mic, self = false }: {
           {t(ready ? self ? 'duo.selfReady' : 'duo.peerReady' : 'duo.waiting')}
         </p>
       </div>
-      <span title={t(mic ? 'match.micOn' : 'match.noMic')} aria-label={t(mic ? 'match.micOn' : 'match.noMic')}>
+      <span role="img" title={t(mic ? 'match.micOn' : 'match.noMic')} aria-label={t(mic ? 'match.micOn' : 'match.noMic')}>
         {mic ? <Mic size={16} /> : <MicOff size={16} />}
       </span>
     </div>
@@ -48,14 +48,16 @@ function Player({ player, ready, mic, self = false }: {
 }
 
 function Countdown({ deadline }: { deadline: string }) {
-  const { t } = useLanguage();
+  const { t, l } = useLanguage();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
   const left = Math.max(0, Math.ceil((Date.parse(deadline) - now) / 1000));
-  return <span className="duo-clock"><Clock3 size={14} />{left ? left + 's' : t('duo.sync')}</span>;
+  return <span className="duo-clock" role="timer" aria-label={l('剩余准备时间','Time left','剩餘準備時間')}>
+    <Clock3 size={14} />{left ? left + 's' : t('duo.sync')}
+  </span>;
 }
 
 function SharedTag({ tag }: { tag?: string }) {
@@ -79,7 +81,7 @@ function SharedTag({ tag }: { tag?: string }) {
         <button onClick={copy} title={t('duo.copy')}>
           <code>{tag}</code>{copied ? <Check size={16} /> : <Copy size={16} />}
         </button>
-        {error && <small>{t('duo.copyManually')}</small>}
+        {error && <small role="alert">{t('duo.copyManually')}</small>}
       </> : <span>{t('duo.noTag')}</span>}
     </div>
   );
@@ -94,6 +96,7 @@ export function VirtualLobby({ room, inline, onReady, onSend, onLeave, confirmin
   const {drafts}=useTeam();
   const [remember,setRemember]=useState(drafts.remember);
   const [tag, setTag] = useState(drafts.tag);
+  const hintId=useId();
   useEffect(()=>{
     if(room.ready){drafts.tag='';setTag('');}
   },[room.ready,drafts]);
@@ -117,16 +120,20 @@ export function VirtualLobby({ room, inline, onReady, onSend, onLeave, confirmin
           <Player player={room.opponent} ready={room.opponent.ready} mic={room.opponent.mic} />
         </div>
         <PairDetails room={room}/>
-        <div className="duo-confirm" aria-live="polite">
+        {/* Announce readiness changes without reading a private game ID aloud. */}
+        <span className="sr-only" role="status" aria-atomic="true">
+          {bothReady?t('duo.bothReady'):room.ready?t('duo.selfReady'):room.opponent.ready?t('duo.peerReady'):''}
+        </span>
+        <div className="duo-confirm">
           {bothReady ? <SharedTag tag={room.opponent.gameTag} />
             : room.ready ? <div className="duo-shared duo-awaiting">
                 <p><Clock3 size={16}/>{t('duo.selfReady')}</p>
                 <span>{t('duo.waitPeer')}</span>
               </div>
             : <form onKeyDown={explicitAction} onSubmit={e => { e.preventDefault(); onReady(muted?'':tag.trim(),canRemember&&remember); }}>
-              {!muted&&<><input aria-label={t('duo.tag')} placeholder={t('duo.tag')} value={tag}
+              {!muted&&<><input aria-label={t('duo.tag')} aria-describedby={hintId} placeholder={t('duo.tag')} value={tag}
                 autoComplete="off" onChange={e => {drafts.tag=e.target.value;setTag(e.target.value);}} maxLength={64} disabled={confirming || leaving} />
-              <p className="duo-hint">{t('duo.privacy')}</p></>}
+              <p className="duo-hint" id={hintId}>{t('duo.privacy')}</p></>}
               {canRemember&&<label className="recent-consent">
                 <input type="checkbox" checked={remember} disabled={confirming||leaving}
                   onChange={e=>{drafts.remember=e.target.checked;setRemember(e.target.checked);}}/>

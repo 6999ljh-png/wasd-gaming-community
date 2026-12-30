@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, ChevronRight, LockKeyhole, MailCheck } from 'lucide-react';
 import { useHub } from '../contexts/HubContext';
 import { useUser } from '../contexts/UserContext';
@@ -28,6 +28,9 @@ export function AuthDialog() {
   const [name,setName]=useState('');
   const [password,setPassword]=useState('');
   const [confirm,setConfirm]=useState('');
+  const confirmField=useRef<HTMLInputElement>(null);
+  const [mismatch,setMismatch]=useState(false);
+  const errorId=useId(), usernameHint=useId();
   const [gate,setGate]=useState(authResult==='second'||authResult==='appeal'?authResult:'');
   const [inline,showCode]=useState(false),[code,setCode]=useState('');
   const [remember,setRemember]=useState(true);
@@ -49,7 +52,7 @@ export function AuthDialog() {
     initial?l('设置并登录','Save and sign in','設定並登入'):reset?l('重设密码并登录','Reset password and sign in','重設密碼並登入'):
     finish?(create?l('注册并绑定','Create and link','註冊並綁定'):l('绑定并登录','Link and sign in','綁定並登入')):
     signup?t('auth.signup'):t('auth.login');
-  function clearPasswords() {setPassword('');setConfirm('');setError('');}
+  function clearPasswords() {setPassword('');setConfirm('');setError('');setMismatch(false);}
   function switchAccount(next:boolean){
     if(create===next)return;
     clearPasswords();
@@ -98,7 +101,9 @@ export function AuthDialog() {
     e.preventDefault();
     if(pending || recover || bot.pending) return;
     if(!quick&&(signup||reset)&&password!==confirm) {
-      setError(l('两次输入的密码不一致。','Passwords do not match.','兩次輸入的密碼不一致。'));
+      setError('');
+      setMismatch(true);
+      confirmField.current?.focus();
       return;
     }
     setPending(true);
@@ -170,16 +175,20 @@ export function AuthDialog() {
       {signup&&<label>{l('玩家昵称','Public nickname','玩家暱稱')}
         <input className="field" required maxLength={24} value={name} onChange={e=>setName(e.target.value)} autoComplete="nickname"
           placeholder={l('队友会看到这个名字','What teammates will see','隊友會看到這個名字')}/></label>}
-      {!quick&&(!reset||initial)&&<label>{l('WASD 账号','WASD username','WASD 帳號')}
+      {!quick&&(!reset||initial)&&<label><span id={usernameHint+'-label'}>{l('WASD 账号','WASD username','WASD 帳號')}</span>
         <input className="field" required minLength={3} maxLength={signup||initial?40:254} value={email} autoCapitalize="off" spellCheck={false}
+          aria-labelledby={usernameHint+'-label'} aria-describedby={signup||initial?usernameHint:undefined}
           autoComplete="username" pattern={signup||initial?'[A-Za-z0-9_]{3,40}':undefined} onChange={e=>{
             setEmail(e.target.value);
             if(finish&&inline){showCode(false);setCode('');setError('');}
           }}
           placeholder={signup||initial?l('如 player_2026','e.g. player_2026','如 player_2026'):l('输入登录名','Enter your username','輸入登入名稱')}/>
-        {(signup||initial)&&<small>{l('3–40 位英文字母、数字或下划线','3–40 letters, numbers or underscores','3–40 位英文字母、數字或底線')}</small>}</label>}
-      {!quick&&<PasswordField key={step+String(create)} label={reset?l('新密码','New password','新密碼'):t('auth.password')} value={password} onChange={setPassword} fresh={signup||reset}/>}
-      {!quick&&(signup||reset)&&<PasswordField label={l('确认密码','Confirm password','確認密碼')} value={confirm} onChange={setConfirm} fresh/>}
+        {(signup||initial)&&<small id={usernameHint}>{l('3–40 位英文字母、数字或下划线','3–40 letters, numbers or underscores','3–40 位英文字母、數字或底線')}</small>}</label>}
+      {!quick&&<PasswordField key={step+String(create)} label={reset?l('新密码','New password','新密碼'):t('auth.password')}
+        value={password} onChange={value=>{setMismatch(false);setPassword(value);}} fresh={signup||reset}/>}
+      {!quick&&(signup||reset)&&<PasswordField label={l('确认密码','Confirm password','確認密碼')} value={confirm}
+        inputRef={confirmField} errorId={mismatch?errorId:undefined}
+        onChange={value=>{setMismatch(false);setConfirm(value);}} fresh/>}
       {inline&&!signup&&<FactorInput value={code} onChange={setCode}/>}
       {!proofStep&&<div className="between auth-options">
         <label className="stay-signed"><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/>{l('记住我 30 天','Remember me for 30 days','記住我 30 天')}</label>
@@ -187,7 +196,9 @@ export function AuthDialog() {
       </div>}
       {signup&&!finish&&<small>{l('注册后请在安全中心绑定找回方式。','Add a recovery method in Account security after signup.','註冊後請在安全中心綁定找回方式。')}</small>}
       {bot.check}
-      {error&&<p role="alert" className="form-error">{error}</p>}
+      {mismatch?<p role="alert" className="form-error" id={errorId}>
+        {l('两次输入的密码不一致。','Passwords do not match.','兩次輸入的密碼不一致。')}
+      </p>:error&&<p role="alert" className="form-error">{error}</p>}
       <button className="btn solid" disabled={pending||bot.pending||(signup&&!name.trim())}>{pending?<Spinner/>:reset&&<LockKeyhole size={16}/>}{action}</button>
       {step==='login'?<>
         <div className="auth-divider">{l('其他登录方式','Other ways to sign in','其他登入方式')}</div>

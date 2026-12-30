@@ -1,21 +1,23 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState, type RefObject } from 'react';
 import { Eye, EyeOff, Gamepad2, Mail, ShieldCheck, UserRoundCheck } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { communityApi } from '../utils/communityApi';
 import type { Pending, Provider } from '../utils/signIn';
 
-export function PasswordField({label,value,onChange,fresh=false}:{
+export function PasswordField({label,value,onChange,fresh=false,errorId,inputRef}:{
   label:string;value:string;onChange:(value:string)=>void;fresh?:boolean;
+  errorId?:string;inputRef?:RefObject<HTMLInputElement>;
 }) {
   const [visible,setVisible]=useState(false);
   const {l}=useLanguage();
   const id=useId();
   return <div className="password-field">
     <label htmlFor={id}>{label}</label>
-    <div><input className="field" id={id} required minLength={8} maxLength={128} type={visible?'text':'password'}
+    <div><input ref={inputRef} className="field" id={id} required minLength={8} maxLength={128} type={visible?'text':'password'}
+      aria-invalid={errorId?true:undefined} aria-describedby={errorId}
       autoComplete={fresh?'new-password':'current-password'} value={value} onChange={e=>onChange(e.target.value)}
       placeholder={fresh?l('至少 8 个字符','At least 8 characters','至少 8 個字元'):l('输入密码','Enter password','輸入密碼')}/>
-      <button type="button" className="tool" aria-label={visible?l('隐藏密码','Hide password','隱藏密碼'):l('显示密码','Show password','顯示密碼')}
+      <button type="button" className="tool" aria-controls={id} aria-label={visible?l('隐藏密码','Hide password','隱藏密碼'):l('显示密码','Show password','顯示密碼')}
         onClick={()=>setVisible(!visible)}>{visible?<EyeOff size={18}/>:<Eye size={18}/>}</button>
     </div>
   </div>;

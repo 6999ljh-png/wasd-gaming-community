@@ -1,0 +1,42 @@
+/* Respect browser text settings. The in-app size scales reading content independently
+   of fixed navigation, so users can still reach the size and reset controls. */
+html:root { font-size:100%; --reading:1rem }
+html[data-reading-size="120"] { --reading:1.2rem }
+html[data-reading-size="150"] { --reading:1.5rem }
+html[data-reading-size="200"] { --reading:2rem }
+
+html[data-reading-size]:not([data-reading-size="100"]) {
+  --font-label:min(18px,.875 * var(--reading));
+  --font-input:min(22px,var(--reading));
+  --font-action:min(18px,.9375 * var(--reading));
+  --font-headline:min(24px,1.0625 * var(--reading));
+
+  & :is(.full-story .story-copy,.guide-article,.reply p,.reply .quoted,.chat-line p,.event-description>p,
+    .post-link p,.inline-text,.news-question,.news-responses p,.news-row strong,.news-card-brief .news-brief strong) {
+    font-size:var(--reading); line-height:1.65; overflow-wrap:anywhere
+  }
+  & :is(.full-story h1,.news-lead strong,.guide-article h2) {
+    font-size:max(24px,1.25 * var(--reading)); line-height:1.4; overflow-wrap:anywhere
+  }
+  & :is(.guide-article h3,.post-link h3,.news-context a) {
+    font-size:calc(1.125 * var(--reading)); line-height:1.45; overflow-wrap:anywhere
+  }
+  & :is(.studio textarea,.inline-comments textarea,.news-compose textarea,.community-chat input,.reply-form textarea) {
+    font-size:var(--font-input); line-height:1.5
+  }
+  & .quick-match { font-size:calc(.875 * var(--reading)) }
+  & .quick-match .game-strip {
+    --tile-gap:10px;
+    grid-auto-columns:min(100%,max(4.5em,(100% + var(--tile-gap)) / var(--items) - var(--tile-gap)));
+  }
+  &:lang(en) .quick-match .game-strip { grid-auto-columns:min(100%,6em) }
+  & .quick-match :is(h2,.match-launch.btn) { font-size:min(29px,1.12 * var(--reading)) }
+  & .quick-match :is(.hub-tile strong,h2 small,.section-line .more,.quick-settings button,.match-privacy,.quick-filters button,.flex-picker span),
+  & .match-picker .picker-grid button {
+    font-size:calc(.8125 * var(--reading)); white-space:normal; overflow-wrap:anywhere; line-height:1.45
+  }
+  & .quick-match .match-privacy { padding-block:8px }
+  & .quick-match .quick-filters .flex-picker span { max-width:100% }
+  & .match-picker .picker-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,3.7 * var(--reading)),1fr)) }
+  & .match-prefs :is(.field,.voice-check,.quick-modes button,.duo-choices span) { overflow-wrap:anywhere; white-space:normal }
+}

@@ -1,0 +1,62 @@
+/* Secondary copy and status text also appear on inset and selected rows. */
+html.dark { --faint:#9397ac }
+html.light {
+  --muted:#55596f; --faint:#61667c; --primary:#6040c6;
+  --good:#006e50; --red:#af2647; --gold:#925305; --coral:#ad3a23;
+}
+
+/* Keep the full length of each white-label gradient legible, including hover. */
+:root { --action-fill:linear-gradient(112deg,#794aee,#6037e5) }
+.btn.solid,.match-console .duo-primary,
+:root :is(.news-card-lead .news-actions,.news-options-sheet,.news-rail-actions) .news-match { background:var(--action-fill) }
+.match-console .duo-primary:hover:not(:disabled),
+:root :is(.news-card-lead .news-actions,.news-options-sheet,.news-rail-actions) .news-match:hover { filter:brightness(1.025) }
+.match-console .duo-confirm input::placeholder { color:var(--muted); opacity:1 }
+.match-console .duo-player>span:last-child { color:var(--muted) }
+.match-console .duo-actions .friend-add:hover { background:var(--purple) }
+.match-console .duo-actions .friend-add:disabled {
+  color:var(--good); background:color-mix(in srgb,var(--good) 10%,var(--surface))
+}
+
+/* Private messages and the embedded team chat share the page palette. */
+.friend-chat-dialog[data-slot] {
+  color-scheme:inherit; color:var(--ink); background:var(--surface); border-color:var(--edge)
+}
+.friend-chat-dialog header { border-color:var(--line) }
+.friend-chat-dialog :is([data-slot=dialog-description],.safety-action,.party-inline>small) { color:var(--muted) }
+.friend-chat-dialog .safety-action:hover { color:var(--red); background:var(--hover) }
+.friend-chat-dialog header .party-invite { color:var(--primary); background:var(--tint) }
+.friend-chat-dialog header .party-invite:hover { color:white; background:var(--purple) }
+.match-console .duo-lobby .community-chat { background:var(--inset); border-color:var(--edge) }
+:is(.friend-chat-dialog,.match-console) .community-chat { color:var(--ink) }
+:is(.friend-chat-dialog,.match-console) .community-error { color:var(--red) }
+:is(.friend-chat-dialog,.match-console) .community-chat :is(.sync-mode,.chat-empty,time) { color:var(--muted) }
+:is(.friend-chat-dialog,.match-console) .community-chat .sync-mode[data-live=true] { color:var(--good) }
+.match-console .community-chat h3 svg { color:var(--primary) }
+:is(.friend-chat-dialog,.match-console) .chat-line:not(.self) p { background:var(--hover) }
+:is(.friend-chat-dialog,.match-console) .community-chat input {
+  color:var(--ink); background:var(--surface); border-color:var(--edge)
+}
+:is(.friend-chat-dialog,.match-console) .community-chat input::placeholder { color:var(--muted); opacity:1 }
+:is(.friend-chat-dialog,.match-console) .community-chat input:focus { border-color:var(--primary); box-shadow:0 0 0 3px var(--tint) }
+:is(.friend-chat-dialog,.match-console) .community-chat form button { background:var(--purple) }
+:is(.friend-chat-dialog,.match-console) .community-chat button:disabled { color:var(--muted); background:var(--hover) }
+
+@media (prefers-contrast:more) {
+  html.light {
+    --ink:#080817; --body:#171929; --muted:#373a50; --faint:#3f4356;
+    --primary:#442b9e; --good:#145239; --red:#8e1037; --gold:#713800; --coral:#842714;
+    --line:#878b9c; --edge:#65697f; --purple:#5127bf;
+  }
+  html.dark {
+    --ink:#fff; --faint:#c8cadd; --line:#74798f; --edge:#969cb8;
+  }
+  html.dark,html.dark :is(.match-page,.stream-page,.news-thread,.topbar:has(+.stream-page),.topbar:has(+.match-page)) {
+    --primary:#d6c6ff; --body:#f1f1fc; --muted:#d6d8e8;
+  }
+  :root { --action-fill:#5127bf }
+  .btn.solid,.match-console .duo-primary,
+  :root :is(.news-card-lead .news-actions,.news-options-sheet,.news-rail-actions) .news-match { box-shadow:inset 0 0 0 1px currentColor }
+  :root .news-card-lead { background:var(--surface); border-color:var(--edge) }
+  .match-hero::before,html.light .match-hero::before { background:linear-gradient(90deg,#100927 0%,#130b29cc 46%,#130b2944 85%) }
+}
