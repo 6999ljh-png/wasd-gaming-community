@@ -121,7 +121,7 @@ function Dialogs() {
 function Shell() {
   useStoryEntry();
   const {needsReady}=useTeam();
-  const { page, id, posts, byId, failed, refresh, l, language, toast, user } = useHub();
+  const { page, id, posts, byId, players, failed, refresh, l, language, toast, user } = useHub();
   useEffect(() => {
     // Route chunks may still be suspended. Resolve the label from the route
     // and its data, independent of when the page heading mounts.
@@ -132,7 +132,7 @@ function Shell() {
         case 'squads': return user?l('组队大厅','Squad lobby','組隊大廳'):l('多人组队','Squads','多人組隊');
         case 'forum': return l('社区','Community','社群');
         case 'post': return posts.find(p=>p.id===id)?.title||l('帖子详情','Post','貼文詳情');
-        case 'player': return byId.get(id)?.name||l('玩家主页','Player profile','玩家主頁');
+        case 'player': return byId.get(id)?.name||players.find(p=>p.wasdNumber===id)?.name||l('玩家主页','Player profile','玩家主頁');
         case 'personal': return user?.name||l('我的','Me','我的');
         case 'game': {
           const game=gameFor(id);
@@ -155,7 +155,7 @@ function Shell() {
     document.title = needsReady ? l('匹配成功，等待准备','Duo found · Ready up','配對成功，等待準備')+' · WASD' :
       page === 'home' || !name ? 'WASD · ' + l('随机双排，找游戏队友','Random duos · Find a teammate','隨機雙排，找遊戲隊友') : name + ' · WASD';
     document.documentElement.lang = language;
-  },[page,id,language,posts,byId,user,l,needsReady]);
+  },[page,id,language,posts,byId,players,user,l,needsReady]);
   return <>
     <Navigation/>
     <main className={'wrap site-main'+(page==='home'?' match-page':page==='forum'?' stream-page':'')}>

@@ -4,6 +4,7 @@ import { archive, checkBinding, vaultReady } from './vault.mjs';
 import { factorReady } from './factor-proof.mjs';
 import { activate, currentPublication } from './publication.mjs';
 import { migrate } from './managed-db.mjs';
+import { backfillNumbers } from './wasd-numbers.mjs';
 import { audience, repository, site, other, storage } from './release-format.mjs';
 
 const issuer = 'https://token.actions.githubusercontent.com';
@@ -77,6 +78,7 @@ export async function deploy(request,env,release,plan,key=keys) {
     const added=await migrate(env.DB,plan);
     if(vaultReady(env)&&factorReady(env))await checkBinding(env,true);
     await indexHistory(env.DB);
+    await backfillNumbers(env.DB);
     await env.DB.prepare('SELECT id FROM players LIMIT 1').first();
     await env.DB.prepare('SELECT path FROM image_cleanup LIMIT 1').first();
     console.log(JSON.stringify({event:'schema_ready',commit:release.commit,added}));

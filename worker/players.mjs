@@ -93,9 +93,9 @@ export function mountPlayers(app) {
   });
   app.get('/friends',async c=>{
     const uid=member(c);
-    const list=await rows(c.env.DB,contacts+`SELECT p.id,p.avatar,p.name,CASE WHEN p.show_presence=1 THEN p.seen END AS seen,
+    const list=await rows(c.env.DB,contacts+`SELECT p.id,p.avatar,p.name,n.number AS wasdNumber,CASE WHEN p.show_presence=1 THEN p.seen END AS seen,
       (SELECT count(*) FROM posts WHERE author=p.id) AS posts
-      FROM players p JOIN contacts ON p.id=peer ORDER BY seen DESC,p.id`,uid,uid);
+      FROM players p JOIN contacts ON p.id=peer LEFT JOIN wasd_numbers n ON n.player=p.id ORDER BY seen DESC,p.id`,uid,uid);
     const settings=await socialInfo(c.env.DB,uid,!!list.length);
     return c.json({...settings,friends:list.map(({seen,...player})=>({...player,level:1,
       status:seen>Date.now()-125000?'online':'offline',lastSeen:seen?iso(seen):undefined}))});

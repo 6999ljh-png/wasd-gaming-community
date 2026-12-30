@@ -2,7 +2,7 @@
 .mute-notice { display:flex; align-items:center; gap:9px; margin-bottom:16px; background:var(--tint); color:var(--primary);
   font-size:14px; line-height:1.55; border-radius:12px; padding:11px 14px; }
 .mute-notice svg { flex:none; }
-.safe-wrap, .mod-case, .moderation-id, .safe-person, .review-evidence { overflow-wrap:anywhere; min-width:0; }
+.safe-wrap, .mod-case, .safe-person, .review-evidence { overflow-wrap:anywhere; min-width:0; }
 .safety-entries { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(225px,100%),1fr)); gap:12px; }
 .privacy-link, .safety-action, .safe-tools, .profile-safety, .match-safety, .safe-tip, .incoming-link, .bot-check > span {
   display:flex; align-items:center; gap:7px;
@@ -75,7 +75,6 @@
   font-size:14px; color:var(--body); margin:14px 0; white-space:pre-line; }
 .mod-empty { display:grid; justify-items:center; gap:14px; padding:55px 16px; font-size:15px; color:var(--muted); }
 .mod-empty svg { color:var(--good); }
-.review-sheet .moderation-id { color:var(--muted); font-size:12px; }
 .review-evidence { max-height:27dvh; overflow:auto; background:var(--inset); border-radius:10px; padding:14px 16px; }
 .review-evidence strong { font-size:14px; }
 .review-evidence p { margin-top:7px; white-space:pre-wrap; }

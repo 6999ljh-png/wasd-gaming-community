@@ -1,3 +1,4 @@
+import {formatWasdNumber} from '../utils/wasdNumber.mts';
 import {useEffect,useState} from 'react';
 import {useHub} from '../contexts/HubContext';
 import {CommunityError} from '../utils/communityApi';
@@ -14,7 +15,7 @@ export function contentProblem(error:unknown,l:(cn:string,en:string,tw:string)=>
 }
 
 type Check={id:string;kind:Kind;reason:Reason;created:number};
-export type PendingCheck=Check&{name:string;evidence:string;subject:string};
+export type PendingCheck=Check&{name:string;evidence:string;subject:string;wasdNumber:string};
 type Mine=Check&{decision:null|'allow'|'reject'|'used';expires:number};
 export function CheckHistory(){
   const {api,l,language}=useHub();
@@ -64,7 +65,7 @@ export function PendingChecks({items,reload,lock}:{items:PendingCheck[];reload:(
     </div>)}
     {pick&&<Sheet title={title} className="auth-sheet" onClose={()=>{if(!busy)select(undefined);}}>
       <div className="stack">
-        <strong>{pick.name} · {kinds[pick.kind]} · {reasons[pick.reason]}</strong>
+        <strong>{pick.name} · {formatWasdNumber(pick.wasdNumber)} · {kinds[pick.kind]} · {reasons[pick.reason]}</strong>
         <p className="mod-excerpt">{pick.evidence}</p>
         <p>{l('允许后，作者可在原位置重新提交一次相同文字。','Approval lets this author resubmit the same text once in its original context.','允許後，作者可在原位置重新提交一次相同文字。')}</p>
         {error&&<p role="alert" className="form-error">{error}</p>}

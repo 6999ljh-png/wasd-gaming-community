@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import QRCode from 'react-qr-code';
 import { Download } from 'lucide-react';
 import { useHub } from '../contexts/HubContext';
+import {formatWasdNumber} from '../utils/wasdNumber.mts';
 import { profileUrl } from '../utils/runtime';
 import { gameFor, gameTitle } from '../utils/games';
 import { Copy, Sheet, Spinner } from './Surface';
@@ -17,7 +18,7 @@ async function picture(source:string) {
 export function ShareProfileDialog() {
   const { user, close, l, language, byId, errorText } = useHub();
   const player = user && (byId.get(user.id) || user);
-  const link = profileUrl(user?.id || '');
+  const link = profileUrl(player?.wasdNumber || '');
   const code = useRef<HTMLDivElement>(null);
   const [card,setCard] = useState('');
   const [failed,setFailed] = useState(false);
@@ -61,7 +62,8 @@ export function ShareProfileDialog() {
         const g = gameFor(key); return g ? gameTitle(g,language) : key;
       });
       ctx.fillText(prefs.join('  ·  ') || 'WASD',60,555,650);
-      ctx.font = '23px monospace'; ctx.fillStyle = '#b1accd'; ctx.fillText('ID ' + profile.id,60,610,670);
+      ctx.font = 'bold 28px sans-serif'; ctx.fillStyle = '#cdc6ed';
+      ctx.fillText(l('WASD 号','WASD number','WASD 號') + '  ' + formatWasdNumber(profile.wasdNumber),60,610,670);
       ctx.fillStyle = 'white'; ctx.fillRect(770,370,252,252);
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(matrix,789,389,214,214);

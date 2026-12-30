@@ -1,4 +1,5 @@
-import {body,first,isId,member,profile,profileQuery,rate,requireThat,rows,run,stmt} from './db.mjs';
+import {parseWasdNumber} from '../src/utils/wasdNumber.mts';
+import {body,clean,first,isId,member,profile,profileQuery,rate,requireThat,rows,run,stmt} from './db.mjs';
 import {achievements,dayOf,periodStart,startOf} from './progression.mjs';
 import {visibleTo} from './social.mjs';
 
@@ -112,11 +113,24 @@ async function leaderboard(c){
 
 export function mountGrowth(app){
   app.get('/leaderboard',leaderboard);
+  const visible=`${visibleTo('p.id')} AND NOT EXISTS (
+    SELECT 1 FROM restrictions r WHERE r.player=p.id AND r.kind='ban' AND r.expires>?)`;
+  // Public lookup must work beyond the leaderboard limit. Treat a full number
+  // as an exact match so a numeric nickname cannot impersonate its owner.
+  app.get('/players',async c=>{
+    const uid=c.get('user')||'',q=clean(c.req.query('q'),64),number=parseWasdNumber(q);
+    const match=number?'n.number=?':isId(q)?'p.id=?':'instr(lower(p.name),?)>0';
+    const players=await rows(c.env.DB,`SELECT p.id,p.name,p.avatar,n.number AS wasdNumber
+      FROM players p JOIN wasd_numbers n ON n.player=p.id WHERE ${match} AND ${visible}
+      ORDER BY p.created DESC,p.id LIMIT 20`,number||q.toLowerCase(),uid,uid,Date.now());
+    return c.json({players});
+  });
   app.get('/players/:peer',async c=>{
-    const uid=c.get('user')||'',peer=c.req.param('peer');
-    requireThat(isId(peer));
-    const row=await first(c.env.DB,profileQuery+' WHERE p.id=? AND '+visibleTo('p.id')+
-      " AND NOT EXISTS (SELECT 1 FROM restrictions WHERE player=p.id AND kind='ban' AND expires>?)",peer,uid,uid,Date.now());
+    const uid=c.get('user')||'',peer=c.req.param('peer'),number=parseWasdNumber(peer);
+    requireThat(number||isId(peer));
+    const match=number?'n.number=?':'p.id=?';
+    const row=await first(c.env.DB,`${profileQuery} WHERE ${match} AND ${visible}`,
+      number||peer.toLowerCase(),uid,uid,Date.now());
     requireThat(row,404);
     return c.json({player:profile(row)});
   });

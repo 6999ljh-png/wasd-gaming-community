@@ -4,6 +4,7 @@ import { communityApi } from '../utils/communityApi';
 
 export interface UserData {
   id: string;
+  wasdNumber: string;
   name: string;
   avatar: string;
   bio?: string;

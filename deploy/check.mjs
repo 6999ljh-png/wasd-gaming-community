@@ -100,6 +100,8 @@ try {
   const signup=await register({...user,turnstile:safety.proof()});
   assert.equal(signup.status,200,'Signup failed');
   const {id}=await signup.json();
+  const number=await db.prepare('SELECT number FROM wasd_numbers WHERE player=?').bind(id).first('number');
+  assert.match(number,/^[1-9]\d{7}$/);
   headers.cookie=signup.headers.get('set-cookie').split(';')[0];
   assert.equal((await (await ask('/api/1/session',{headers})).json()).id,id);
   const image='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
@@ -124,10 +126,14 @@ try {
   assert.equal(await migrate(db,plan),0);
   const updated=await auth.verify(ask,headers,id,password,db);
   headers.cookie=updated.cookie;
+  assert.equal((await (await ask('/api/1/auth/user',{headers})).json()).user.wasdNumber,number);
+  assert.equal((await (await ask('/api/1/players/'+number)).json()).player.id,id);
   await safety.verify(ask,headers,id,updated.password,db);
   const close=await ask('/api/1/account',{method:'DELETE',headers,body:JSON.stringify({confirm:id,password:updated.password})});
   assert.equal(close.status,200);
+  assert.equal((await ask('/api/1/players/'+number)).status,404);
+  assert.deepEqual(await db.prepare('SELECT player FROM wasd_numbers WHERE number=?').bind(number).first(),{player:null});
   assert.equal((await ask(url)).status,404);
   assert.equal(await images.get(url),null);
-  console.log('Verified signed cutovers, private Workers, Static Assets, D1 migration, sessions, Gmail, Google, Steam, recovery, KV, challenges, real-time friend requests, messaging, matching, session revocation, reports and moderation.');
+  console.log('Verified signed cutovers, private Workers, Static Assets, D1 migration, WASD number lifecycle, sessions, Gmail, Google, Steam, recovery, KV, challenges, real-time friend requests, messaging, matching, session revocation, reports and moderation.');
 } finally {await mf.dispose()}

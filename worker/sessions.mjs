@@ -1,3 +1,4 @@
+import {claimNumber} from './wasd-numbers.mjs';
 import { device, event, recordLogin } from './security-events.mjs';
 import { checkNickname } from './screen.mjs';
 import { checkFactor } from './factor-proof.mjs';
@@ -218,6 +219,7 @@ export async function issue(c,request,before=[]) {
   const browser=await recordLogin(c,uid,{signup,reset,changed,backup:approved?.backup,remember});
   await accountBatch(db,[
     ...before,
+    ...(signup?[claimNumber(db,uid)]:[]),
     stmt(db,'DELETE FROM limits WHERE expires<?',now),
     stmt(db,'DELETE FROM auth_requests WHERE expires<=?',now),
     stmt(db,'DELETE FROM auth_tickets WHERE expires<=?',now),

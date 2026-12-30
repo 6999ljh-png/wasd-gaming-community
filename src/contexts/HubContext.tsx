@@ -177,6 +177,7 @@ function useHubState() {
   function go(page: Page, id = '',commentId='') {
     setModal(null);
     setNewsOrigin(undefined);
+    if(page==='player')id=byId.get(id)?.wasdNumber||id;
     const next = '#/' + page + (id ? '/' + encodeURIComponent(id) : '') + (page==='post'&&commentId?'/'+encodeURIComponent(commentId):'');
     if (window.location.hash !== next) {
       history.replaceState({...history.state,scroll:window.scrollY},'');

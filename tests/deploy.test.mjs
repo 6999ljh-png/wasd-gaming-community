@@ -4,6 +4,7 @@ import { generateKeyPair, SignJWT } from 'jose';
 import { deploy } from '../worker/releases.mjs';
 import { currentPublication, activate } from '../worker/publication.mjs';
 import { bindings } from './site-db.mjs';
+import { vaultFixture } from './vault-fixture.mjs';
 import { migrate } from '../worker/managed-db.mjs';
 import { migrations, planOf, validate } from '../deploy/migrations.mjs';
 import { audience, endpoint, repository, site, storage, checkFiles } from '../worker/release-format.mjs';
@@ -12,8 +13,8 @@ const {privateKey, publicKey}=await generateKeyPair('RS256');
 const files=await migrations(),plan=planOf(files);
 const a={commit:'a'.repeat(40),slot:'a',storage,digest:'1'.repeat(64),schema:validate(files)};
 const b={...a,commit:'b'.repeat(40),slot:'b',digest:'2'.repeat(64)};
-async function services() {
-  const env=bindings({empty:true});
+async function services(env={}) {
+  Object.assign(env,bindings({empty:true}));
   await migrate(env.DB,plan.slice(0,3));
   env.ASSETS={fetch:async()=>new Response('name="wasd-revision" content="'+env.built+'"')};
   env.built=a.commit;
@@ -76,8 +77,32 @@ test('first publication blocks an unmigrated external identity or image',async()
   }
 });
 
+test('signed deployment archives the last pre-number schema, numbers an inactive player before cutover and preserves the number on the next release',async()=>{
+  const {env,store}=await vaultFixture();
+  await services(env);
+  const old=plan.slice(0,35);
+  await migrate(env.DB,old);
+  const owner=crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO players(id,login_key,password_hash,name,avatar,created,seen) VALUES (?,'inactive','hash','旧玩家','wasd:0',1,1)").bind(owner).run();
+  const live={...b,run:9,schema:validate(files.slice(0,old.length))};
+  await env.DB.prepare('INSERT INTO wasd_publication(id,run,origin,manifest) VALUES(1,9,?,?)')
+    .bind(site,JSON.stringify(live)).run();
+  const lookup=()=>env.DB.prepare('SELECT number FROM wasd_numbers WHERE player=?').bind(owner).first();
+  assert.equal((await publish(env,a)).status,200);
+  assert.equal(store.size,1);
+  const {number}=await lookup();
+  assert.match(number,/^[1-9]\d{7}$/);
+  assert.equal((await currentPublication(env.DB)).commit,a.commit);
+  env.built=b.commit;
+  assert.equal((await publish(env,b)).status,200);
+  assert.equal(store.size,2);
+  assert.equal((await lookup()).number,number);
+  assert.equal((await currentPublication(env.DB)).commit,b.commit);
+});
+
 test('a competing approval loses the atomic release switch',async()=>{
   const {DB}=await services();
+  await migrate(DB,plan);
   assert.equal(await activate(DB,null,{...a,run:10},site),true);
   assert.equal(await activate(DB,null,{...b,run:11},site),false);
   assert.equal((await currentPublication(DB)).slot,'a');

@@ -34,7 +34,9 @@ test('follow, discover, filter and unfollow on mobile without becoming friends',
     expect((await host.ask('/friends')).friends).toHaveLength(0);
     await btn(b,'通知').click();
     await b.locator('.notes-list button').filter({hasText:'关注了你'}).click();
-    await expect(b).toHaveURL(new RegExp(host.id));
+    const {user}=await host.ask('/auth/user');
+    await expect(b).toHaveURL(new RegExp('#/player/'+user.wasdNumber+'$'));
+    await expect(b.locator('.identity h1')).toContainText(user.name);
     await btn(a.locator('.follow-strip'),'取消关注').click();
     await expect(a.locator('.follow-strip')).toContainText('0粉丝');
     await go(b,'privacy');

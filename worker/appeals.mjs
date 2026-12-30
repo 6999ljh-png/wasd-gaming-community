@@ -56,7 +56,7 @@ export function mountAppeals(app) {
   });
 }
 
-export const openAppeals=(db,now)=>stmt(db,`SELECT a.id,a.player AS subject,p.name,p.avatar,a.kind,
+export const openAppeals=(db,now)=>stmt(db,`SELECT a.id,a.player AS subject,p.name,p.avatar,(SELECT number FROM wasd_numbers WHERE player=p.id) AS wasdNumber,a.kind,
     a.until_time AS expires,a.created,a.detail FROM restriction_appeals a
     JOIN restrictions r ON r.player=a.player AND r.kind=a.kind AND r.expires=a.until_time
     JOIN players p ON p.id=r.player WHERE a.reviewed IS NULL AND r.expires>? ORDER BY a.created LIMIT 60`,now);

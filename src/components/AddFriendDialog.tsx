@@ -5,6 +5,7 @@ import { useHub } from '../contexts/HubContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useCommunity } from '../contexts/CommunityContext';
 import { useUser } from '../contexts/UserContext';
+import {formatWasdNumber,parseWasdNumber} from '../utils/wasdNumber.mts';
 import { CommunityError } from '../utils/communityApi';
 
 function useAddFriend() {
@@ -67,6 +68,10 @@ export function AddFriendDialog({ open, onOpenChange }: {
   const active=useMountedRef();
   const [friendId, setFriendId] = useState('');
   const { currentUser } = useUser();
+  const number=parseWasdNumber(friendId);
+  const legacy=/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(friendId.trim());
+  const value=number||(legacy?friendId.trim().toLowerCase():'');
+  const self=!!value&&(value===currentUser?.wasdNumber||value===currentUser?.id);
   const { pending, error, submit, clear } = useAddFriend();
   const { t } = useLanguage();
 
@@ -79,19 +84,21 @@ export function AddFriendDialog({ open, onOpenChange }: {
   }
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (friendId.trim() && await submit(friendId) && active.current) change(false);
+    if (value && !self && await submit(value) && active.current) change(false);
   }
 
-  return open ? <Sheet title={t('friends.addFriendTitle')} subtitle={l('输入玩家 ID 发送申请，对方同意后就能私信。','Send a request using a player ID. Chat opens after acceptance.','輸入玩家 ID 送出申請，對方同意後即可私訊。')} onClose={() => change(false)}>
+  return open ? <Sheet title={t('friends.addFriendTitle')} subtitle={t('friends.addFriendDescription')} onClose={() => change(false)}>
     <form onSubmit={handleSubmit} className="stack">
       <label>{t('friends.friendIdLabel')}
-        <input className="field" value={friendId} onChange={e => { setFriendId(e.target.value); clear(); }}
+        <input className="field" inputMode="numeric" maxLength={64} value={friendId} onChange={e => { setFriendId(e.target.value); clear(); }}
           placeholder={t('friends.friendIdPlaceholder')} required disabled={pending} autoComplete="off" />
       </label>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="id-line"><code>{t('friends.myId')} {currentUser?.id}</code>
-        <Copy label={t('duo.copy')} text={currentUser?.id || ''} compact/></div>
-      <button type="submit" className="btn solid" disabled={pending || !friendId.trim()}>{l('发送申请','Send request','送出申請')}</button>
+      {self&&<p className="form-error" role="alert">{l('这是你自己的 WASD 号。','This is your own WASD number.','這是你自己的 WASD 號。')}</p>}
+      {!value&&friendId.replace(/\s/g,'').length>=8&&<p className="form-error" role="alert">{t('friends.invalid')}</p>}
+      {currentUser?.wasdNumber&&<div className="id-line"><code>{t('friends.myId')} · {formatWasdNumber(currentUser.wasdNumber)}</code>
+        <Copy label={l('复制我的 WASD 号','Copy my WASD number','複製我的 WASD 號')} text={currentUser.wasdNumber} compact/></div>}
+      <button type="submit" className="btn solid" disabled={pending || !value || self}>{l('发送申请','Send request','送出申請')}</button>
     </form>
   </Sheet> : null;
 }

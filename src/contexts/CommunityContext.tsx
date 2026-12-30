@@ -9,6 +9,7 @@ import { useHub } from './HubContext';
 
 export interface Friend {
   id: string;
+  wasdNumber: string;
   name: string;
   avatar: string;
   level: number;
@@ -19,9 +20,9 @@ export interface Friend {
 }
 
 export interface FriendRequest {
-  id:string;userId:string;name:string;avatar:string;incoming:boolean;createdAt:string;
+  id:string;userId:string;name:string;avatar:string;wasdNumber:string;incoming:boolean;createdAt:string;
 }
-export type Blocked=Pick<Friend,'id'|'name'|'avatar'>;
+export type Blocked=Pick<Friend,'id'|'name'|'avatar'|'wasdNumber'>;
 export type Prefs={presence:boolean;allowRequests:boolean;allowInvites:boolean;allowFollows:boolean;rememberTeammates:boolean};
 export interface Invitation extends Pick<Options,'game'|'mode'|'mic'|'region'|'rules'> {
   id:string; peer:string; name:string; avatar:string; expires:number; outgoing:boolean;

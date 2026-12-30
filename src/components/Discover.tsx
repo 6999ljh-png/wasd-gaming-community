@@ -4,14 +4,15 @@ import { BellRing, BookOpen, CalendarDays, CheckCheck, ChevronRight, Search } fr
 import {StoryNotice} from './FriendStories';
 import {useCommunity} from '../contexts/CommunityContext';
 import {useTeam} from '../contexts/DuoContext';
-import { type Notice, useHub } from '../contexts/HubContext';
+import {formatWasdNumber,parseWasdNumber} from '../utils/wasdNumber.mts';
+import { type Player, type Notice, useHub } from '../contexts/HubContext';
 import { timeAgo, gameFor, gameMatches, gameTitle, games } from '../utils/games';
 import {usePostPages} from '../hooks/usePostPages';
 import { Blank, Sheet, Spinner } from './Surface';
 import { GameIcon, Portrait } from './ui/portrait';
 
 export function SearchDialog() {
-  const { close, go, players, posts, events, language, l, interests } = useHub();
+  const { close, go, players, posts, events, language, l, interests, api } = useHub();
   const [q,setQ] = useState('');
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => { input.current?.focus(); },[]);
@@ -22,14 +23,31 @@ export function SearchDialog() {
   const tooManyTerms=!!needle&&new Set(needle.split(/\s+/)).size>8;
   const search=usePostPages(needle&&!tooManyTerms?new URLSearchParams({query:needle}).toString():null,8,250);
   const foundPosts=search.items;
-  const foundPeople = players.filter(p => includes(p.name,p.id)).slice(0,20);
+  type Match=Pick<Player,'id'|'wasdNumber'|'name'|'avatar'>;
+  const [matches,setMatches]=useState<{query:string;players?:Match[]}>();
+  const query=needle.length<=64?needle:'';
+  useEffect(()=>{
+    if(!query)return;
+    let live=true;
+    const timer=window.setTimeout(()=>{
+      void api<{players:Match[]}>('/players?'+new URLSearchParams({q:query}))
+        .then(r=>{if(live)setMatches({query,players:r.players});})
+        .catch(()=>{if(live)setMatches({query});});
+    },250);
+    return ()=>{live=false;window.clearTimeout(timer);};
+  },[api,query]);
+  const number=parseWasdNumber(query);
+  const ready=matches?.query===query;
+  const foundPeople=!query?[]:(ready&&matches?.players)||players.filter(p=>
+    number?p.wasdNumber===number:includes(p.name)||p.id===query).slice(0,20);
   const matchingIds = new Set(foundGames.map(g=>g.id));
   const foundEvents = events.filter(e => e.status !== 'cancelled' &&
     (includes(e.title,e.game,e.description)||matchingIds.has(gameFor(e.game)?.id||''))).slice(0,12);
   const tags = [...new Set((needle?foundPosts:posts).flatMap(p => p.tags || []))].filter(tag => includes(tag)).slice(0,8);
   return <Sheet title={l('搜索','Search','搜尋')} className="search-sheet" onClose={close}>
     <label className="search-input"><Search size={19}/><input ref={input} type="search" maxLength={80} value={q} onChange={e => setQ(e.target.value)}
-      placeholder={l('游戏、帖子、活动、玩家或 ID','Games, posts, events, players or ID','遊戲、貼文、活動、玩家或 ID')}/></label>
+      aria-label={l('搜索游戏、帖子、活动、昵称或 WASD 号','Search games, posts, events, names or WASD numbers','搜尋遊戲、貼文、活動、暱稱或 WASD 號')}
+      placeholder={l('游戏、帖子、WASD 号…','Games, posts, WASD #…','遊戲、貼文、WASD 號…')}/></label>
     <div className="results">
       {!!tags.length && <div className="tag-list">{tags.map(tag => <button key={tag} onClick={() => go('tag',tag)}>#{tag}</button>)}</div>}
       {!!foundGames.length && <><h3>{l('游戏分区','Game hubs','遊戲分區')}</h3>
@@ -38,8 +56,8 @@ export function SearchDialog() {
             <strong>{gameTitle(g,language)}</strong></button>)}</div></>}
       {!!needle && <>
         {!!foundPeople.length && <h3>{l('玩家','Players','玩家')}</h3>}
-        {foundPeople.map(p => <button key={p.id} onClick={() => go('player',p.id)}>
-          <Portrait name={p.name} avatar={p.avatar} size={34}/><strong>{p.name}</strong><small>LV. {p.level}</small><ChevronRight/></button>)}
+        {foundPeople.map(p => <button key={p.id} onClick={() => go('player',p.wasdNumber)}>
+          <Portrait name={p.name} avatar={p.avatar} size={34}/><strong>{p.name}</strong><small>{formatWasdNumber(p.wasdNumber)}</small><ChevronRight/></button>)}
         {!!foundEvents.length && <h3>{l('活动','Events','活動')}</h3>}
         {foundEvents.map(e => <button key={e.id} onClick={() => go('events',e.id)}>
           <CalendarDays/><strong>{e.title}</strong><ChevronRight/></button>)}
@@ -47,10 +65,10 @@ export function SearchDialog() {
         {foundPosts.map(p => <button key={p.id} onClick={() => go('post',p.id)}>
           <BookOpen/><strong>{p.title}</strong><ChevronRight/></button>)}
         {tooManyTerms&&<p role="status">{l('每次最多搜索 8 个关键词。','Use up to 8 search terms.','每次最多搜尋 8 個關鍵詞。')}</p>}
-        {search.busy&&<Spinner/>}
+        {(search.busy||!!query&&!ready)&&<Spinner/>}
         {search.error&&<button onClick={search.retry}>{l('搜索失败，点此重试','Search failed. Retry','搜尋失敗，點此重試')}</button>}
         {search.next&&!search.busy&&<button className="text-link" onClick={search.more}>{l('更多帖子','More posts','更多貼文')}</button>}
-        {search.ready&&!tags.length && !foundGames.length && !foundPosts.length && !foundPeople.length && !foundEvents.length &&
+        {search.ready&&(!query||ready)&&!tags.length && !foundGames.length && !foundPosts.length && !foundPeople.length && !foundEvents.length &&
           <Blank>{l('没有匹配的结果，换个词试试。','No matches. Try a different search.','沒有符合的結果，換個詞試試。')}</Blank>}
       </>}
     </div>

@@ -1,3 +1,4 @@
+import {formatWasdNumber,parseWasdNumber} from '../utils/wasdNumber.mts';
 import { useEffect, useState } from 'react';
 import { History, MessageCircle, Search, Send, UserMinus, UserPlus, UserRoundCheck, ShieldCheck } from 'lucide-react';
 import { useCommunity, type Friend } from '../contexts/CommunityContext';
@@ -19,7 +20,9 @@ export function FriendsPage() {
   const recent=id==='recent';
   const [removed,setRemoved] = useState<Friend>();
   const search = query.trim().toLowerCase();
-  const rows = friends.filter(f => (!online || f.status !== 'offline') && (f.name.toLowerCase().includes(search) || f.id.includes(search)));
+  const number=parseWasdNumber(search);
+  const rows = friends.filter(f => (!online || f.status !== 'offline') &&
+    (number ? f.wasdNumber===number : f.name.toLowerCase().includes(search) || f.id===search));
   rows.sort((a,b) => (unread[b.id] || 0) - (unread[a.id] || 0) || Number(a.status === 'offline') - Number(b.status === 'offline'));
   useEffect(() => {
     if (!removed) return;
@@ -42,7 +45,7 @@ export function FriendsPage() {
         return <div className="invite-row" key={r.id}>
           <button className="safe-person" onClick={()=>go('player',r.userId)}>
             <Portrait size={38} name={r.name} avatar={r.avatar}/><span><strong>{r.name}</strong>
-              <small>{r.incoming?l('想加你为好友','Wants to connect','想加你為好友'):l('等待对方同意','Request sent','等待對方同意')}</small>
+              <small>{formatWasdNumber(r.wasdNumber)} · {r.incoming?l('想加你为好友','Wants to connect','想加你為好友'):l('等待对方同意','Request sent','等待對方同意')}</small>
             </span>
           </button>
           <div className="safe-tools">
@@ -62,9 +65,10 @@ export function FriendsPage() {
         </button>
       </div>
       {!recent&&<><label className="search-input"><Search size={17}/><input type="search" value={query} onChange={e => setQuery(e.target.value)}
-        aria-label={l('搜索昵称或 ID','Search by name or ID','搜尋暱稱或 ID')}
-        placeholder={l('昵称或 ID','Name or ID','暱稱或 ID')}/></label>
-      <Copy label={l('复制我的 ID','Copy my ID','複製我的 ID')} text={user.id}/></>}
+        aria-label={l('搜索昵称或 WASD 号','Search by name or WASD number','搜尋暱稱或 WASD 號')}
+        placeholder={l('昵称或 WASD 号','Name / WASD #','暱稱或 WASD 號')}/></label>
+      <Copy label={l('复制我的 WASD 号','Copy my WASD number','複製我的 WASD 號')}
+        caption={l('复制我的号','Copy mine','複製我的號')} text={user.wasdNumber}/></>}
     </div>
     {recent?<RecentTeammates/>:<>
     {removed && <div className="undo-row" role="status">
@@ -81,8 +85,8 @@ export function FriendsPage() {
         return <div className="mini-player pane" key={friend.id}>
           <button onClick={() => go('player',friend.id)}>
             <Portrait name={friend.name} avatar={friend.avatar} size={48} online={friend.status !== 'offline'}/>
-            <span><strong>{friend.name}</strong><small>{t(friend.status === 'offline' ? 'friends.offline' : 'friends.online')}
-              {game ? ' · ' + gameTitle(game,language) : ' · LV. ' + friend.level}</small></span>
+            <span><strong>{friend.name}</strong><small>{search?formatWasdNumber(friend.wasdNumber):<>{t(friend.status === 'offline' ? 'friends.offline' : 'friends.online')}
+              {game ? ' · ' + gameTitle(game,language) : ' · LV. ' + friend.level}</>}</small></span>
           </button>
           <InviteButton friend={friend}/>
           <button className="tool message-friend" onClick={() => openChat(friend.id)} aria-label={t('friends.chat') + ' ' + friend.name}>

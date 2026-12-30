@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import {formatWasdNumber,parseWasdNumber} from '../utils/wasdNumber.mts';
 import {useTitles} from '../utils/titles';
 import {FollowStrip} from './Connections';
 import {Kudos} from './TeammateFeedback';
@@ -17,7 +18,8 @@ export function PersonalPage() {
   const { user, page, id, byId, go, open, loading, l, language, bookmarks, library,api } = useHub();
   const { t } = useLanguage();
   const { friends, openChat } = useCommunity();
-  const own = page === 'personal' || (!!user && user.id === id);
+  const number=parseWasdNumber(id);
+  const own = page === 'personal' || (!!user && (user.id === id || (!!number && user.wasdNumber === number)));
   const titles=useTitles();
   const [remote,set]=useState<Player|null>();
   const listed=byId.get(own&&user?user.id:id);
@@ -28,6 +30,11 @@ export function PersonalPage() {
     return ()=>{live=false;};
   },[api,own,listed,loading,id]);
   const player = own ? listed||user : remote;
+  useEffect(()=>{
+    if(page==='player' && player?.wasdNumber && player.wasdNumber!==id && location.hash==='#/player/'+encodeURIComponent(id)) {
+      history.replaceState(history.state,'','#/player/'+player.wasdNumber);
+    }
+  },[page,player?.wasdNumber,id]);
   if (!player) return loading||remote===undefined&&!!id ? <Spinner/> :
     <Blank action={<Back fallback={() => go('home')}/>}>{l('找不到该玩家。','Player not found.','找不到這位玩家。')}</Blank>;
   const friend = friends.find(f => f.id === player.id);
@@ -52,11 +59,14 @@ export function PersonalPage() {
           </div>
         </div>
         <h1>{player.name}<span>LV. {level}</span></h1>
+        {player.wasdNumber&&<div className="id-line">
+          <code>{l('WASD 号','WASD number','WASD 號')} · {formatWasdNumber(player.wasdNumber)}</code>
+          <Copy label={l('复制 WASD 号','Copy WASD number','複製 WASD 號')} text={player.wasdNumber} compact/>
+        </div>}
         {player.title&&titles[player.title]&&<div className="worn-title"><Medal size={16}/>{titles[player.title]}</div>}
         <p>{player.bio || l('这位玩家还没写简介。','No bio yet.','這位玩家還沒寫簡介。')}</p>
         <FollowStrip key={'follow-'+player.id} peer={player.id}/>
         <Kudos key={player.id} peer={player.id}/>
-        <div className="id-line"><code>ID · {player.id}</code><Copy label={l('复制玩家 ID','Copy player ID','複製玩家 ID')} text={player.id} compact/></div>
         {!own&&user&&<div className="profile-safety">
           <ReportButton kind="player" peer={player.id} target={player.id}/>
           <BlockButton peer={player.id} name={player.name} onBlocked={()=>go('privacy')}/>

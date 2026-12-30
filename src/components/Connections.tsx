@@ -1,3 +1,4 @@
+import {formatWasdNumber} from '../utils/wasdNumber.mts';
 import {useEffect,useState} from 'react';
 import {Check,ChevronLeft,ChevronRight,Plus,Search,UserRoundPlus} from 'lucide-react';
 import {useHub} from '../contexts/HubContext';
@@ -7,7 +8,7 @@ import {Portrait} from './ui/portrait';
 
 type Mode='following'|'followers'|'suggested';
 type Status={following:boolean;available:boolean};
-type Compact=Status&{id:string;name:string;avatar:string;shared:number;games:string[]};
+type Compact=Status&{id:string;wasdNumber:string;name:string;avatar:string;shared:number;games:string[]};
 type Counts=Status&{follows:number;followers:number};
 
 function Follow({peer,status,update}:{peer:string;status:Status;update:(v:boolean)=>void}){
@@ -50,7 +51,7 @@ export function People({initial='suggested',close}:{initial?:Mode;close:(changed
   return <Sheet title={l('玩家圈','Players','玩家圈')} onClose={()=>close(changed)} className="people-sheet">
     <div className="people-tabs">{(['suggested','following','followers'] as const).map(tab=><button key={tab}
       aria-pressed={mode===tab} onClick={()=>{view(tab);search('');turn(0);}}>{labels[tab]}</button>)}</div>
-    <label className="search-input"><Search size={17}/><input maxLength={50} placeholder={l('按昵称搜索','Search by name','依暱稱搜尋')}
+    <label className="search-input"><Search size={17}/><input maxLength={50} placeholder={l('昵称或 WASD 号','Name or WASD number','暱稱或 WASD 號')}
       value={query} onChange={e=>{search(e.target.value);turn(0);}}/></label>
     {mode==='suggested'&&<p>{l('优先展示和你有共同游戏的玩家。关注后可以在社区查看他们的公开帖子。','Find players who share your games. Follow to see their public posts in your feed.','優先顯示與你有共同遊戲的玩家。關注後可在社群查看公開貼文。')}</p>}
     {error?<div role="alert" className="load-error">{errorText}<button className="text-link" onClick={()=>retry(n=>n+1)}>{l('重试','Retry','重試')}</button></div>:
@@ -59,9 +60,9 @@ export function People({initial='suggested',close}:{initial?:Mode;close:(changed
         const games=p.games.filter(g=>user?.gamePreferences?.includes(g));
         const game=gameFor(games[0]||p.games[0]);
         return <div className="person-row" key={p.id}>
-          <button onClick={()=>{close(changed);go('player',p.id);}}>
+          <button onClick={()=>{close(changed);go('player',p.wasdNumber);}}>
             <Portrait size={40} name={p.name} avatar={p.avatar}/>
-            <span><strong>{p.name}</strong>{game&&<small>{p.shared>0&&l('同玩 · ','Shared · ','同玩 · ')}{gameTitle(game,language)}</small>}</span>
+            <span><strong>{p.name}</strong>{query.trim()?<small>{formatWasdNumber(p.wasdNumber)}</small>:game&&<small>{p.shared>0&&l('同玩 · ','Shared · ','同玩 · ')}{gameTitle(game,language)}</small>}</span>
           </button>
           <Follow peer={p.id} status={p} update={following=>{
             change(true);

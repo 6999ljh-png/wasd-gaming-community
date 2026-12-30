@@ -53,7 +53,7 @@ export async function publishChecked(c,kind,fields,commands,context='') {
   }
 }
 
-export const pendingChecks=(db,now)=>stmt(db,`SELECT h.id,h.kind,h.reason,h.evidence,h.created,h.player AS subject,p.name
+export const pendingChecks=(db,now)=>stmt(db,`SELECT h.id,h.kind,h.reason,h.evidence,h.created,h.player AS subject,p.name,(SELECT number FROM wasd_numbers WHERE player=p.id) AS wasdNumber
   FROM content_checks h JOIN players p ON p.id=h.player WHERE h.reviewed IS NULL AND h.expires>?
   ORDER BY h.created,h.id LIMIT 40`,now);
 

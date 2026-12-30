@@ -1,3 +1,4 @@
+import {claimNumber} from './wasd-numbers.mjs';
 import catalog from '../src/utils/catalog.json' with {type:'json'};
 import {selectedTitle} from './progression.mjs';
 import { HTTPException } from 'hono/http-exception';
@@ -44,24 +45,30 @@ export async function rate(db, label, max, duration = 60000) {
   return result.attempts;
 }
 
-export const profileQuery = `SELECT p.id, p.name, p.avatar, p.bio, p.preferences, p.created,
+export const profileQuery = `SELECT p.id, n.number AS wasdNumber, p.name, p.avatar, p.bio, p.preferences, p.created,
     g.last_day,g.checkins,g.streak,g.best,g.week_bits,g.reward_day,g.reward_bits,g.completed,g.bonus,g.title,
     (SELECT COUNT(*) FROM posts WHERE author=p.id) AS postsCount,
     (SELECT COUNT(*) FROM library WHERE player=p.id) AS gamesCount,
     (SELECT COUNT(*) FROM comments WHERE author=p.id) AS commentsCount,
     (SELECT COUNT(*) FROM votes v JOIN posts t ON v.post=t.id WHERE t.author=p.id AND v.vote=1 AND v.player<>t.author) AS likesReceived
-  FROM players p LEFT JOIN player_progress g ON g.player=p.id`;
+  FROM players p LEFT JOIN player_progress g ON g.player=p.id LEFT JOIN wasd_numbers n ON n.player=p.id`;
 export function profile(row) {
   const {id,name,avatar,bio,preferences,postsCount,gamesCount,commentsCount,likesReceived} = row;
   const score = postsCount*10 + likesReceived*5 + commentsCount*3;
   const experience = score*2 + gamesCount*5+(row.bonus||0);
-  return {id,name,avatar,bio,gamePreferences:JSON.parse(preferences),score,experience,...(selectedTitle(row)&&{title:row.title}),
+  return {id,wasdNumber:row.wasdNumber,name,avatar,bio,gamePreferences:JSON.parse(preferences),score,experience,...(selectedTitle(row)&&{title:row.title}),
     level:Math.max(1,Math.floor(Math.sqrt(experience/100))),
     stats:{postsCount,gamesCount,commentsCount,likesReceived}};
 }
 export async function myProfile(db, uid) {
   const player = await first(db,profileQuery+' WHERE p.id=?',uid);
   requireThat(player,401);
+  // A signup started on the previous Worker can finish just after cutover.
+  if(!player.wasdNumber) {
+    const [,result]=await db.batch([claimNumber(db,uid),stmt(db,'SELECT number FROM wasd_numbers WHERE player=?',uid)]);
+    requireThat(result.results.length,401);
+    player.wasdNumber=result.results[0].number;
+  }
   return profile(player);
 }
 export function author(row) {

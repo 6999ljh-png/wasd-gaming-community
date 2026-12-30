@@ -13,6 +13,8 @@ const plan=planOf(await migrations());
 test('encrypted recovery to isolated D1 preserves data, ownership and 2FA but discards sessions and grants',async()=>{
   const {env,store}=await vaultFixture(),a=visitor(env),b=visitor(env);
   const {id}=await a.ask('/session/signup',credentials);
+  const originalNumber=(await a.ask('/auth/user')).user.wasdNumber;
+  assert.match(originalNumber,/^[1-9]\d{7}$/);
   const friend=await b.ask('/session/signup',{...credentials,email:'friend01',name:'Friend'});
   const {requestId}=await a.ask('/friends/add',{friendId:friend.id});
   await b.ask('/friends/requests/'+requestId,{action:'accept'});
@@ -55,6 +57,7 @@ test('encrypted recovery to isolated D1 preserves data, ownership and 2FA but di
   const login=visitor(protectedEnv(target));
   assert.equal((await login.ask('/session/login',credentials)).next,'second');
   assert.equal((await login.ask('/session/second',{code:codes[0]})).id,id);
+  assert.equal((await login.ask('/auth/user')).user.wasdNumber,originalNumber);
   assert.deepEqual((await login.ask('/users/'+id+'/duo-ranks')).ranks,{lol:'gold'});
   await login.ask('/users/'+friend.id+'/duo-ranks',undefined,403);
   await assert.rejects(restoreEmpty(env,target.DB,key,plan),/empty database/);
@@ -76,7 +79,7 @@ test('a damaged or misbound archive, unknown application table or missing migrat
   assert.equal(store.size,1);
 });
 
-for(const count of [12,16,20,21,23,25,26,30,31,32,33])test(`a ${count}-migration database can be cloned and upgraded without changing its original history`,async()=>{
+for(const count of [12,16,20,21,23,25,26,30,31,32,33,35])test(`a ${count}-migration database can be cloned and upgraded without changing its original history`,async()=>{
   const {env}=await vaultFixture();
   env.DB=bindings({empty:true}).DB;
   await migrate(env.DB,plan.slice(0,count));

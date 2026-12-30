@@ -87,6 +87,13 @@ test('only a verified owner with a fresh password grant can review. A new sessio
   await decide(b,{action:'ban',hours:24,subject:c.id},403);
   await staff(env,a);
   assert.equal((await a.ask('/auth/user')).user.canModerate,true);
+  const number=(await b.ask('/auth/user')).user.wasdNumber;
+  const lookup='/admin/players?q='+number.slice(0,4)+'%20'+number.slice(4);
+  await b.ask(lookup,undefined,403);
+  const matches=(await a.ask(lookup)).players;
+  assert.equal(matches.length,1);
+  assert.equal(matches[0].subject,b.id);
+  assert.equal(matches[0].wasdNumber,number);
   await queue(a);
   await decide(a,{action:'ban',hours:1,subject:a.id},403);
   const other=visitor(env);

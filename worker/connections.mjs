@@ -1,3 +1,4 @@
+import {parseWasdNumber} from '../src/utils/wasdNumber.mts';
 import {clean,first,isId,member,rate,requireThat,rows,stmt} from './db.mjs';
 import {signal} from './live.mjs';
 import {visibleTo} from './social.mjs';
@@ -11,7 +12,8 @@ export function mountConnections(app) {
     const uid=member(c),db=c.env.DB,{view='suggested',q='',page='0'}=c.req.query();
     requireThat(['following','followers','suggested'].includes(view)&&/^\d{1,4}$/.test(page));
     const text=clean(q,50,true).toLowerCase(),now=Date.now();
-    const args=[uid,uid,uid,uid,uid,now,text];
+    const number=parseWasdNumber(text);
+    const args=[uid,uid,uid,uid,uid,now,number||text];
     const mine=view==='following',suggest=view==='suggested';
     const linked=mine?'a.player=? AND a.author=p.id':'a.author=? AND a.player=p.id';
     const where=suggest?`p.allow_follows=1 AND NOT ${following}`:`EXISTS (SELECT 1 FROM follows a WHERE ${linked})`;
@@ -19,11 +21,12 @@ export function mountConnections(app) {
     args.push(uid);
     if(!suggest)args.push(uid);
     // Use public interests and publishing activity, never presence or a chat.
-    const result=await rows(db,`SELECT p.id,p.name,p.avatar,p.preferences,p.allow_follows AS available,
+    const result=await rows(db,`SELECT p.id,p.name,p.avatar,n.number AS wasdNumber,p.preferences,p.allow_follows AS available,
         (SELECT count(*) FROM json_each(p.preferences) a
           WHERE a.value IN (SELECT g.value FROM players me,json_each(me.preferences) g WHERE me.id=?)) AS shared,
         ${following} AS following, (SELECT max(created) FROM posts WHERE author=p.id) AS activity
-      FROM players p WHERE p.id<>? AND ${allowed} AND instr(lower(p.name),?)>0 AND ${where}
+      FROM players p LEFT JOIN wasd_numbers n ON n.player=p.id WHERE p.id<>? AND ${allowed}
+        AND ${number?'n.number=?':'instr(lower(p.name),?)>0'} AND ${where}
       ORDER BY ${sort},p.id LIMIT 31 OFFSET ?`,...args,Number(page)*30);
     return c.json({people:result.slice(0,30).map(({preferences,activity,...p})=>({
       ...p,games:JSON.parse(preferences),following:!!p.following,available:!!p.available

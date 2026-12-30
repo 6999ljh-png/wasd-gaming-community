@@ -1,3 +1,4 @@
+import {formatWasdNumber} from '../utils/wasdNumber.mts';
 import {useEffect,useState,type FormEvent} from 'react';
 import {useHub} from '../contexts/HubContext';
 import {CommunityError} from '../utils/communityApi';
@@ -6,7 +7,7 @@ import {Panel,Sheet,Spinner} from './Surface';
 type Kind='ban'|'mute';
 type Receipt={created:number;reviewed?:number;decision?:'keep'|'lift';reply?:string};
 type Summary={until:number;appeal:Receipt|null};
-export type OpenAppeal={id:string;name:string;subject:string;kind:Kind;detail:string;created:number;expires:number};
+export type OpenAppeal={id:string;name:string;subject:string;wasdNumber:string;kind:Kind;detail:string;created:number;expires:number};
 
 export function AppealForm({kind}:{kind:Kind}){
   const {l,language,api,errorText}=useHub();
@@ -86,7 +87,7 @@ export function ReviewAppeals({items,reload,lock}:{items:OpenAppeal[];reload:()=
     </div>)}
     {pick&&<Sheet className="auth-sheet" onClose={()=>{if(!busy)select(undefined);}} title={heading}>
       <form className="stack" onSubmit={submit}>
-        <strong>{pick.name} · ID {pick.subject.slice(0,8)}</strong>
+        <strong>{pick.name} · {formatWasdNumber(pick.wasdNumber)}</strong>
         <p className="mod-excerpt">{pick.detail}</p>
         <label>{l('处理决定','Decision','處理決定')}
           <select required value={decision} className="field" onChange={e=>decide(e.target.value)}>

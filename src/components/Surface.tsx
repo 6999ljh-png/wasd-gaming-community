@@ -71,7 +71,7 @@ export function Sheet({ title, subtitle, headerAction, children, onClose, initia
   </Dialog.Root>;
 }
 
-export function Copy({ text, label, compact = false, icon='clipboard' }: { text:string; label:string; compact?: boolean; icon?:'clipboard'|'link'|'share' }) {
+export function Copy({ text, label, caption=label, compact = false, icon='clipboard' }: { text:string; label:string; caption?:string; compact?: boolean; icon?:'clipboard'|'link'|'share' }) {
   const Icon=icon==='share'?Share2:icon==='link'?Link2:Clipboard;
   const trigger=useRef<HTMLButtonElement>(null),field=useRef<HTMLInputElement>(null);
   const { l } = useLanguage();
@@ -86,7 +86,7 @@ export function Copy({ text, label, compact = false, icon='clipboard' }: { text:
       try { await navigator.clipboard.writeText(text); setState('copied'); } catch { setState('manual'); }
     }}>
       {state === 'copied' ? <Check size={16}/> : <Icon size={16}/>}
-      {!compact && (state === 'copied' ? l('已复制','Copied','已複製') : label)}
+      {!compact && (state === 'copied' ? l('已复制','Copied','已複製') : caption)}
     </button>
     {state === 'manual' && (icon==='clipboard'?
       <input className="field" readOnly value={text} onFocus={e => e.target.select()} autoFocus />:

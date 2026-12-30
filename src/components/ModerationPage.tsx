@@ -1,3 +1,4 @@
+import {formatWasdNumber} from '../utils/wasdNumber.mts';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowRight, CheckCircle2, ChevronRight, ClipboardCheck, Gavel, LockKeyhole, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import { useHub } from '../contexts/HubContext';
@@ -12,7 +13,7 @@ import { useSafetyLabels, type Kind, type Reason } from './SafetyActions';
 import { Back, Panel, Sheet, Spinner } from './Surface';
 import { Portrait } from './ui/portrait';
 
-type Player={subject:string|null;name:string|null;avatar?:string};
+type Player={subject:string|null;wasdNumber:string|null;name:string|null;avatar?:string};
 type Ticket=Player&{id:string;kind:Kind;note:string;reason:Reason;evidence:string;created:number;attachments:string[]};
 type Restriction=Player&{kind:'mute'|'ban';expires:number};
 type Action='resolve'|'dismiss'|'remove'|'mute'|'ban'|'unmute'|'unban';
@@ -38,7 +39,7 @@ function Person({p}:{p:Player}) {
   const {l}=useHub();
   return <div className="safe-person">
     <Portrait size={38} avatar={p.avatar||undefined} name={p.name||'?'}/>
-    <span><strong>{p.name||l('账号已注销','Deleted account','帳號已註銷')}</strong>{p.subject&&<small>ID · {p.subject.slice(0,8)}</small>}</span>
+    <span><strong>{p.name||l('账号已注销','Deleted account','帳號已註銷')}</strong>{p.wasdNumber&&<small>{l('WASD 号','WASD number','WASD 號')} · {formatWasdNumber(p.wasdNumber)}</small>}</span>
   </div>;
 }
 function Decision({task,close,reload,lock}:{task:Task;close:()=>void;reload:()=>void;lock:()=>void}) {
@@ -76,7 +77,6 @@ function Decision({task,close,reload,lock}:{task:Task;close:()=>void;reload:()=>
   return <Sheet title={ticket?l('审核举报','Review report','審核檢舉'):l('管理玩家','Manage player','管理玩家')} className="review-sheet" onClose={()=>!busy&&close()}>
     <form className="stack" onSubmit={submit}>
       <Person p={player}/>
-      {player.subject&&<code className="moderation-id">{player.subject}</code>}
       {ticket&&<div className="review-evidence">
         <strong>{kinds[ticket.kind]} · {reasons[ticket.reason]}</strong>
         <p>{ticket.evidence}</p>
@@ -214,7 +214,7 @@ export function ModerationPage(){
       {tab==='limits'&&<>
         <form className="staff-search" onSubmit={lookup}>
           <input className="field" type="search" aria-label={l('查找玩家','Find player','尋找玩家')} maxLength={48} value={query}
-            placeholder={l('完整昵称或玩家 ID','Exact name or player ID','完整暱稱或玩家 ID')} onChange={e=>{change(e.target.value);found(undefined);}}/>
+            placeholder={l('完整昵称或 WASD 号','Exact name or WASD number','完整暱稱或 WASD 號')} onChange={e=>{change(e.target.value);found(undefined);}}/>
           <button className="btn solid" disabled={working||!query.trim()}><Search size={16}/>{l('查找','Search','查詢')}</button>
         </form>
         {matches&&<Panel className="security-panel">

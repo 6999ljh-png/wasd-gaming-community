@@ -1,3 +1,4 @@
+import {parseWasdNumber} from '../src/utils/wasdNumber.mts';
 import {signalStories} from './friend-stories.mjs';
 import {mountCuration} from './curation.mjs';
 import {chatVisible} from './squad-state.mjs';
@@ -95,11 +96,11 @@ async function dashboard(c) {
   const db=c.env.DB,now=Date.now();
   const [count,open,limits,history,appeals,checks]=await db.batch([
     stmt(db,'SELECT count(*) AS n FROM reports WHERE reviewed IS NULL'),
-    stmt(db,`SELECT r.id,r.kind,r.subject,p.name,p.avatar,r.reason,r.note,r.evidence,r.attachments,r.created
+    stmt(db,`SELECT r.id,r.kind,r.subject,p.name,p.avatar,(SELECT number FROM wasd_numbers WHERE player=p.id) AS wasdNumber,r.reason,r.note,r.evidence,r.attachments,r.created
       FROM reports r LEFT JOIN players p ON r.subject=p.id WHERE r.reviewed IS NULL ORDER BY r.created,r.id LIMIT 60`),
-    stmt(db,`SELECT r.player AS subject,p.name,p.avatar,r.kind,r.expires
+    stmt(db,`SELECT r.player AS subject,p.name,p.avatar,(SELECT number FROM wasd_numbers WHERE player=p.id) AS wasdNumber,r.kind,r.expires
       FROM restrictions r JOIN players p ON p.id=r.player WHERE r.expires>? ORDER BY r.expires LIMIT 100`,now),
-    stmt(db,`SELECT a.id,a.subject,p.name,a.action,a.reason,a.created,a.expires
+    stmt(db,`SELECT a.id,a.subject,p.name,(SELECT number FROM wasd_numbers WHERE player=p.id) AS wasdNumber,a.action,a.reason,a.created,a.expires
       FROM moderation_actions a LEFT JOIN players p ON p.id=a.subject ORDER BY a.created DESC LIMIT 40`),
     openAppeals(db,now),pendingChecks(db,now)
   ]);
@@ -251,9 +252,13 @@ export function mountModeration(app) {
   app.get('/admin/players',async c=>{
     const q=clean(c.req.query('q'),48);
     await rate(c.env.DB,'staff-search/'+member(c),30);
-    const players=await rows(c.env.DB,`SELECT id AS subject,name,avatar FROM players p
-      WHERE (id=? OR name=?) AND id<>? AND NOT EXISTS(SELECT 1 FROM account_links l JOIN moderation_owners o
-        ON o.subject=l.subject WHERE l.provider='email' AND l.player=p.id) ORDER BY created DESC LIMIT 15`,q,q,member(c));
+    const number=parseWasdNumber(q);
+    const players=await rows(c.env.DB,`SELECT p.id AS subject,p.name,p.avatar,n.number AS wasdNumber
+      FROM players p LEFT JOIN wasd_numbers n ON n.player=p.id
+      WHERE ${number?'n.number=?':'(p.id=? OR p.name=?)'} AND p.id<>?
+        AND NOT EXISTS(SELECT 1 FROM account_links l JOIN moderation_owners o
+        ON o.subject=l.subject WHERE l.provider='email' AND l.player=p.id)
+      ORDER BY p.created DESC LIMIT 15`,...(number?[number]:[q,q]),member(c));
     return c.json({players});
   });
   app.post('/admin/decision',decide);

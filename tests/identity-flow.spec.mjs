@@ -126,6 +126,8 @@ test('quick Google, verified passkey creation, discoverable login, local passwor
     await capture(page,'quick-signup');
     await button(page,'创建账号并进入').click();
     await expect(button(page,'冬青').first()).toBeVisible();
+    const wasdNumber=await db.prepare('SELECT number FROM wasd_numbers WHERE player IS NOT NULL').first('number');
+    expect(wasdNumber).toMatch(/^[1-9]\d{7}$/);
     await page.goto(site+'/#/security');
     await button(page,'添加密钥').click();
     await dialog.getByPlaceholder('例如，我的手机').fill('随身手机');
@@ -203,6 +205,7 @@ test('quick Google, verified passkey creation, discoverable login, local passwor
     await expect(button(page,'冬青').first()).toBeVisible();
     expect(failures).toEqual([]);
     expect((await db.prepare('SELECT count(*) AS n FROM players').first()).n).toBe(1);
+    expect(await db.prepare('SELECT number FROM wasd_numbers WHERE player IS NOT NULL').first('number')).toBe(wasdNumber);
   }finally{
     if(failures.length)console.log('Local API results',failures);
     await cdp.send('WebAuthn.removeVirtualAuthenticator',{authenticatorId}).catch(()=>{});

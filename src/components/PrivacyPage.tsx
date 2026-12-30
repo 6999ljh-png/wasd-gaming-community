@@ -1,3 +1,4 @@
+import {formatWasdNumber} from '../utils/wasdNumber.mts';
 import {StoryPreferences} from './StoryPreferences';
 import {InterestEntry} from './FeedPreferences';
 import {PausedPlayers} from './TeammateFeedback';
@@ -79,7 +80,7 @@ export function PrivacyPage() {
         <h2><UserRoundX size={18}/>{l('黑名单','Blocked players','黑名單')} <small>{social.blocked.length}</small></h2>
         {!social.blocked.length&&<p className="privacy-note">{l('拉黑后，对方不能给你发私信或和你配对。','Blocked players can’t message or match with you.','封鎖後，對方不能私訊你或與你配對。')}</p>}
         {social.blocked.map(p=><div className="security-row" key={p.id}><Portrait size={38} name={p.name} avatar={p.avatar}/>
-          <div className="security-detail"><strong>{p.name}</strong><small>ID · {p.id.slice(0,8)}</small></div>
+          <div className="security-detail"><strong>{p.name}</strong><small>{l('WASD 号','WASD number','WASD 號')} · {formatWasdNumber(p.wasdNumber)}</small></div>
           <button className="btn soft" onClick={()=>select(p)}>{l('解除拉黑','Unblock','解除封鎖')}</button>
         </div>)}
       </Panel>

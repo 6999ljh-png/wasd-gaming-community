@@ -1,3 +1,4 @@
+import {parseWasdNumber} from '../src/utils/wasdNumber.mts';
 import {forgetStoryPair} from './story-access.mjs';
 import {optionQueries,formatOptions} from './story-options.mjs';
 import { storyIndex } from './friend-stories.mjs';
@@ -14,7 +15,8 @@ export const visibleTo=column=>`NOT EXISTS (SELECT 1 FROM blocks bx WHERE
   (bx.player=? AND bx.peer=${column}) OR (bx.player=${column} AND bx.peer=?))`;
 const pairWhere='(sender=? AND recipient=?) OR (recipient=? AND sender=?)';
 const pending='declined=0 AND expires>?';
-const requestsRead=`SELECT r.id,r.sender,r.recipient,r.created,p.id AS peer,p.name,p.avatar
+const requestsRead=`SELECT r.id,r.sender,r.recipient,r.created,p.id AS peer,p.name,p.avatar,
+    (SELECT number FROM wasd_numbers WHERE player=p.id) AS wasdNumber
   FROM friend_requests r JOIN players p ON p.id=CASE WHEN r.sender=? THEN r.recipient ELSE r.sender END
   WHERE (r.sender=? OR r.recipient=?) AND r.declined=0 AND r.expires>? ORDER BY r.created DESC`;
 
@@ -23,7 +25,8 @@ export async function socialInfo(db,uid,includeStories=false) {
   const [prefs,requests,blocked,index,config,list]=await db.batch([
     stmt(db,`SELECT show_presence,allow_requests,allow_invites,remember_teammates,allow_follows FROM players WHERE id=?`,uid),
     stmt(db,requestsRead,uid,uid,uid,Date.now()),
-    stmt(db,`SELECT p.id,p.name,p.avatar FROM blocks b JOIN players p ON p.id=b.peer
+    stmt(db,`SELECT p.id,p.name,p.avatar,n.number AS wasdNumber FROM blocks b JOIN players p ON p.id=b.peer
+      LEFT JOIN wasd_numbers n ON n.player=p.id
       WHERE b.player=? ORDER BY b.created DESC`,uid),
     storyIndex(db,uid,now,includeStories),...optionQueries(db,uid)
   ]);
@@ -31,7 +34,7 @@ export async function socialInfo(db,uid,includeStories=false) {
   requireThat(me,401);
   return {stories:{owner:uid,now,items:index.results,options:formatOptions(config,list)},presence:!!me.show_presence,allowRequests:!!me.allow_requests,allowInvites:!!me.allow_invites,
     rememberTeammates:!!me.remember_teammates,allowFollows:!!me.allow_follows,blocked:blocked.results,
-    requests:requests.results.map(r=>({id:r.id,userId:r.peer,name:r.name,avatar:r.avatar,
+    requests:requests.results.map(r=>({id:r.id,userId:r.peer,name:r.name,avatar:r.avatar,wasdNumber:r.wasdNumber,
       incoming:r.recipient===uid,createdAt:iso(r.created)}))};
 }
 
@@ -52,11 +55,15 @@ export function evict(db,uid,peer,privateOnly=false) {
 
 export function mountSocial(app) {
   app.post('/friends/add',async c=>{
-    const uid=member(c),db=c.env.DB,{friendId:peer}=await body(c),now=Date.now();
-    requireThat(isId(peer)&&uid!==peer);
+    const uid=member(c),db=c.env.DB,{friendId}=await body(c),now=Date.now();
+    const number=parseWasdNumber(friendId);
+    requireThat(number||isId(friendId));
     await rate(db,'friend/'+uid,12);
     await rate(db,'friend-day/'+uid,60,day);
-    requireThat(await first(db,'SELECT 1 FROM players WHERE id=?',peer),404);
+    const lookup=number?'SELECT player AS id FROM wasd_numbers WHERE number=?':'SELECT id FROM players WHERE id=?';
+    const peer=(await first(db,lookup,number||friendId.toLowerCase()))?.id;
+    requireThat(peer,404);
+    requireThat(uid!==peer);
     const [,saved,existing]=await db.batch([
       stmt(db,'DELETE FROM friend_requests WHERE expires<=?',now),
       stmt(db,`INSERT OR IGNORE INTO friend_requests(id,sender,recipient,created,expires)

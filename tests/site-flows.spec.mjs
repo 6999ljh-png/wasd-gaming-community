@@ -369,15 +369,15 @@ test('a direct message in flight stays locked after reopening and clears when de
 test('online friends really opens from recent teammates and keeps the friend search',async({browser})=>{
   await localParty(browser,async({a})=>{
     const filters=a.locator('.friend-filters'),online=filters.getByRole('button',{name:/^在线/});
-    await get(filters,'搜索昵称或 ID').fill('夏日');
+    await get(filters,'搜索昵称或 WASD 号').fill('夏日');
     await btn(filters,'最近队友').click();
     await expect(a).toHaveURL(/#\/friends\/recent$/);
     await online.click();
     await expect(online).toHaveAttribute('aria-pressed','true');
-    await expect(get(filters,'搜索昵称或 ID')).toHaveValue('夏日');
+    await expect(get(filters,'搜索昵称或 WASD 号')).toHaveValue('夏日');
     await filters.getByRole('button',{name:/^全部/}).click();
     await expect(online).toHaveAttribute('aria-pressed','false');
-    await expect(get(filters,'搜索昵称或 ID')).toHaveValue('夏日');
+    await expect(get(filters,'搜索昵称或 WASD 号')).toHaveValue('夏日');
   });
 });
 

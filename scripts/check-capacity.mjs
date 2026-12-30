@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { Miniflare,convertV4MiniflareOptions } from '../deploy/node_modules/miniflare/dist/src/index.js';
 import { migrations,planOf } from '../deploy/migrations.mjs';
 import { migrate } from '../worker/managed-db.mjs';
+import { backfillNumbers } from '../worker/wasd-numbers.mjs';
 import { indexHistory } from '../worker/post-search.mjs';
 import { hash,id,games } from '../worker/db.mjs';
 import { site } from '../worker/release-format.mjs';
@@ -39,6 +40,8 @@ async function seed(db) {
   }
   for(let i=0;i<batch.length;i+=50)await db.batch(batch.slice(i,i+50));
   await indexHistory(db);
+  await backfillNumbers(db);
+  assert.equal(await db.prepare('SELECT count(DISTINCT number) n FROM wasd_numbers WHERE player IS NOT NULL').first('n'),players.length);
 }
 
 let total=0;
