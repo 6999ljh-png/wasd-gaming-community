@@ -73,15 +73,38 @@ test('strangers become recent teammates only after both ready, then mutually add
     await expect(lobby(a)).toBeVisible();
     await expect(lobby(a)).not.toContainText('Former#01');
     await expect(a.locator('.duo-heading')).toContainText('好友双排');
-    await btn(a,'准备').click();
-    await btn(b,'准备').click();
-    await expect(lobby(b)).not.toContainText('Former#01');
-    expect((await host.ask('/match/recent')).teammates).toHaveLength(1);
-    await btn(a,'退出房间').click();
-    await btn(rows(a),'移除记录 夏日橘子汽水').click();
+    // Deliver the second pairing while the user is pressing Remove. Updating
+    // the same teammate must not detach the button and swallow the click.
+    const pattern='**/api/1/match/recent',resume=Promise.withResolvers();
+    const delay=async route=>{await resume.promise;await route.fallback();};
+    const stamp=rows(a).locator('time'),previous=await stamp.getAttribute('datetime');
+    const remove=btn(rows(a),'移除记录 夏日橘子汽水');
+    await a.route(pattern,delay);
+    try{
+      for(const player of [a,b]){
+        const [ready]=await Promise.all([player.waitForResponse('**/api/1/match/ready'),btn(player,'准备').click()]);
+        expect(ready.ok()).toBe(true);
+      }
+      await expect(lobby(b)).not.toContainText('Former#01');
+      const {teammates}=await host.ask('/match/recent');
+      expect(teammates).toHaveLength(1);
+      const latest=new Date(teammates[0].pairedAt).toISOString();
+      expect(latest).not.toBe(previous);
+      await btn(a,'退出房间').click();
+      await expect(lobby(a)).toHaveCount(0);
+      await remove.hover();
+      await a.mouse.down();
+      resume.resolve();
+      await expect(stamp).toHaveAttribute('datetime',latest);
+      await a.mouse.up();
+    }finally{
+      resume.resolve();
+      await a.unroute(pattern,delay);
+    }
+    await expect(btn(a,'取消')).toBeVisible();
     await btn(a,'取消').click();
     await expect(rows(a)).toHaveCount(1);
-    await btn(rows(a),'移除记录 夏日橘子汽水').click();
+    await remove.click();
     await btn(a,'确认移除').click();
     await expect(a.locator('.recent-empty')).toBeVisible();
     await a.reload();

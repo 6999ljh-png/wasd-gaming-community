@@ -57,7 +57,8 @@ function TeammateCard({item,offset,forget,reload}:{item:Teammate;offset:number;f
           invite(peer,{...readPrefs(user.id,game),game,mode,region})}><Gamepad2 size={17}/>{title}</button>:
         <AddFriendButton userId={peer}/>}
     </div>
-    <TeammateFeedback item={item} reload={reload}/>
+    {/* Only feedback is scoped to a round. Keep the row and its controls mounted. */}
+    <TeammateFeedback key={pairedAt} item={item} reload={reload}/>
   </article>;
 }
 
@@ -169,7 +170,7 @@ export function RecentTeammates(){
       </div>}
     </div>
     {shown.length?<div className="recent-grid">{shown.map(item=>
-      <TeammateCard key={item.peer+item.pairedAt} reload={load} item={item} offset={data!.offset} forget={()=>confirm(item)}/>
+      <TeammateCard key={item.peer} reload={load} item={item} offset={data!.offset} forget={()=>confirm(item)}/>
     )}</div>:<Blank action={<button className="btn soft" onClick={()=>{setFilter('');setQuery('');}}>
       {l('重置筛选','Reset filters','重設篩選')}</button>}>{l('没有匹配的队友','No matches','沒有符合的隊友')}</Blank>}
     {shown.some(i=>!friends.some(f=>f.id===i.peer))&&<small className="recent-tip"><UserCheck size={16}/>{l('互加好友后，可以用上次的游戏和区服再约一局。',
