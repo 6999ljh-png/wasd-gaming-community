@@ -1,0 +1,146 @@
+[
+  {
+    "id": "lol",
+    "title": "英雄聯盟",
+    "en": "League of Legends",
+    "genre": "MOBA"
+  },
+  {
+    "id": "valorant",
+    "title": "特戰英豪",
+    "en": "Valorant",
+    "genre": "FPS"
+  },
+  {
+    "id": "cs2",
+    "title": "CS2",
+    "en": "CS2",
+    "genre": "FPS"
+  },
+  {
+    "id": "apex",
+    "title": "Apex 英雄",
+    "en": "Apex Legends",
+    "genre": "FPS"
+  },
+  {
+    "id": "genshin",
+    "title": "原神",
+    "en": "Genshin Impact",
+    "genre": "RPG"
+  },
+  {
+    "id": "ow2",
+    "title": "鬥陣特攻 2",
+    "en": "Overwatch 2",
+    "genre": "FPS"
+  },
+  {
+    "id": "minecraft",
+    "title": "Minecraft",
+    "en": "Minecraft",
+    "genre": "Sandbox"
+  },
+  {
+    "id": "dota2",
+    "title": "Dota 2",
+    "en": "Dota 2",
+    "genre": "MOBA"
+  },
+  {
+    "id": "delta",
+    "title": "三角洲行動",
+    "en": "Delta Force",
+    "genre": "FPS"
+  },
+  {
+    "id": "naraka",
+    "title": "永劫無間",
+    "en": "Naraka: Bladepoint",
+    "genre": "Action"
+  },
+  {
+    "id": "pubg",
+    "title": "PUBG",
+    "en": "PUBG",
+    "genre": "Battle Royale"
+  },
+  {
+    "id": "honor",
+    "title": "王者榮耀",
+    "en": "Honor of Kings",
+    "genre": "MOBA"
+  },
+  {
+    "id": "peace",
+    "title": "和平精英",
+    "en": "Game for Peace",
+    "genre": "Battle Royale"
+  },
+  {
+    "id": "itt",
+    "title": "雙人成行",
+    "en": "It Takes Two",
+    "genre": "Adventure"
+  },
+  {
+    "id": "dst",
+    "title": "飢荒聯機版",
+    "en": "Don't Starve Together",
+    "genre": "Survival"
+  },
+  {
+    "id": "idv",
+    "title": "第五人格",
+    "en": "Identity V",
+    "genre": "Asymmetric"
+  },
+  {
+    "id": "siege",
+    "title": "虹彩六號：圍攻行動",
+    "en": "Tom Clancy's Rainbow Six Siege",
+    "genre": "FPS"
+  },
+  {
+    "id": "fortnite",
+    "title": "要塞英雄",
+    "en": "Fortnite",
+    "genre": "Battle Royale"
+  },
+  {
+    "id": "rift",
+    "title": "英雄聯盟：激鬥峽谷",
+    "en": "League of Legends: Wild Rift",
+    "genre": "MOBA"
+  },
+  {
+    "id": "spatula",
+    "title": "金鏟鏟之戰",
+    "en": "Battle of Golden Spatula",
+    "genre": "Strategy"
+  },
+  {
+    "id": "eggy",
+    "title": "蛋仔派對",
+    "en": "Eggy Party",
+    "genre": "Party"
+  },
+  {
+    "id": "cook",
+    "title": "胡鬧廚房 2",
+    "en": "Overcooked! 2",
+    "genre": "Party"
+  },
+  {
+    "id": "pal",
+    "title": "幻獸帕魯",
+    "en": "Palworld",
+    "genre": "Survival"
+  },
+  {
+    "id": "stardew",
+    "title": "星露谷物語",
+    "en": "Stardew Valley",
+    "genre": "Simulation"
+  }
+]

@@ -1,0 +1,350 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		DDDDDDDDDDDDDDDDDDDDDDD1 = {
+			isa = PBXProject;
+			attributes = {
+			 BuildIndependentTargetsInParallel = 1;
+			 LastUpgradeCheck = 2600;
+			 TargetAttributes = { DDDDDDDDDDDDDDDDDDDDDDDA = {CreatedOnToolsVersion = 26.0;}; DDDDDDDDDDDDDDDDDDDDDDDB = {TestTargetID = DDDDDDDDDDDDDDDDDDDDDDDA;}; DDDDDDDDDDDDDDDDDDDDDDDC = {TestTargetID = DDDDDDDDDDDDDDDDDDDDDDDA;}; };
+			};
+			buildConfigurationList = DDDDDDDDDDDDDDDDDDDDDD3C;
+			compatibilityVersion = "Xcode 16.0";
+			developmentRegion = "zh-Hant";
+			knownRegions = ("zh-Hant", Base, en, );
+			mainGroup = DDDDDDDDDDDDDDDDDDDDDDD2;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = DDDDDDDDDDDDDDDDDDDDDDD3;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (DDDDDDDDDDDDDDDDDDDDDDDA, DDDDDDDDDDDDDDDDDDDDDDDB, DDDDDDDDDDDDDDDDDDDDDDDC, );
+		};
+		DDDDDDDDDDDDDDDDDDDDDDD2 = {
+			isa = PBXGroup;
+			children = (DDDDDDDDDDDDDDDDDDDDDD14, DDDDDDDDDDDDDDDDDDDDDD15, DDDDDDDDDDDDDDDDDDDDDD16, DDDDDDDDDDDDDDDDDDDDDDD3, );
+			sourceTree = "<group>";
+		};
+		DDDDDDDDDDDDDDDDDDDDDDD3 = {
+			isa = PBXGroup;
+			children = (DDDDDDDDDDDDDDDDDDDDDD1E, DDDDDDDDDDDDDDDDDDDDDD1F, DDDDDDDDDDDDDDDDDDDDDD20, );
+			name = Products;
+			sourceTree = "<group>";
+		};
+		DDDDDDDDDDDDDDDDDDDDDD14 = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = WASD;
+			sourceTree = "<group>";
+		};
+		DDDDDDDDDDDDDDDDDDDDDD1E = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = WASD.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		DDDDDDDDDDDDDDDDDDDDDDDA = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DDDDDDDDDDDDDDDDDDDDDD3D;
+			buildPhases = (DDDDDDDDDDDDDDDDDDDDDD28, DDDDDDDDDDDDDDDDDDDDDD2B, DDDDDDDDDDDDDDDDDDDDDD2E, );
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (DDDDDDDDDDDDDDDDDDDDDD14, );
+			name = WASD;
+			productName = WASD;
+			productReference = DDDDDDDDDDDDDDDDDDDDDD1E;
+			productType = "com.apple.product-type.application";
+		};
+		DDDDDDDDDDDDDDDDDDDDDD28 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DDDDDDDDDDDDDDDDDDDDDD2B = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DDDDDDDDDDDDDDDDDDDDDD2E = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DDDDDDDDDDDDDDDDDDDDDD15 = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = WASDTests;
+			sourceTree = "<group>";
+		};
+		DDDDDDDDDDDDDDDDDDDDDD1F = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = WASDTests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		DDDDDDDDDDDDDDDDDDDDDDDB = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DDDDDDDDDDDDDDDDDDDDDD3E;
+			buildPhases = (DDDDDDDDDDDDDDDDDDDDDD29, DDDDDDDDDDDDDDDDDDDDDD2C, DDDDDDDDDDDDDDDDDDDDDD2F, );
+			buildRules = ();
+			dependencies = (DDDDDDDDDDDDDDDDDDDDDD33, );
+			fileSystemSynchronizedGroups = (DDDDDDDDDDDDDDDDDDDDDD15, );
+			name = WASDTests;
+			productName = WASDTests;
+			productReference = DDDDDDDDDDDDDDDDDDDDDD1F;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		DDDDDDDDDDDDDDDDDDDDDD29 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DDDDDDDDDDDDDDDDDDDDDD2C = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DDDDDDDDDDDDDDDDDDDDDD2F = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DDDDDDDDDDDDDDDDDDDDDD33 = {
+			isa = PBXTargetDependency;
+			target = DDDDDDDDDDDDDDDDDDDDDDDA;
+			targetProxy = DDDDDDDDDDDDDDDDDDDDDD36;
+		};
+		DDDDDDDDDDDDDDDDDDDDDD36 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DDDDDDDDDDDDDDDDDDDDDDD1;
+			proxyType = 1;
+			remoteGlobalIDString = DDDDDDDDDDDDDDDDDDDDDDDA;
+			remoteInfo = WASD;
+		};
+		DDDDDDDDDDDDDDDDDDDDDD16 = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = WASDUITests;
+			sourceTree = "<group>";
+		};
+		DDDDDDDDDDDDDDDDDDDDDD20 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = WASDUITests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		DDDDDDDDDDDDDDDDDDDDDDDC = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DDDDDDDDDDDDDDDDDDDDDD3F;
+			buildPhases = (DDDDDDDDDDDDDDDDDDDDDD2A, DDDDDDDDDDDDDDDDDDDDDD2D, DDDDDDDDDDDDDDDDDDDDDD30, );
+			buildRules = ();
+			dependencies = (DDDDDDDDDDDDDDDDDDDDDD34, );
+			fileSystemSynchronizedGroups = (DDDDDDDDDDDDDDDDDDDDDD16, );
+			name = WASDUITests;
+			productName = WASDUITests;
+			productReference = DDDDDDDDDDDDDDDDDDDDDD20;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		DDDDDDDDDDDDDDDDDDDDDD2A = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DDDDDDDDDDDDDDDDDDDDDD2D = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DDDDDDDDDDDDDDDDDDDDDD30 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DDDDDDDDDDDDDDDDDDDDDD34 = {
+			isa = PBXTargetDependency;
+			target = DDDDDDDDDDDDDDDDDDDDDDDA;
+			targetProxy = DDDDDDDDDDDDDDDDDDDDDD37;
+		};
+		DDDDDDDDDDDDDDDDDDDDDD37 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DDDDDDDDDDDDDDDDDDDDDDD1;
+			proxyType = 1;
+			remoteGlobalIDString = DDDDDDDDDDDDDDDDDDDDDDDA;
+			remoteInfo = WASD;
+		};
+		DDDDDDDDDDDDDDDDDDDDDD3C = {
+			isa = XCConfigurationList;
+			buildConfigurations = (DDDDDDDDDDDDDDDDDDDDDD46, DDDDDDDDDDDDDDDDDDDDDD50, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		DDDDDDDDDDDDDDDDDDDDDD46 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = "NO";
+				CLANG_ENABLE_MODULES = "YES";
+				CLANG_ENABLE_OBJC_ARC = "YES";
+				CLANG_WARN_UNREACHABLE_CODE = "YES";
+				ENABLE_USER_SCRIPT_SANDBOXING = "YES";
+				GCC_C_LANGUAGE_STANDARD = "gnu17";
+				IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+				SDKROOT = "iphoneos";
+				SWIFT_VERSION = "5.0";
+				TARGETED_DEVICE_FAMILY = "1";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = "NO";
+				WASD_APP_ID = "dev.workers.6999ljh.wasd";
+				DEBUG_INFORMATION_FORMAT = "dwarf";
+				ENABLE_TESTABILITY = "YES";
+				ONLY_ACTIVE_ARCH = "YES";
+				GCC_OPTIMIZATION_LEVEL = "0";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		DDDDDDDDDDDDDDDDDDDDDD50 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = "NO";
+				CLANG_ENABLE_MODULES = "YES";
+				CLANG_ENABLE_OBJC_ARC = "YES";
+				CLANG_WARN_UNREACHABLE_CODE = "YES";
+				ENABLE_USER_SCRIPT_SANDBOXING = "YES";
+				GCC_C_LANGUAGE_STANDARD = "gnu17";
+				IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+				SDKROOT = "iphoneos";
+				SWIFT_VERSION = "5.0";
+				TARGETED_DEVICE_FAMILY = "1";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = "NO";
+				WASD_APP_ID = "dev.workers.6999ljh.wasd";
+				SWIFT_COMPILATION_MODE = "wholemodule";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				VALIDATE_PRODUCT = "YES";
+			};
+			name = Release;
+		};
+		DDDDDDDDDDDDDDDDDDDDDD3D = {
+			isa = XCConfigurationList;
+			buildConfigurations = (DDDDDDDDDDDDDDDDDDDDDD47, DDDDDDDDDDDDDDDDDDDDDD51, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		DDDDDDDDDDDDDDDDDDDDDD47 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = "YES";
+				CODE_SIGN_STYLE = "Automatic";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(WASD_APP_ID)";
+				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = "AccentColor";
+				CURRENT_PROJECT_VERSION = "1";
+				MARKETING_VERSION = "1.0.0";
+				INFOPLIST_KEY_CFBundleDisplayName = "WASD";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.social-networking";
+				INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = "YES";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+			};
+			name = Debug;
+		};
+		DDDDDDDDDDDDDDDDDDDDDD51 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = "YES";
+				CODE_SIGN_STYLE = "Automatic";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(WASD_APP_ID)";
+				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = "AccentColor";
+				CURRENT_PROJECT_VERSION = "1";
+				MARKETING_VERSION = "1.0.0";
+				INFOPLIST_KEY_CFBundleDisplayName = "WASD";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.social-networking";
+				INFOPLIST_KEY_UILaunchScreen_Generation = "YES";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = "YES";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = "YES";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+			};
+			name = Release;
+		};
+		DDDDDDDDDDDDDDDDDDDDDD3E = {
+			isa = XCConfigurationList;
+			buildConfigurations = (DDDDDDDDDDDDDDDDDDDDDD48, DDDDDDDDDDDDDDDDDDDDDD52, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		DDDDDDDDDDDDDDDDDDDDDD48 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = "YES";
+				CODE_SIGN_STYLE = "Automatic";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(WASD_APP_ID).tests";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/WASD.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/WASD";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+			};
+			name = Debug;
+		};
+		DDDDDDDDDDDDDDDDDDDDDD52 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = "YES";
+				CODE_SIGN_STYLE = "Automatic";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(WASD_APP_ID).tests";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/WASD.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/WASD";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+			};
+			name = Release;
+		};
+		DDDDDDDDDDDDDDDDDDDDDD3F = {
+			isa = XCConfigurationList;
+			buildConfigurations = (DDDDDDDDDDDDDDDDDDDDDD49, DDDDDDDDDDDDDDDDDDDDDD53, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		DDDDDDDDDDDDDDDDDDDDDD49 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = "YES";
+				CODE_SIGN_STYLE = "Automatic";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(WASD_APP_ID).uitests";
+				TEST_TARGET_NAME = "WASD";
+			};
+			name = Debug;
+		};
+		DDDDDDDDDDDDDDDDDDDDDD53 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = "YES";
+				CODE_SIGN_STYLE = "Automatic";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(WASD_APP_ID).uitests";
+				TEST_TARGET_NAME = "WASD";
+			};
+			name = Release;
+		};
+	};
+	rootObject = DDDDDDDDDDDDDDDDDDDDDDD1;
+}
