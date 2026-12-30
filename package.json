@@ -72,6 +72,7 @@
     "build": "vite build && node scripts/build-worker.mjs",
     "check:capacity": "node scripts/check-capacity.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-isolation=none tests/*.test.mjs"
+    "test": "node --test --test-isolation=none tests/*.test.mjs",
+    "test:browser": "playwright test"
   }
 }

@@ -25,23 +25,82 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: npm ci --no-audit --no-fund
-      - run: npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
       - run: npm run typecheck
-      - run: npm test
       - run: npm run build
-      - name: Test the packaged frontend, API, D1 migrations and KV on isolated Workers
-        run: node deploy/check.mjs
+      # Include the static tree served by the browser fixtures. All consumers
+      # download this run's single artifact, preserving build/ and dist/.
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: wasd-release
           path: |
+            build/
             dist/frontend.json
             dist/api.mjs
           if-no-files-found: error
           retention-days: 1
 
-  deploy:
+  verify:
     needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund
+      - run: npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: wasd-release
+      - name: Test application logic and API
+        run: npm test
+      - name: Test the packaged frontend, API, D1 migrations and KV on isolated Workers
+        run: node deploy/check.mjs
+      - name: Check simultaneous matches and community activity with 256 local players
+        run: npm run check:capacity
+
+  browser:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund
+      - run: npm ci --prefix deploy --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: wasd-release
+      - name: Install Chromium, WebKit and Chinese fonts
+        run: |
+          npx playwright install --with-deps --only-shell chromium webkit
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+      - name: Test browser flows and localized layouts
+        run: npm run test:browser -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - name: Keep the failed shard's local test report
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: wasd-browser-failure-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: playwright-report/
+          if-no-files-found: ignore
+          retention-days: 3
+
+  deploy:
+    needs: [build, verify, browser]
     runs-on: ubuntu-latest
     timeout-minutes: 12
     environment:
@@ -61,7 +120,6 @@ jobs:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: wasd-release
-          path: dist
       - name: Verify the Cloudflare build, migrate D1, activate and check WASD
         env:
           GH_TOKEN: ${{ github.token }}

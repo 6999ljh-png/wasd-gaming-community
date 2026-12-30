@@ -3,8 +3,8 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {frontend} from '../worker/frontend.mjs';
 
-test.use({browserName:'webkit',serviceWorkers:'allow'});
-test('offline navigation reconnects to the original URL under production headers',async({page})=>{
+test.use({serviceWorkers:'allow'});
+test('offline navigation reconnects to the original URL under production headers',{tag:'@cross-browser'},async({page})=>{
   // Let the real service worker install and fetch its offline assets. Route
   // interception alone does not cover requests made by the worker itself.
   const {files,release}=JSON.parse(await readFile('dist/frontend.json','utf8'));
@@ -26,11 +26,18 @@ test('offline navigation reconnects to the original URL under production headers
     const url=origin+'/?source=offline#/lobby';
     await page.goto(url);
     await page.evaluate(async()=>{
-      await caches.open('wasd-offline-online-v1');
+      const old=await caches.open('wasd-offline-online-v1');
+      await old.put('/offline.html',new Response('Old offline page'));
+      await caches.open('other-application-data');
       await navigator.serviceWorker.register('/service-worker.js');
       await navigator.serviceWorker.ready;
     });
-    await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+    // A controller can be present while an older worker still owns the page.
+    await expect.poll(()=>page.evaluate(async()=>{
+      const keys=await caches.keys();
+      return navigator.serviceWorker.controller?.state==='activated' &&
+        !keys.includes('wasd-offline-online-v1') && !!(await caches.match('/offline.js'));
+    })).toBe(true);
     online=false;
     await page.reload();
     const retry=page.getByRole('button',{name:'重新连接'});
@@ -39,7 +46,7 @@ test('offline navigation reconnects to the original URL under production headers
     await retry.click();
     await expect(page.getByRole('heading')).toHaveText('Online');
     await expect(page).toHaveURL(url);
-    expect(await page.evaluate(()=>caches.keys())).not.toContain('wasd-offline-online-v1');
+    expect(await page.evaluate(()=>caches.keys())).toContain('other-application-data');
   }finally{
     server.closeAllConnections();
     server.close();

@@ -289,11 +289,13 @@ npm run check:capacity
 
 `npm run check:capacity` 仅在隔离的 Miniflare 中运行，使用 256 名模拟玩家、1,200 篇合成帖子和 64 路并发，核对 128 对双排、120 对跨游戏提醒与恢复、64 支快速组建的四人小队、另 64 支通过帖子招募的四人小队，再发布 128 篇有审批的双人招募帖，核对草稿消费、重复发布、预约审批、开队、留位和入队，还模拟资讯源全不可用时的并发读取、互动汇总，以及同一条快讯下的 256 人投票、留言和重复提交。检查成员唯一性、准备状态、满员撤下入口、房间清理、签到重试、搜索和分页。输出每阶段耗时与客户端延迟分位数。实际吞吐量还受到部署区域、网络、数据库配额和真实负载影响。
 
-浏览器测试需要先构建前端和 Worker。首次运行先执行 `npx playwright install webkit chromium`，然后执行以下命令。
+浏览器测试使用上一步构建好的前端和 Worker。首次运行先执行 `npx playwright install webkit chromium`。Linux 上缺少系统依赖时，可执行 `npx playwright install --with-deps --only-shell chromium webkit`，并安装中文字体。
 
 ```sh
-npx playwright test tests/*.spec.mjs --workers=2
+npm run test:browser
 ```
+
+`playwright.config.mjs` 自动发现 `tests/` 下的 `*.spec.mjs`，默认使用两个并发进程。带 `@cross-browser` 标记的用例分别在 WebKit 和 Chromium 上运行，覆盖存储受限、离线重连、双排结算、退出时清除本地草稿和首次切页标题。`tests/route-matrix.spec.mjs` 还会在每种浏览器中检查 18 个页面、3 种语言和 6 种窗口尺寸，共 324 种组合。诊断时可用 `npm run test:browser -- --grep @cross-browser` 单独复测这些场景。
 
 `tests/story-privacy.test.mjs` 和 `tests/story-privacy.spec.mjs` 检查可见范围、身份与好友关系校验、私密媒体、撤回和到期、偏好同步、草稿恢复及管理分页。`tests/friend-stories.spec.mjs` 复用隔离的账号和数据库，覆盖多图与短视频、手机手势、桌面键盘、私信回复、已读同步、解除访问与匹配成功提醒。
 
@@ -303,11 +305,11 @@ WebKit 检查手机布局、好友与隐私、社区管理、匹配偏好、实�
 
 ## 从 main 发布
 
-1. 推送或合并到 `main`。GitHub Actions 执行类型检查、测试、构建和本地集成验证。Cloudflare Workers Builds 同时制作相同的前端和后端。两个构建都关闭了预览分支。
-2. `wasd` 是唯一公开的 Worker。它根据共享 D1 的 `wasd_publication` 记录，通过服务绑定 A 或 B 把请求交给对应的私有 Worker。只更新当前未接收用户流量的服务。每个服务的前端使用 Workers Static Assets，API 和图片路径分别是 `/api/1/` 和 `/media/`。
+1. 推送或合并到 `main` 后，[WASD production](https://github.com/6999ljh-png/wasd-gaming-community/actions/workflows/deploy.yml) 先执行类型检查并构建一次。后续任务都下载本次运行的 `wasd-release`。`verify` 运行逻辑和接口测试、隔离 Worker 集成验证与 256 人并发测试，三组 `browser` 并行运行完整的浏览器用例。全部成功后才会启动 `deploy`。检查失败、超时或被取消时，正式站继续使用当前版本。手动运行同一工作流也受这些条件约束。
+2. Cloudflare Workers Builds 会同步准备候选版本，只更新当前未接收用户流量的服务。`wasd` 是唯一公开的 Worker。它根据共享 D1 的 `wasd_publication` 记录，通过服务绑定 A 或 B 把请求交给对应的私有 Worker。每个服务的前端使用 Workers Static Assets，API 和图片路径分别是 `/api/1/` 和 `/media/`。
 3. GitHub 将提交、静态资源、Worker、数据库迁移和存储标识与候选版本逐项比对。只有 production 环境中当前主分支的发布工作流能用短期 OIDC 身份批准切换。GitHub 无需保存 Cloudflare 令牌。
 4. 候选版本检查静态首页、密钥绑定和 KV，完成旧版备份及隔离恢复演练，随后在事务中执行增量迁移并补建搜索索引，最后原子切换 D1 的版本记录。临时准备错误最多重试三次。其中，若恢复演练返回 `503 archive_check`，会等待 30 秒，最多重试一次，重新核对主分支、备份并完整演练。主分支变更、校验持续失败或重试用尽时停止发布，保留旧版服务。发布成功后会逐个检查线上文件的内容和提交号，并核对 API 版本、健康状态及未登录会话。若文件逐字节一致但版本头不符，等待 5 秒并确认主分支未变后只读复核一次，仍不符则报错。
-5. 如果构建失败，修复后向主分支提交更新。若只是服务暂时不可用，可在 Cloudflare 重试对应构建，然后重新运行同一提交的 GitHub 工作流。要回退业务代码，请保留已应用的 SQL，使用新提交重新发布。
+5. 如果测试失败，可在 GitHub Actions 的运行记录中查看失败步骤。浏览器测试失败时，下载对应的 `wasd-browser-failure-组号-尝试次数`，解压后用 `npx playwright show-report <报告目录>` 查看，报告保留 3 天。修复后向主分支提交更新。若只是服务暂时不可用，可在 Cloudflare 重试对应构建，然后重新运行同一提交的 GitHub 工作流。要回退业务代码，请保留已应用的 SQL，使用新提交重新发布。
 
 ## 存储与配置
 

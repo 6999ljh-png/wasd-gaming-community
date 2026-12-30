@@ -2,7 +2,7 @@ import {evening} from '../worker/match-night.mjs';
 import { test, expect } from '@playwright/test';
 
 // WebKit can derive an oversized flex item width from min-height and aspect-ratio.
-test.use({ browserName: 'webkit', isMobile: true, hasTouch: true, locale: 'zh-CN', serviceWorkers: 'block' });
+test.use({ isMobile: true, hasTouch: true, locale: 'zh-CN', serviceWorkers: 'block' });
 
 test.beforeEach(async ({ page }) => {
   const guest = {
@@ -223,7 +223,7 @@ test('Google button only loads for a configured client and posts the signed cred
 });
 
 for(const mode of ['blocked','full']){
-  test('home, theme and language still work when browser storage is '+mode,async({page})=>{
+  test('home, theme and language still work when browser storage is '+mode,{tag:'@cross-browser'},async({page})=>{
     const errors=[];
     page.on('pageerror',error=>errors.push(error.name));
     await page.addInitScript(mode=>{
@@ -251,7 +251,7 @@ for(const mode of ['blocked','full']){
   });
 }
 
-test('first visit, back and forward show the current lazy route title',async({page})=>{
+test('first visit, back and forward show the current lazy route title',{tag:'@cross-browser'},async({page})=>{
   await page.goto('https://wasd.test/#/home');
   const nav=page.locator('.top-inner nav');
   await nav.getByRole('button',{name:'组队',exact:true}).click();

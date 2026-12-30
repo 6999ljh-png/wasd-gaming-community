@@ -2,7 +2,6 @@ import {test,expect} from '@playwright/test';
 import {btn,dock,lobby,localParty,fits} from './duo-browser.mjs';
 import {site} from '../worker/release-format.mjs';
 
-test.use({browserName:'webkit'});
 test.setTimeout(90000);
 
 const nav=(p,name)=>btn(p.locator('.top-inner nav'),name);
@@ -189,7 +188,7 @@ test('queueing keeps a community draft intact, hides IDs until both ready and of
   },{alreadyFriends:false});
 });
 
-test('an incoming match preserves a private message and an opt-out keeps both histories empty',async({browser})=>{
+test('an incoming match preserves a private message and an opt-out keeps both histories empty',{tag:'@cross-browser'},async({browser})=>{
   await localParty(browser,async({a,b,host,guest})=>{
     await home(a);
     await begin(a,'cs2');
@@ -504,7 +503,7 @@ test('preferences work before game choice and closing a draft does not change th
   });
 });
 
-test('finishing between status reads restores the round without inferring consent or completion',async({browser})=>{
+test('finishing between status reads restores the round without inferring consent or completion',{tag:'@cross-browser'},async({browser})=>{
   await localParty(browser,async({a,host,guest})=>{
     await home(a);
     for(const end of ['cancel','private','saved']){

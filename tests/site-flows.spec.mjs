@@ -2,7 +2,6 @@ import { openDuoSetup } from './match-ui.mjs';
 import {test,expect} from '@playwright/test';
 import {btn,localParty} from './duo-browser.mjs';
 
-test.use({browserName:'webkit'});
 test.setTimeout(80000);
 const jump=(p,path)=>p.evaluate(path=>location.hash='#/'+path,path);
 const sheet=p=>p.locator('.hub-sheet').last();
@@ -514,7 +513,7 @@ test('a prior delivery error does not follow a new message, and retrying a lost 
   });
 });
 
-test('logout clears every local draft for just the signed-in player',async({browser})=>{
+test('logout clears every local draft for just the signed-in player',{tag:'@cross-browser'},async({browser})=>{
   await localParty(browser,async({a,host,guest})=>{
     const suffixes=['','/squad/lol','/search/cs2','/moment','/moment/restricted','/topic/lol','/appointment/cs2'];
     const keys=id=>suffixes.map(s=>'wasd-draft-'+id+s);
