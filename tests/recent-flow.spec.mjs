@@ -166,16 +166,28 @@ test('recent list filters by game and name, supports personal clear and a retry 
   await localParty(browser,async actors=>{
     const {a,b,host,guest}=actors;
     await sample(actors);
-    // A live friends update can start another read while the tab opens.
-    // Simulate an outage across all reads until the user can see Retry.
     const routePattern='**/api/1/match/recent';
-    const offline=route=>route.abort();
+    const error='暂时无法加载最近队友。';
+    const sync=p=>p.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+    const resume=Promise.withResolvers();
+    let recovering=false;
+    const offline=async route=>{
+      if(!recovering)return route.abort();
+      // A friends refresh also reads the history. Don't let its response
+      // replace the Retry button between locating it and clicking it.
+      await resume.promise;
+      return route.fallback();
+    };
     await a.route(routePattern,offline);
     await recent(a);
-    await expect(a.getByText('暂时无法加载最近队友。')).toBeVisible();
-    await a.unroute(routePattern,offline);
-    await btn(a,'重试').click();
+    await expect(a.getByText(error)).toBeVisible();
+    recovering=true;
+    try{
+      await Promise.all([a.waitForRequest(routePattern,{timeout:8000}),sync(a)]);
+      await Promise.all([a.waitForRequest(routePattern,{timeout:8000}),btn(a,'重试').click()]);
+    }finally{resume.resolve();}
     await expect(rows(a)).toHaveCount(3);
+    await a.unroute(routePattern,offline);
     await expect(rows(a).first()).toContainText('夏日橘子汽水');
     await fits(a);await shot(a,'recent-list');
     await a.getByLabel('筛选游戏').selectOption('lol');
@@ -188,8 +200,15 @@ test('recent list filters by game and name, supports personal clear and a retry 
     await expect(rows(a)).toHaveCount(1);
     await a.getByPlaceholder('搜索队友').clear();
     await expect(rows(a)).toHaveCount(3);
+    // The other player recovers through background sync alone, without a click.
+    const disconnect=route=>route.abort();
+    await b.route(routePattern,disconnect);
     await recent(b);
+    await expect(b.getByText(error)).toBeVisible();
+    await b.unroute(routePattern,disconnect);
+    await sync(b);
     await expect(rows(b)).toHaveCount(1);
+    await expect(btn(b,'重试')).toHaveCount(0);
     await btn(a,'清空').click();
     await btn(a,'取消').click();
     await expect(rows(a)).toHaveCount(3);
